@@ -63,17 +63,25 @@ PaperOrchestra 写论文需要大模型。以前的唯一办法是在 `.env` 里
 
 ### 控制面板：随时换模型、调挡位、看 AI 在做什么
 
+两个入口，读写的是同一份设置，用哪个都行：
+
+- **实时论文工作台里的「订阅模型」页**（推荐）：`integrations/live-workbench` 的 `start-panel.cmd`（Windows）或 `node server.mjs --open`，左侧点「订阅模型」。总览页也会出现一张「AI 工作情况」小卡。用 `node server.mjs --run-log 路径\run.log`（或环境变量 `PO_RUN_LOG`）启动，还会在这一页显示那次运行的控制台日志。
+- **独立面板**（不想开工作台时）：
+
 ```bash
 cd paper-orchestra
 python tools/agent_panel.py                    # 浏览器打开 http://127.0.0.1:8765
 python tools/agent_panel.py --log out/run.log  # 顺便显示某次运行的控制台日志
 ```
 
-- **模型与推理强度**：每个已安装的命令行一栏。Antigravity 的模型列表直接取自 `agy models`；其他命令行可以手动输入模型名。点「应用」后，正在运行的流水线从**下一次**调用起就改用新设置，正在进行的调用按原设置跑完，不用重启。
-- **暂停新调用**：正在进行的调用跑完，新调用排队等你点「继续」。适合想换模型又不想打断当前步骤的时候。
+两者功能相同：
+
+- **模型与推理强度（挡位）**：每个已安装的命令行一栏。Antigravity 的模型列表直接取自 `agy models`；其他命令行可以手动输入模型名（一个词：字母、数字和 `. _ : / @ + -`）。点「应用」后，正在运行的流水线从**下一次**调用起就改用新设置，正在进行的调用按原设置跑完，不用重启。第一次用上某个设置时，运行窗口会打印一行 `[agent panel] …` 说明来源。
+- **暂停新调用**：正在进行的调用跑完，新调用（包括排在并发上限后面的）等你点「继续」。适合想换模型又不想打断当前步骤的时候。暂停期间运行窗口会打印一行提示，写明设置文件位置；面板关了忘记继续，删掉那个文件也能接着跑。
 - **工作情况**：正在进行的调用（步骤、模型、已用时间）、最近调用、按步骤统计的次数、耗时与 Token，出错时显示错误首行。
 - 设置写在 `~/.paper-orchestra/agent_control.json`，调用记录写在同目录的 `agent_activity.jsonl`（`PO_AGENT_STATE_DIR` 可改目录）。只记模型、步骤、耗时与 Token 数，**不记提示词和回答**。面板设置优先于 `.env` 里的 `<P>_DEFAULT_MODEL` 与 `PO_<P>_REASONING_EFFORT`；面板里点「恢复默认」就回到 `.env` 的设置。
-- 面板只监听 127.0.0.1，只接受发往本机地址的请求，修改设置还要带上页面里的随机令牌，别的网页或电脑都改不了。它不改动各命令行自己的全局设置，平时直接用 `agy`、`claude` 不受影响。
+- 两个入口都只监听 127.0.0.1。独立面板的读写接口都要带页面里的随机令牌；工作台沿用它的配对密钥、Cookie 与来源检查。别的网页或电脑都改不了设置，也不能让它反复运行 `agy models`。它们不改动各命令行自己的全局设置，平时直接用 `agy`、`claude` 不受影响。
+- 运行日志若是 Windows PowerShell 5.1 的 `>` 或 `Tee-Object` 写出的 UTF-16 文件，面板会自动识别编码。
 - 步骤名是尽力标注的：被交给其他线程的调用会显示为「未标注」，但模型与挡位设置对所有调用都生效。
 
 ### 可调参数
@@ -164,7 +172,7 @@ claude -p --output-format json --no-session-persistence --max-turns 2 \
 PaperOrchestra can run without any provider API key, on the AI subscription you already have.
 
 - **Route A (nothing to set up):** the agent you are talking to writes the text, and the deterministic `po_*` tools do search, LaTeX, checks and export.
-- **Agent panel:** `python tools/agent_panel.py` opens a local page (127.0.0.1 only) where you switch the model and reasoning effort of each CLI, pause new calls, and watch every call (step, model, time, tokens). A change applies to the next call of a run that is already going.
+- **Agent panel:** the 订阅模型 page of the live workbench (`integrations/live-workbench`), or the standalone `python tools/agent_panel.py`, both local only (127.0.0.1) and sharing one settings file. Switch the model and reasoning effort of each CLI, pause new calls (queued ones included), and watch every call (step, model, time, tokens). A change applies to the next call of a run that is already going.
 - **Route B (full pipeline):** set `PO_HOST_AGENT=auto` in `paper-orchestra/.env`, or ask the agent to "use my subscription". Every backend model call then becomes one headless run of the official CLI on your machine: `claude -p` (Claude Pro/Max), `codex exec` (ChatGPT Plus/Pro), `agy -p` (Google AI Pro/Ultra), `qodercli -p` (Qoder), `codebuddy -p` (CodeBuddy / WorkBuddy) or `muse exec` (Meta Muse).
 
 The CLI runs unmodified, in an empty temporary folder, with its tools and MCP servers off and no permission bypass. PaperOrchestra never reads or forwards its credentials, opens no port, and removes pay-as-you-go keys from the child's environment so a run cannot silently switch to per-token billing. Calls are text only, so the page-image format review is skipped.

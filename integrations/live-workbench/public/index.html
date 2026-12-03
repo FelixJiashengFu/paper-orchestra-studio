@@ -186,6 +186,32 @@
     .toast-stack { position: fixed; right: 20px; bottom: 20px; z-index: 100; display: grid; gap: 8px; width: min(380px, calc(100vw - 40px)); }
     .toast { padding: 12px 14px; color: #f5f8f4; background: var(--green-dark); border: 1px solid rgba(255,255,255,.12); border-radius: 9px; box-shadow: var(--shadow); font-size: 12px; overflow-wrap: anywhere; }
     .toast.error { background: var(--red); }
+    .agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .agent-actions .select { width: auto; min-height: 36px; }
+    .agent-forms { display: grid; gap: 12px; }
+    .agent-form { display: grid; gap: 10px; min-width: 0; padding: 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
+    .agent-form.current { border-color: #c7dbcf; box-shadow: inset 3px 0 var(--green); }
+    .agent-form-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+    .agent-form-head strong { font-size: 13px; }
+    .agent-model-row { display: flex; gap: 6px; min-width: 0; }
+    .agent-model-row .select { flex: 1 1 auto; min-width: 0; }
+    .agent-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .agent-note { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .call-list { display: grid; gap: 8px; }
+    .call-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 11px 13px; background: var(--blue-soft); border: 1px solid #cfe0ea; border-radius: 9px; }
+    .call-item.waiting { background: var(--amber-soft); border-color: #ead4aa; }
+    .call-item > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .call-item strong { font-size: 13px; }
+    .call-item span { overflow-wrap: anywhere; }
+    .call-time { flex: 0 0 auto; color: var(--blue); font-family: var(--mono); font-size: 12px; font-weight: 700; }
+    .live-dot { flex: 0 0 auto; width: 8px; height: 8px; background: var(--blue); border-radius: 50%; animation: live-pulse 1.2s ease-in-out infinite; }
+    .call-item.waiting .live-dot { background: var(--amber); animation: none; }
+    @keyframes live-pulse { 50% { opacity: .3; } }
+    @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .calls-table { min-width: 720px; }
+    .calls-table .nowrap { white-space: nowrap; overflow-wrap: normal; }
+    .step-key { display: block; color: var(--muted); font-family: var(--mono); font-size: 12px; }
     .pairing { display: grid; place-items: center; min-height: 100vh; padding: 24px; background: var(--bg); }
     .pairing-card { width: min(520px, 100%); padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
     .pairing-card h1 { margin: 0 0 8px; font-size: 24px; }
@@ -193,6 +219,7 @@
     .pairing-card code { padding: 2px 5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; }
     @media (max-width: 1100px) {
       .grid.main-side { grid-template-columns: 1fr; }
+      .agents-side { order: -1; }
       .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .stage-track { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 14px; }
     }
@@ -261,6 +288,7 @@
         <button class="nav-button active" data-tab="overview"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6M3 15v6M17 17h2"/></svg></span>总览</button>
         <button class="nav-button" data-tab="projects"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h7l2 2h9v11H3zM3 7V4h7l2 3"/></svg></span>项目<span class="nav-count" id="nav-projects">0</span></button>
         <button class="nav-button" data-tab="runs"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v14H4zM8 9h8M8 13h5"/></svg></span>运行<span class="nav-count" id="nav-runs">0</span></button>
+        <button class="nav-button" data-tab="agents"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>订阅模型<span class="nav-count" id="nav-agents">0</span></button>
         <button class="nav-button" data-tab="library"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h6v16H4zM14 4h6v16h-6zM6 8h2M6 12h2M16 8h2M16 12h2"/></svg></span>文献</button>
         <button class="nav-button" data-tab="figures"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7"/></svg></span>图稿</button>
         <button class="nav-button" data-tab="latex"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg></span>LaTeX</button>
@@ -268,7 +296,7 @@
         <button class="nav-button" data-tab="skills"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.5 5.5L20 10l-4 4 .8 6-4.8-2.7L7.2 20 8 14 4 10l5.5-1.5z"/></svg></span>技能与偏好</button>
         <button class="nav-button" data-tab="tools"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 6a4 4 0 1 0-4 4L4 16a3 3 0 0 0 4 4l6-6a4 4 0 0 0 4-4z"/></svg></span>71 工具控制台</button>
       </nav>
-      <div class="sidebar-foot"><strong>安全边界</strong>密钥留在 Studio。本面板只监听本机，所有写操作都需要确认。</div>
+      <div class="sidebar-foot"><strong>安全边界</strong>密钥留在 Studio。本面板只监听本机；Studio 写操作需要确认，订阅模型设置点“应用”才会保存。</div>
     </aside>
 
     <main class="main">
@@ -349,12 +377,18 @@
       pendingAction: null,
       activeTool: null,
       eventSource: null,
-      jobTimers: new Map()
+      jobTimers: new Map(),
+      agents: null,
+      agentError: "",
+      agentSince: 21600,
+      agentModels: {},
+      agentTimer: null
     };
 
     const tabTitles = {
       overview: "实时总览", projects: "项目与研究材料", runs: "写作运行", library: "文献库与引用",
-      figures: "科学图稿", latex: "LaTeX 协同编辑", exports: "文档导出", skills: "技能与研究偏好", tools: "71 工具控制台"
+      figures: "科学图稿", latex: "LaTeX 协同编辑", exports: "文档导出", skills: "技能与研究偏好", tools: "71 工具控制台",
+      agents: "订阅模型与 AI 工作情况"
     };
 
     function escapeHtml(value) {
@@ -426,6 +460,7 @@
       state.selectedRunId = state.snapshot.selectedRun?.id || null;
       await loadCatalogue();
       render();
+      startAgentPolling();
     }
 
     function connectEvents() {
@@ -488,11 +523,13 @@
       if (!state.snapshot) return;
       const renderers = {
         overview: renderOverview, projects: renderProjects, runs: renderRuns, library: renderLibrary,
-        figures: renderFigures, latex: renderLatex, exports: renderExports, skills: renderSkills, tools: renderTools
+        figures: renderFigures, latex: renderLatex, exports: renderExports, skills: renderSkills, tools: renderTools,
+        agents: renderAgents
       };
       $("#content").innerHTML = `<section class="view">${renderers[state.tab]()}</section>`;
       bindViewEvents();
       if (state.tab === "tools") filterTools();
+      if (state.tab === "agents") afterAgentsRender();
     }
 
     function renderOverview() {
@@ -525,6 +562,7 @@
             ${run.status === "running" ? `<button class="btn small danger" data-action="stop-run" type="button">停止运行</button>` : ""}
           </div>
         ` : `<div class="card pad empty"><div><strong>当前没有运行</strong>选择一个项目开始新的论文运行。</div></div>`}
+        <div id="overview-agents">${renderAgentsMini()}</div>
         <div class="grid cols-4">
           <div class="stat"><span class="stat-label">项目</span><strong class="stat-value">${snapshot.projects?.length || 0}</strong><span class="stat-note">Studio 中已保存</span></div>
           <div class="stat"><span class="stat-label">运行中</span><strong class="stat-value">${running}</strong><span class="stat-note">论文流水线</span></div>
@@ -544,6 +582,305 @@
             </section>
           </div>
         </div>`;
+    }
+
+    // ---------------------------------------------------------------- 订阅模型（subscription agents）
+    const STEP_LABELS = {
+      outline: "大纲", literature_query: "文献检索词", relevance_screen: "文献筛选", literature_write: "文献综述",
+      section_writing: "正文写作", peer_review: "模拟评审", content_refinement: "内容润色", format_review: "版式检查",
+      format_fix: "版式修正", plot_plan: "绘图规划", plot_code: "绘图代码", plot_critic: "图表评审", plot_style: "图表风格",
+      plot_retrieval: "参考图检索", plot_caption: "图注", diagram_code: "示意图代码", image: "图像"
+    };
+    const EFFORT_LABELS = { none: "无", minimal: "最低", low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", ultra: "极高" };
+
+    const fmtNumber = value => Number(value || 0).toLocaleString("zh-CN");
+    const fmtDuration = seconds => {
+      const s = Math.max(0, Number(seconds) || 0);
+      if (s >= 3600) return `${Math.floor(s / 3600)} 小时 ${Math.round((s % 3600) / 60)} 分`;
+      return s >= 60 ? `${Math.floor(s / 60)} 分 ${Math.round(s % 60)} 秒` : `${s.toFixed(1)} 秒`;
+    };
+    const effortLabel = effort => effort ? `${EFFORT_LABELS[effort] || effort}` : "";
+    function stepHtml(task) {
+      if (!task || task === "?") return `<span class="muted">未标注</span>`;
+      return STEP_LABELS[task] ? `${escapeHtml(STEP_LABELS[task])}<span class="step-key">${escapeHtml(task)}</span>` : escapeHtml(task);
+    }
+    function agentLabel(name) {
+      return state.agents?.agents?.find(agent => agent.name === name)?.label || name || "";
+    }
+
+    function startAgentPolling() {
+      clearInterval(state.agentTimer);
+      void pollAgents();
+      state.agentTimer = setInterval(() => { if (!document.hidden) void pollAgents(); }, 2000);
+    }
+
+    async function pollAgents() {
+      const since = state.agentSince ? Date.now() / 1000 - state.agentSince : 0;
+      try {
+        state.agents = await api(`/api/agents?since=${since.toFixed(0)}`);
+        state.agentError = "";
+      } catch (error) {
+        state.agentError = error.message;
+      }
+      updateAgentChrome();
+      if (state.tab === "agents") {
+        if ($("#agent-forms")?.dataset.built === "1") updateAgentsLive();
+        else render();
+      } else if (state.tab === "overview") {
+        const box = $("#overview-agents");
+        if (box) box.innerHTML = renderAgentsMini();
+      }
+    }
+
+    function updateAgentChrome() {
+      const badge = $("#nav-agents");
+      if (!badge) return;
+      const data = state.agents;
+      badge.textContent = data?.paused ? "暂停" : String(data?.running?.length || 0);
+    }
+
+    function visibleAgents(data) {
+      const list = data.agents.filter(agent => agent.installed || agent.name === data.host_agent || agent.override.model || agent.override.effort);
+      const shown = list.length ? list : data.agents;
+      return [...shown].sort((a, b) => (b.name === data.host_agent) - (a.name === data.host_agent));
+    }
+
+    function settingText(agent) {
+      const model = agent.override.model || (agent.env_model ? `${agent.env_model}（.env 默认）` : "命令行自己的默认");
+      const effort = agent.override.effort ? effortLabel(agent.override.effort) : (agent.env_effort ? `${effortLabel(agent.env_effort)}（.env 默认）` : "默认");
+      return `模型 ${model} · 挡位 ${effort}`;
+    }
+
+    function renderAgentsMini() {
+      const data = state.agents;
+      if (!data) return "";
+      const used = data.host_agent || data.totals.calls || data.running.length || data.agents.some(agent => agent.override.model || agent.override.effort);
+      if (!used) return "";
+      const host = data.agents.find(agent => agent.name === data.host_agent);
+      const head = data.host_agent ? `订阅模式：${escapeHtml(host?.label || data.host_agent)}` : "订阅模式未在 .env 中打开";
+      return `
+        <section class="card">
+          <div class="card-head">
+            <div><h3>订阅模型 · AI 工作情况</h3><p>${head} · 最近 6 小时内 ${fmtNumber(data.totals.calls)} 次调用，${data.totals.errors} 次失败${data.paused ? " · <strong>已暂停新调用</strong>" : ""}</p></div>
+            <button class="btn small primary" data-tab-link="agents" type="button">调整模型和挡位</button>
+          </div>
+          <div class="card-body"><div class="call-list">${renderRunningCalls(data, 3)}</div>${host ? `<p class="agent-note" style="margin-top:10px">${escapeHtml(host.label)} 当前设置：${escapeHtml(settingText(host))}</p>` : ""}</div>
+        </section>`;
+    }
+
+    function renderRunningCalls(data, limit = 50) {
+      const rows = data.running.slice(0, limit).map(call => `
+        <div class="call-item"><div><span class="live-dot"></span><span><strong>${escapeHtml(STEP_LABELS[call.task] || call.task || "未标注步骤")}</strong> · ${escapeHtml(call.model || "默认模型")}${call.effort ? ` · ${escapeHtml(effortLabel(call.effort))}` : ""} <span class="muted">${escapeHtml(agentLabel(call.cli))}</span></span></div><span class="call-time">${fmtDuration(data.now - call.t)}</span></div>`);
+      if (data.paused && data.paused_waiting?.length) rows.push(`<div class="call-item waiting"><div><span class="live-dot"></span><span><strong>${data.paused_waiting.length} 个调用在等你点“继续”</strong></span></div></div>`);
+      return rows.join("") || `<div class="empty" style="min-height:70px">现在没有模型调用在进行</div>`;
+    }
+
+    function renderAgents() {
+      const data = state.agents;
+      const sinceOptions = [[3600, "最近 1 小时"], [21600, "最近 6 小时"], [86400, "最近 24 小时"], [0, "全部"]];
+      return `
+        <div class="page-heading">
+          <div><div class="eyebrow">SUBSCRIPTION AGENTS</div><h1>订阅模型与 AI 工作情况</h1><p>改完模型和挡位点“应用”，运行中的流水线从下一次模型调用开始使用；正在进行的那次按原设置跑完。这里只改 PaperOrchestra 自己的设置，不动各命令行的全局默认。</p></div>
+          <div class="agent-actions">
+            <select class="select" id="agent-since" aria-label="统计时间范围">${sinceOptions.map(([value, label]) => `<option value="${value}" ${state.agentSince === value ? "selected" : ""}>${label}</option>`).join("")}</select>
+            <button class="btn ${data?.paused ? "primary" : ""}" id="agent-pause" type="button" ${data ? "" : "disabled"}>${data?.paused ? "继续" : "暂停新调用"}</button>
+          </div>
+        </div>
+        ${data ? `
+          <div class="grid main-side">
+            <div class="grid" id="agents-live">${renderAgentsLive(data)}</div>
+            <aside class="agents-side">
+              <section class="card">
+                <div class="card-head"><div><h3>模型与挡位</h3><p>每个订阅命令行单独设置</p></div></div>
+                <div class="card-body">
+                  <div class="agent-forms" id="agent-forms" data-built="1">${visibleAgents(data).map(renderAgentForm).join("")}</div>
+                  <p class="agent-note" style="margin-top:14px">设置文件：<span class="mono">${escapeHtml(data.control_path)}</span><br>调用记录：<span class="mono">${escapeHtml(data.activity_path)}</span></p>
+                </div>
+              </section>
+            </aside>
+          </div>` : state.agentError ? renderAgentError() : `<div class="card pad empty"><div><strong>正在读取订阅模型状态…</strong></div></div>`}`;
+    }
+
+    function renderAgentError() {
+      return `<div class="callout danger"><span class="callout-mark">!</span><div><strong>读不到订阅模型状态</strong><p>${escapeHtml(state.agentError)}。如果工作台是旧版本，请用新版重新启动 start-panel.cmd。</p></div></div>`;
+    }
+
+    function renderAgentsLive(data) {
+      const t = data.totals;
+      const avg = t.calls ? t.seconds / t.calls : 0;
+      const callouts = [];
+      if (state.agentError) callouts.push(renderAgentError());
+      if (data.paused) callouts.push(`<div class="callout warning"><span class="callout-mark">‖</span><div><strong>已暂停新调用</strong><p>正在进行的调用会跑完；新的调用会等你点“继续”。适合先暂停、改好模型，再继续。</p></div></div>`);
+      if (!data.host_agent) callouts.push(`<div class="callout"><span class="callout-mark">i</span><div><strong>订阅模式还没打开</strong><p>后端 .env 里没有设置 PO_HOST_AGENT，这里的设置会先保存，打开订阅模式后才会用到。</p></div></div>`);
+      const tasks = Object.entries(data.by_task || {}).sort((a, b) => b[1].seconds - a[1].seconds);
+      const statusCell = call => {
+        if (call.status === "ok") return `<span class="pill success">完成</span>`;
+        if (call.status === "running") return `<span class="pill info">进行中</span>`;
+        if (call.status === "lost") return `<span class="pill neutral">未结束</span>`;
+        return `<span class="pill danger">出错</span>${call.error ? `<span class="row-sub">${escapeHtml(call.error)}</span>` : ""}`;
+      };
+      return `
+        ${callouts.join("")}
+        <div class="grid cols-4">
+          <div class="stat"><span class="stat-label">正在调用</span><strong class="stat-value" style="color:${data.running.length ? "var(--blue)" : "inherit"}">${data.running.length}</strong><span class="stat-note">${data.paused ? "已暂停新调用" : data.running.length ? escapeHtml(STEP_LABELS[data.running[0].task] || data.running[0].task || "进行中") : "空闲"}</span></div>
+          <div class="stat"><span class="stat-label">已完成调用</span><strong class="stat-value">${fmtNumber(t.calls)}</strong><span class="stat-note" style="color:${t.errors ? "var(--red)" : "inherit"}">${t.errors} 次失败</span></div>
+          <div class="stat"><span class="stat-label">输入 / 输出 token</span><strong class="stat-value">${fmtNumber(t.input_tokens)}</strong><span class="stat-note">输出 ${fmtNumber(t.output_tokens)}${t.cached_tokens ? ` · 缓存 ${fmtNumber(t.cached_tokens)}` : ""}</span></div>
+          <div class="stat"><span class="stat-label">模型耗时</span><strong class="stat-value">${fmtDuration(t.seconds)}</strong><span class="stat-note">平均每次 ${fmtDuration(avg)}</span></div>
+        </div>
+        <section class="card">
+          <div class="card-head"><div><h3>正在进行</h3><p>每 2 秒刷新</p></div></div>
+          <div class="card-body"><div class="call-list">${renderRunningCalls(data)}</div></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><div><h3>按步骤统计</h3><p>流水线每一步用了多少次调用、多少时间和 token</p></div></div>
+          <div class="table-wrap"><table class="calls-table" style="min-width:480px"><thead><tr><th>步骤</th><th class="num">调用</th><th class="num">耗时</th><th class="num">输入</th><th class="num">输出</th></tr></thead><tbody>${tasks.length ? tasks.map(([task, row]) => `<tr><td>${stepHtml(task)}</td><td class="num">${row.calls}</td><td class="num">${fmtDuration(row.seconds)}</td><td class="num">${fmtNumber(row.input_tokens)}</td><td class="num">${fmtNumber(row.output_tokens)}</td></tr>`).join("") : `<tr><td colspan="5" class="muted">还没有调用记录。流水线开始后这里会实时出现。</td></tr>`}</tbody></table></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><div><h3>最近调用</h3><p>最新 60 次，不含提示词和回答内容</p></div></div>
+          <div class="table-wrap"><table class="calls-table"><thead><tr><th>时间</th><th>步骤</th><th>模型</th><th>挡位</th><th class="num">耗时</th><th class="num">输入</th><th class="num">输出</th><th>状态</th></tr></thead><tbody>${data.recent.length ? data.recent.map(call => `<tr><td class="mono nowrap">${formatTime(call.t * 1000)}</td><td class="nowrap">${stepHtml(call.task)}</td><td class="mono nowrap">${escapeHtml(call.model || "默认")}</td><td class="nowrap">${escapeHtml(effortLabel(call.effort))}</td><td class="num">${call.status === "running" ? `${fmtDuration(data.now - call.t)}…` : fmtDuration(call.secs)}</td><td class="num">${call.status === "running" ? "—" : fmtNumber(call.input_tokens)}</td><td class="num">${call.status === "running" ? "—" : fmtNumber(call.output_tokens)}</td><td>${statusCell(call)}</td></tr>`).join("") : `<tr><td colspan="8" class="muted">还没有调用记录。</td></tr>`}</tbody></table></div>
+        </section>
+        ${data.log_path ? `<section class="card"><div class="card-head"><div><h3>控制台日志</h3><p class="mono">${escapeHtml(data.log_path)}</p></div></div><div class="card-body"><pre class="result-output" id="agent-log">${escapeHtml(data.log_tail || "（日志还是空的）")}</pre></div></section>` : ""}`;
+    }
+
+    function renderAgentForm(agent) {
+      const data = state.agents;
+      const n = escapeHtml(agent.name);
+      const current = agent.name === data.host_agent;
+      const effortDefault = agent.env_effort ? `跟随默认（.env：${escapeHtml(effortLabel(agent.env_effort))}）` : "跟随默认";
+      return `
+        <div class="agent-form ${current ? "current" : ""}" data-agent="${n}">
+          <div class="agent-form-head"><strong>${escapeHtml(agent.label)}</strong><span class="mono muted small">${escapeHtml(agent.binary)}</span>${current ? `<span class="pill success">当前使用</span>` : ""}${agent.installed ? "" : `<span class="pill neutral">未检测到</span>`}</div>
+          <div class="field">
+            <label for="am-${n}">模型</label>
+            <div class="agent-model-row"><select class="select" id="am-${n}" data-agent-model="${n}"></select><button class="btn small ghost" data-models-refresh="${n}" type="button" title="重新读取模型列表" aria-label="重新读取模型列表">↻</button></div>
+            <input class="input mono" id="ac-${n}" placeholder="输入模型名，例如 gemini-4-neon-high" maxlength="120" spellcheck="false" hidden>
+            <p class="agent-note" id="an-${n}">正在读取模型列表…</p>
+          </div>
+          ${agent.efforts.length ? `<div class="field"><label for="ae-${n}">挡位（推理强度）</label><select class="select" id="ae-${n}"><option value="">${effortDefault}</option>${agent.efforts.map(effort => `<option value="${escapeHtml(effort)}" ${agent.override.effort === effort ? "selected" : ""}>${escapeHtml(effortLabel(effort))}（${escapeHtml(effort)}）</option>`).join("")}</select></div>` : ""}
+          <div class="agent-form-actions"><button class="btn small primary" data-agent-apply="${n}" type="button">应用</button><button class="btn small" data-agent-reset="${n}" type="button">恢复默认</button></div>
+          <p class="agent-note" id="acur-${n}">现在生效：${escapeHtml(settingText(agent))}</p>
+        </div>`;
+    }
+
+    function updateAgentsLive() {
+      const data = state.agents;
+      if (!data) return;
+      const live = $("#agents-live");
+      const log = $("#agent-log");
+      const logAtEnd = !log || log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+      if (live) live.innerHTML = renderAgentsLive(data);
+      const newLog = $("#agent-log");
+      if (newLog && logAtEnd) newLog.scrollTop = newLog.scrollHeight;
+      const pause = $("#agent-pause");
+      if (pause) {
+        pause.disabled = false;
+        pause.textContent = data.paused ? "继续" : "暂停新调用";
+        pause.classList.toggle("primary", data.paused);
+      }
+      for (const agent of data.agents) {
+        const note = $(`#acur-${agent.name}`);
+        if (note) note.textContent = `现在生效：${settingText(agent)}`;
+      }
+    }
+
+    function afterAgentsRender() {
+      if (!state.agents) return;
+      for (const agent of visibleAgents(state.agents)) {
+        if (state.agentModels[agent.name]) fillAgentModels(agent.name);
+        else void loadAgentModels(agent.name, false);
+      }
+      const log = $("#agent-log");
+      if (log) log.scrollTop = log.scrollHeight;
+    }
+
+    async function loadAgentModels(name, refresh) {
+      try {
+        state.agentModels[name] = await api(`/api/agents/models?agent=${encodeURIComponent(name)}${refresh ? "&refresh=1" : ""}`);
+      } catch (error) {
+        state.agentModels[name] = { models: [], listed: false, error: error.message };
+      }
+      fillAgentModels(name);
+    }
+
+    function fillAgentModels(name, keep = true) {
+      const select = $(`#am-${name}`);
+      const agent = state.agents?.agents?.find(item => item.name === name);
+      if (!select || !agent) return;
+      const info = state.agentModels[name] || { models: [] };
+      const list = info.models || [];
+      const current = agent.override.model || "";
+      // A choice not applied yet survives a model-list reload; otherwise the saved model is shown.
+      const wanted = keep && select.options.length ? select.value : current;
+      const fallback = agent.env_model ? `跟随默认（.env：${agent.env_model}）` : "跟随命令行自己的默认";
+      const options = [`<option value="">${escapeHtml(fallback)}</option>`, ...list.map(model => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`)];
+      if (current && !list.includes(current)) options.push(`<option value="${escapeHtml(current)}">${escapeHtml(current)}（自定义）</option>`);
+      options.push(`<option value="__custom">自定义…</option>`);
+      select.innerHTML = options.join("");
+      select.value = wanted;
+      if (select.value !== wanted) select.value = current;
+      const custom = $(`#ac-${name}`);
+      if (custom) custom.hidden = select.value !== "__custom";
+      const note = $(`#an-${name}`);
+      if (note) {
+        note.textContent = info.listed ? `共 ${list.length} 个模型，来自 ${agent.binary} 自己的列表`
+          : info.error ? `无法列出模型：${info.error}。可以选“自定义…”直接输入模型名。`
+          : "这个命令行没有列模型的命令，可以选“自定义…”输入模型名。";
+      }
+    }
+
+    async function postAgentControl(body) {
+      const result = await api("/api/agents/control", { method: "POST", body });
+      await pollAgents();
+      return result;
+    }
+
+    async function applyAgent(name) {
+      let model = $(`#am-${name}`)?.value || "";
+      if (model === "__custom") model = $(`#ac-${name}`)?.value.trim() || "";
+      const effort = $(`#ae-${name}`)?.value || "";
+      try {
+        await postAgentControl({ agent: name, model, effort });
+        toast(`已保存：${model || "默认模型"}${effort ? ` · ${effortLabel(effort)}` : ""}，下一次调用生效`);
+        fillAgentModels(name, false);
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    async function resetAgent(name) {
+      try {
+        await postAgentControl({ agent: name, model: "", effort: "" });
+        toast("已恢复默认，下一次调用生效");
+        const effortSelect = $(`#ae-${name}`);
+        if (effortSelect) effortSelect.value = "";
+        fillAgentModels(name, false);
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    async function toggleAgentPause() {
+      const pausing = !state.agents?.paused;
+      try {
+        await postAgentControl({ paused: pausing });
+        toast(pausing ? "已暂停：正在进行的调用会跑完，新的调用等你点“继续”" : "已继续");
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    function bindAgentEvents() {
+      $("#agent-since")?.addEventListener("change", event => { state.agentSince = Number(event.target.value) || 0; void pollAgents(); });
+      $("#agent-pause")?.addEventListener("click", toggleAgentPause);
+      $$("[data-agent-model]").forEach(select => select.addEventListener("change", () => {
+        const input = $(`#ac-${select.dataset.agentModel}`);
+        if (!input) return;
+        input.hidden = select.value !== "__custom";
+        if (!input.hidden) input.focus();
+      }));
+      $$("[data-models-refresh]").forEach(button => button.addEventListener("click", () => { toast("正在读取模型列表…"); void loadAgentModels(button.dataset.modelsRefresh, true); }));
+      $$("[data-agent-apply]").forEach(button => button.addEventListener("click", () => applyAgent(button.dataset.agentApply)));
+      $$("[data-agent-reset]").forEach(button => button.addEventListener("click", () => resetAgent(button.dataset.agentReset)));
     }
 
     function isWarningLine(line) {
@@ -764,6 +1101,7 @@
       $$("[data-run-skill]").forEach(button => button.addEventListener("click", () => runSkill(button.dataset.runSkill)));
       $("#tool-search")?.addEventListener("input", event => { state.toolQuery = event.target.value; filterTools(); });
       $$("[data-tool]").forEach(button => button.addEventListener("click", () => openTool(button.dataset.tool)));
+      bindAgentEvents();
     }
 
     async function handleAction(action) {
@@ -1141,6 +1479,10 @@
     }
 
     $$(".nav-button").forEach(button => button.addEventListener("click", () => setTab(button.dataset.tab)));
+    document.addEventListener("click", event => {
+      const link = event.target.closest?.("[data-tab-link]");
+      if (link) setTab(link.dataset.tabLink);
+    });
     $("#refresh-button").addEventListener("click", refreshSnapshot);
     $("#open-studio-button").addEventListener("click", () => executeTool("open_studio", { tab: "workspace" }, { skipConfirm: true }));
     $("#pair-form").addEventListener("submit", event => {

@@ -9,6 +9,7 @@ import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { tools, validate } from "./vendor/tools.mjs";
+import { agentState, applyAgentChange, listModels } from "./agent-control.mjs";
 
 const APP_ID = "com.paperorchestra.studio";
 const BRIDGE_VERSION = 1;
@@ -17,6 +18,12 @@ const POLL_INTERVAL = 4000;
 const PANEL_PORT = Number.parseInt(process.env.PAPER_ORCHESTRA_PANEL_PORT || "63584", 10);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(HERE, "public");
+// A run's console log to show on the 订阅模型 page (`--run-log <file>` or PO_RUN_LOG).
+const RUN_LOG = (() => {
+  const index = process.argv.indexOf("--run-log");
+  const value = index > 0 ? process.argv[index + 1] || "" : process.env.PO_RUN_LOG || "";
+  return value.trim() ? resolve(value.trim()) : "";
+})();
 const toolByName = new Map(tools.map((tool) => [tool.name, tool]));
 const panelReadActions = new Set(tools.filter((tool) => tool.annotations.readOnlyHint && !tool.background && !tool.local).map((tool) => tool.name));
 const panelReadJobIds = new Set();
@@ -476,6 +483,32 @@ const server = createServer(async (req, res) => {
     }
   }
 
+  if (url.pathname === "/api/agents" && req.method === "GET") {
+    const since = Number.parseFloat(url.searchParams.get("since") || "0");
+    try {
+      return sendJson(res, 200, await agentState({ since: Number.isFinite(since) && since > 0 ? since : 0, runLog: RUN_LOG }));
+    } catch (error) {
+      return sendJson(res, 500, { error: error.message });
+    }
+  }
+
+  if (url.pathname === "/api/agents/models" && req.method === "GET") {
+    try {
+      return sendJson(res, 200, await listModels(url.searchParams.get("agent") || "", { refresh: url.searchParams.get("refresh") === "1" }));
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+
+  if (url.pathname === "/api/agents/control" && req.method === "POST") {
+    try {
+      const control = await applyAgentChange(await readBody(req));
+      return sendJson(res, 200, { ok: true, control });
+    } catch (error) {
+      return sendJson(res, 400, { ok: false, error: error.message });
+    }
+  }
+
   if (url.pathname === "/api/open-studio" && req.method === "POST") {
     try {
       const result = await invokeTool("open_studio", { tab: "workspace" });
@@ -496,6 +529,7 @@ async function startPanel() {
   server.listen(PANEL_PORT, "127.0.0.1", async () => {
     const url = panelUrl();
     console.log(`PaperOrchestra control panel: ${url}`);
+    if (RUN_LOG) console.log(`Run log shown on the 订阅模型 page: ${RUN_LOG}`);
     await refreshSnapshot(true);
     setInterval(() => { void refreshSnapshot(); }, POLL_INTERVAL);
     if (process.argv.includes("--open")) openPanelUrl(url);

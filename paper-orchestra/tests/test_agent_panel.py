@@ -7,6 +7,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 
@@ -59,7 +60,7 @@ class AgentPanelTest(unittest.TestCase):
         agent_control.log_event({"event": "start", "id": "a1", "cli": "antigravity", "model": "m1", "task": "outline"})
         agent_control.log_event({"event": "end", "id": "a1", "ok": True, "secs": 3.5, "input_tokens": 10,
                                  "output_tokens": 2})
-        status, raw = self.req("GET", "/api/state?since=0")
+        status, raw = self.req("GET", "/api/state?since=0", headers={"X-Panel-Token": "t0ken-for-tests"})
         self.assertEqual(status, 200)
         st = json.loads(raw)
         self.assertEqual(st["totals"]["calls"], 1)
@@ -80,16 +81,23 @@ class AgentPanelTest(unittest.TestCase):
         tok = {"X-Panel-Token": "t0ken-for-tests"}
         for body in ({"agent": "antigravity", "effort": "turbo"}, {"agent": "nope"},
                      {"agent": "antigravity", "model": "--dangerously-skip-permissions"},
-                     {"agent": "antigravity", "model": "a b"}):
+                     {"agent": "antigravity", "model": "a b"},
+                     # cmd.exe runs npm's .cmd shims: & | < > ^ % would start another command there
+                     {"agent": "codex", "model": "gpt-5&calc.exe"}, {"agent": "codex", "model": "m|x"},
+                     {"agent": "codex", "model": "%PATH%"}, {"paused": "false"}):
             status, raw = self.req("POST", "/api/control", body, tok)
             self.assertEqual(status, 400, body)
-        self.assertEqual(agent_control.read_control(), {})
+        self.assertEqual(agent_control.read_control(), {"paused": False, "agents": {}, "updated": ""})
+        self.assertFalse(os.path.exists(agent_control.control_path()))
 
     def test_guards(self):
         # No token, wrong token, or a page that is not on this machine: refused.
         self.assertEqual(self.req("POST", "/api/control", {"paused": True})[0], 403)
         self.assertEqual(self.req("POST", "/api/control", {"paused": True}, {"X-Panel-Token": "x"})[0], 403)
         self.assertEqual(self.req("GET", "/api/state", headers={"Host": "evil.example:80"})[0], 403)
+        # Reads need the token too: another web page cannot make the panel start `agy models` runs.
+        self.assertEqual(self.req("GET", "/api/state")[0], 403)
+        self.assertEqual(self.req("GET", "/api/models?agent=antigravity&refresh=1")[0], 403)
         self.assertEqual(self.req("POST", "/api/control", {"paused": True},
                                   {"Host": "evil.example", "X-Panel-Token": "t0ken-for-tests"})[0], 403)
         self.assertFalse(agent_control.is_paused())
@@ -105,6 +113,67 @@ class AgentPanelTest(unittest.TestCase):
             f.write('{"agents": {"antigravity": {"model": "x"')
         self.assertEqual(agent_control.agent_override("antigravity"), {"model": "", "effort": ""})
         self.assertFalse(agent_control.is_paused())
+
+    def test_wrongly_shaped_control_file_means_no_override(self):
+        for content in ({"agents": ["antigravity"]}, {"agents": "antigravity"}, [1, 2], "x",
+                        {"paused": "false", "agents": {"antigravity": "gemini"}},
+                        {"paused": 1, "agents": {"antigravity": {"model": 5, "effort": ["high"]}}},
+                        {"agents": {"antigravity": {"model": "gpt&calc.exe"}}}):
+            with open(agent_control.control_path(), "w", encoding="utf-8") as f:
+                json.dump(content, f)
+            self.assertEqual(agent_control.agent_override("antigravity"), {"model": "", "effort": ""}, content)
+            self.assertFalse(agent_control.is_paused(), content)
+            status, raw = self.req("GET", "/api/state", headers={"X-Panel-Token": "t0ken-for-tests"})
+            self.assertEqual(status, 200, content)
+        # The panel can still repair the file.
+        status, _ = self.req("POST", "/api/control", {"paused": False, "agent": "antigravity", "model": "m-1"},
+                             {"X-Panel-Token": "t0ken-for-tests"})
+        self.assertEqual(status, 200)
+        self.assertEqual(agent_control.agent_override("antigravity")["model"], "m-1")
+
+    def test_two_changes_at_once_lose_nothing(self):
+        names = ["antigravity", "claude-code", "codex", "qoder"]
+        errors = []
+
+        def worker(name):
+            try:
+                for i in range(40):
+                    agent_panel.apply_change({"agent": name, "model": f"{name}-m{i}"})
+                    agent_panel.apply_change({"paused": i % 2 == 0})
+            except Exception as e:  # pragma: no cover - reported below
+                errors.append(e)
+
+        threads = [threading.Thread(target=worker, args=(n,)) for n in names]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        with open(agent_control.control_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual({n: data["agents"][n]["model"] for n in names}, {n: f"{n}-m39" for n in names})
+        self.assertEqual([x for x in os.listdir(self.tmp.name) if x.endswith(".tmp")], [])
+
+    def test_waiting_calls_and_dead_processes(self):
+        now = time.time()
+        ev = [{"t": now - 9, "pid": 7, "event": "paused", "wait": w} for w in ("a", "b", "c")]
+        ev.append({"t": now - 8, "pid": 7, "event": "resumed", "wait": "b"})
+        ev.append({"t": now - 5, "pid": 8, "event": "start", "id": "x", "task": "outline"})
+        ev.append({"t": now - 5, "pid": 9, "event": "start", "id": "y", "task": "outline"})
+        s = agent_control.summarize(iter(ev), alive=lambda pid: pid != 9)
+        self.assertEqual(len(s["paused_waiting"]), 2)  # one per waiting call, not one per process
+        self.assertEqual([c["id"] for c in s["running"]], ["x"])
+        self.assertEqual({c["id"]: c["status"] for c in s["recent"]}["y"], "lost")  # its process is gone
+
+    def test_log_tail_reads_powershell_utf16(self):
+        path = os.path.join(self.tmp.name, "ps.log")
+        text = "".join(f"第 {i} 步：大纲 outline\r\n" for i in range(3000))
+        with open(path, "wb") as f:
+            f.write(b"\xff\xfe" + text.encode("utf-16-le"))
+        tail = agent_panel._tail(path)
+        self.assertIn("第 2999 步：大纲 outline", tail)
+        self.assertNotIn("\x00", tail)
+        self.assertNotIn("\ufffd", tail)
 
 
 if __name__ == "__main__":

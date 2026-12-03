@@ -138,8 +138,13 @@ def resolve_task_model(requested_model: str, task: str) -> str:
     """
     # Remembered per thread so subscription-mode calls can be labelled with their
     # step in the agent panel's activity view (best effort: a call handed to
-    # another thread is shown without a step).
+    # another thread is shown without a step). Set once here, not in the
+    # parent-step recursion, so a sub-step keeps its own name.
     set_current_task(task)
+    return _resolve_task_model(requested_model, task)
+
+
+def _resolve_task_model(requested_model: str, task: str) -> str:
     cleaned = (requested_model or "").strip()
     if cleaned and cleaned.lower() != "auto":
         return cleaned
@@ -153,7 +158,7 @@ def resolve_task_model(requested_model: str, task: str) -> str:
 
     parent = TASK_PARENTS.get(task)
     if parent:
-        return _task_override(task) or resolve_task_model("auto", parent)
+        return _task_override(task) or _resolve_task_model("auto", parent)
 
     override = _task_override(task) or _global_auto_model()
     if override:
@@ -278,7 +283,8 @@ def describe_auto_routing() -> Dict[str, str]:
         "format_review",
         "format_fix",
     ]
-    return {t: resolve_task_model("auto", t) for t in tasks}
+    # The private resolver: describing the routing must not relabel this thread's step.
+    return {t: _resolve_task_model("auto", t) for t in tasks}
 
 
 # DeepSeek's server-side web tools (api-docs.deepseek.com/guides/web_tools,

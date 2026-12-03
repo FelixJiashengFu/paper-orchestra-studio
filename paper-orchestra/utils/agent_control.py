@@ -21,14 +21,19 @@ An empty or missing value means "no override": the model then comes from the
 model ref / <P>_DEFAULT_MODEL / the CLI's own setting, and the effort from
 PO_<P>_REASONING_EFFORT, exactly as without the panel.
 
-Everything here is best effort: a missing, unreadable or half-written file
-never stops a call.
+Everything here is best effort: a missing, unreadable, half-written or
+wrongly shaped file never stops a call; it only means "no override".
+
+The live workbench (integrations/live-workbench/agent-control.mjs) reads and
+writes the same two files; keep the shapes in step.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import sys
 import threading
 import time
 import uuid
@@ -38,10 +43,14 @@ CONTROL_NAME = "agent_control.json"
 ACTIVITY_NAME = "agent_activity.jsonl"
 _MAX_ACTIVITY_BYTES = 4 * 1024 * 1024  # trimmed to the newest half beyond this
 PAUSE_POLL_SECONDS = 2.0
+# A model id the panel may set: one word of these characters. Nothing a shell
+# (cmd.exe runs npm's .cmd shims) treats specially: no & | < > ^ % " ! or spaces.
+MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$")
 
 _lock = threading.Lock()
-_cache: Dict[str, Any] = {"path": "", "mtime": -1.0, "data": {}}
+_write_lock = threading.Lock()
 _local = threading.local()
+_pause_state = {"waiting": 0, "announced": False}
 
 
 def state_dir() -> str:
@@ -63,67 +72,123 @@ def _now() -> str:
 
 # ---------------------------------------------------------------- control file
 
+def normalize_control(data: Any) -> Dict[str, Any]:
+    """{"paused": bool, "agents": {name: {"model", "effort"}}, "updated": str} from whatever the file held."""
+    out: Dict[str, Any] = {"paused": False, "agents": {}, "updated": ""}
+    if not isinstance(data, dict):
+        return out
+    out["paused"] = data.get("paused") is True  # "false" or 1 typed by hand is not a pause
+    out["updated"] = data.get("updated") if isinstance(data.get("updated"), str) else ""
+    agents = data.get("agents")
+    for name, cfg in (agents.items() if isinstance(agents, dict) else ()):
+        if not isinstance(cfg, dict):
+            continue
+        entry = {k: (cfg.get(k).strip()[:120] if isinstance(cfg.get(k), str) else "") for k in ("model", "effort")}
+        if any(entry.values()):
+            out["agents"][str(name)[:40]] = entry
+    return out
+
+
 def read_control() -> Dict[str, Any]:
-    """The panel's settings ({} when there are none). Re-read only when the file changes."""
-    path = control_path()
+    """The panel's settings, shape checked. Read afresh each time: the file is a few hundred bytes,
+    and a cache keyed on the modification time misses two writes within one clock tick."""
     try:
-        mtime = os.path.getmtime(path)
-    except OSError:
-        return {}
-    with _lock:
-        if _cache["path"] == path and _cache["mtime"] == mtime:
-            return _cache["data"]
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        data = data if isinstance(data, dict) else {}
+        with open(control_path(), "r", encoding="utf-8") as f:
+            return normalize_control(json.load(f))
     except (OSError, ValueError):
-        return {}  # half-written or hand-edited badly: no override this time
-    with _lock:
-        _cache.update(path=path, mtime=mtime, data=data)
-    return data
+        return normalize_control({})  # missing, half-written or hand-edited badly: no override
 
 
 def write_control(data: Dict[str, Any]) -> Dict[str, Any]:
     """Validates and atomically replaces the control file; returns what was written."""
-    clean: Dict[str, Any] = {"paused": bool(data.get("paused")), "agents": {}, "updated": _now()}
-    for name, cfg in (data.get("agents") or {}).items():
-        if not isinstance(cfg, dict):
-            continue
-        entry = {k: str(cfg.get(k) or "").strip()[:120] for k in ("model", "effort")}
-        if any(entry.values()):
-            clean["agents"][str(name)[:40]] = entry
+    clean = normalize_control({**data, "paused": bool(data.get("paused"))})
+    clean["updated"] = _now()
     os.makedirs(state_dir(), exist_ok=True)
     path = control_path()
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(clean, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(clean, f, ensure_ascii=False, indent=2)
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                # Windows refuses the swap while a reader has the file open; that lasts milliseconds.
+                if attempt == 19:
+                    raise
+                time.sleep(0.025 + attempt * 0.01)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     return clean
 
 
+def update_control(change: Any) -> Dict[str, Any]:
+    """Read, change and write the control file under one lock (two panel requests at once lose nothing).
+    `change` gets a dict {"paused", "agents"} to modify in place."""
+    with _write_lock:
+        current = read_control()
+        data = {"paused": current["paused"], "agents": dict(current["agents"])}
+        change(data)
+        return write_control(data)
+
+
 def agent_override(name: str) -> Dict[str, str]:
-    """{"model": ..., "effort": ...} the panel set for this CLI (values may be "")."""
-    cfg = (read_control().get("agents") or {}).get(name) or {}
-    if not isinstance(cfg, dict):
-        return {"model": "", "effort": ""}
-    return {"model": str(cfg.get("model") or "").strip(), "effort": str(cfg.get("effort") or "").strip()}
+    """{"model": ..., "effort": ...} the panel set for this CLI (values may be "").
+    A model id that is not one plain word is ignored, so a hand-edited file cannot
+    put shell syntax on a command line."""
+    cfg = read_control()["agents"].get(name) or {}
+    model = cfg.get("model", "")
+    return {"model": model if MODEL_ID_RE.match(model or "") else "", "effort": cfg.get("effort", "").lower()}
 
 
 def is_paused() -> bool:
-    return bool(read_control().get("paused"))
+    return read_control()["paused"]
+
+
+def _say(message: str) -> None:
+    try:
+        print(message, file=sys.stderr, flush=True)
+    except Exception:
+        pass
 
 
 def wait_while_paused(name: str, task: str = "") -> float:
-    """Blocks before a call while the panel says pause; returns the seconds waited."""
+    """Blocks before a call while the panel says pause; returns the seconds waited.
+
+    The first waiting call prints one line on the console naming the control
+    file, so a pause left on after the panel was closed never looks like a hang."""
     if not is_paused():
         return 0.0
     started = time.time()
-    log_event({"event": "paused", "cli": name, "task": task})
-    while is_paused():
-        time.sleep(PAUSE_POLL_SECONDS)
-    waited = time.time() - started
-    log_event({"event": "resumed", "cli": name, "task": task, "waited_s": round(waited, 1)})
+    wait_id = uuid.uuid4().hex[:8]
+    with _lock:
+        _pause_state["waiting"] += 1
+        announce = not _pause_state["announced"]
+        _pause_state["announced"] = True
+    if announce:
+        _say(f"[agent panel] 新的模型调用已暂停（{control_path()} 里 paused=true）。"
+             f"在面板或实时工作台点“继续”，或删除这个文件，流水线就接着跑。")
+    log_event({"event": "paused", "cli": name, "task": task, "wait": wait_id})
+    resumed = False
+    try:
+        while is_paused():
+            time.sleep(PAUSE_POLL_SECONDS)
+        resumed = True
+    finally:
+        waited = time.time() - started
+        log_event({"event": "resumed", "cli": name, "task": task, "wait": wait_id, "waited_s": round(waited, 1)})
+        with _lock:
+            _pause_state["waiting"] -= 1
+            last = _pause_state["waiting"] == 0
+            if last:
+                _pause_state["announced"] = False
+        if last and resumed:
+            _say(f"[agent panel] 已继续（暂停了 {round(waited)} 秒）。")
     return waited
 
 
@@ -183,7 +248,7 @@ def call_finished(call_id: str, ok: bool, seconds: float, usage: Optional[Dict[s
                "error": (error or "").strip().splitlines()[0][:300] if error else ""})
 
 
-def read_events(limit_bytes: int = 1024 * 1024) -> Iterator[Dict[str, Any]]:
+def read_events(limit_bytes: int = _MAX_ACTIVITY_BYTES) -> Iterator[Dict[str, Any]]:
     """Events from the end of the activity log (the newest `limit_bytes`)."""
     path = activity_path()
     try:
@@ -206,11 +271,50 @@ def read_events(limit_bytes: int = 1024 * 1024) -> Iterator[Dict[str, Any]]:
     return iter(out)
 
 
-def summarize(events: Iterator[Dict[str, Any]], since: float = 0.0, stale_after: float = 7200.0) -> Dict[str, Any]:
-    """Calls (joined start/end), the ones still running, and totals since `since` (epoch seconds)."""
+def pid_alive(pid: int) -> bool:
+    """Whether a process with this id is still running (True when that cannot be told)."""
+    if pid <= 0:
+        return True
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return ctypes.get_last_error() == 5  # access denied: it exists, it is just not ours
+            try:
+                code = wintypes.DWORD()
+                if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return True
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return True
+    try:
+        os.kill(pid, 0)  # signal 0 only checks; never used on Windows, where os.kill terminates
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def summarize(events: Iterator[Dict[str, Any]], since: float = 0.0, stale_after: float = 7200.0,
+              alive: Any = pid_alive) -> Dict[str, Any]:
+    """Calls (joined start/end), the ones still running, and totals since `since` (epoch seconds).
+
+    A call whose process is gone without an end line (killed, window closed) is
+    "lost", as is one older than `stale_after` whose process cannot be checked."""
     calls: Dict[str, Dict[str, Any]] = {}
     order: List[str] = []
-    paused: Dict[int, Dict[str, Any]] = {}
+    paused: Dict[Any, Dict[str, Any]] = {}
     for ev in events:
         t = float(ev.get("t") or 0)
         if t < since:
@@ -225,13 +329,25 @@ def summarize(events: Iterator[Dict[str, Any]], since: float = 0.0, stale_after:
             c["status"] = "ok" if ev.get("ok") else "error"
             c["t_end"] = t
         elif kind == "paused":
-            paused[int(ev.get("pid") or 0)] = ev
+            paused[(ev.get("pid"), ev.get("wait"))] = ev
         elif kind == "resumed":
-            paused.pop(int(ev.get("pid") or 0), None)
+            paused.pop((ev.get("pid"), ev.get("wait")), None)
     now = time.time()
+    checked: Dict[int, bool] = {}
+
+    def gone(pid: Any) -> bool:
+        try:
+            pid = int(pid or 0)
+        except (TypeError, ValueError):
+            return False
+        if pid not in checked:
+            checked[pid] = not alive(pid)
+        return checked[pid]
+
     for c in calls.values():
-        if c["status"] == "running" and now - float(c.get("t") or 0) > stale_after:
+        if c["status"] == "running" and (gone(c.get("pid")) or now - float(c.get("t") or 0) > stale_after):
             c["status"] = "lost"  # the process ended without writing an end line
+    waiting = [ev for ev in paused.values() if not gone(ev.get("pid"))]
     done = [calls[i] for i in order if calls[i]["status"] in ("ok", "error")]
     totals = {
         "calls": len(done),
@@ -254,5 +370,5 @@ def summarize(events: Iterator[Dict[str, Any]], since: float = 0.0, stale_after:
         "recent": [calls[i] for i in order][-60:][::-1],
         "totals": totals,
         "by_task": by_task,
-        "paused_waiting": list(paused.values()),
+        "paused_waiting": waiting,
     }

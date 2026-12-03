@@ -5,9 +5,9 @@ name: Plugin parity (5 platforms + Muse)
 on:
   push:
     branches: [main]
-    paths: ["plugins/**", "paper-orchestra/utils/**", "integrations/qoder-plugin/**", ".claude-plugin/**", ".agents/**", ".codebuddy-plugin/**", ".github/workflows/plugin-parity.yml"]
+    paths: ["plugins/**", "paper-orchestra/utils/**", "integrations/qoder-plugin/**", "integrations/live-workbench/**", "paper-orchestra/tools/agent_panel.py", ".claude-plugin/**", ".agents/**", ".codebuddy-plugin/**", ".github/workflows/plugin-parity.yml"]
   pull_request:
-    paths: ["plugins/**", "paper-orchestra/utils/**", "integrations/qoder-plugin/**", ".claude-plugin/**", ".agents/**", ".codebuddy-plugin/**", ".github/workflows/plugin-parity.yml"]
+    paths: ["plugins/**", "paper-orchestra/utils/**", "integrations/qoder-plugin/**", "integrations/live-workbench/**", "paper-orchestra/tools/agent_panel.py", ".claude-plugin/**", ".agents/**", ".codebuddy-plugin/**", ".github/workflows/plugin-parity.yml"]
 
 permissions:
   contents: read

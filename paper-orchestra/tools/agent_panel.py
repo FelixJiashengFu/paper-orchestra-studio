@@ -32,9 +32,11 @@ What it does
     errors) from ~/.paper-orchestra/agent_activity.jsonl, with totals per step.
 
 Safety
-  It listens on 127.0.0.1 only, answers only requests addressed to localhost,
-  and accepts a change only with the random token embedded in the page it
-  served, so another web page or machine cannot drive it. It stores settings
+  It listens on 127.0.0.1 only (the port exclusively, also on Windows), answers
+  only requests addressed to localhost, and answers its API (reads included)
+  only with the random token embedded in the page it served, so another web
+  page or machine cannot drive it. Model ids are single plain words, so nothing
+  typed here can reach a shell. It stores settings
   and call metadata only: no prompt, no answer, no credential. It never talks
   to a vendor itself; listing models runs the CLI's own `models` command.
 """
@@ -46,6 +48,7 @@ import hmac
 import json
 import os
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -73,6 +76,7 @@ MODEL_HINTS: Dict[str, List[str]] = {
 }
 _models_cache: Dict[str, Dict[str, Any]] = {}
 _models_lock = threading.Lock()
+_models_running: Dict[str, threading.Lock] = {}  # one `models` command per CLI at a time
 
 
 def _parse_model_list(text: str) -> List[str]:
@@ -90,10 +94,26 @@ def _parse_model_list(text: str) -> List[str]:
 
 
 def list_models(name: str, refresh: bool = False) -> Dict[str, Any]:
-    """{"models": [...], "listed": bool, "error": str} for one CLI; cached for the panel's life."""
+    """{"models": [...], "listed": bool, "error": str} for one CLI; cached for the panel's life.
+    Requests that arrive while the list is being read share that one run."""
     with _models_lock:
         if not refresh and name in _models_cache:
             return _models_cache[name]
+        running = _models_running.setdefault(name, threading.Lock())
+    if not running.acquire(blocking=False):
+        with running:  # another request is reading it: wait for that result
+            pass
+        with _models_lock:
+            if name in _models_cache:
+                return _models_cache[name]
+        running.acquire()
+    try:
+        return _read_models(name)
+    finally:
+        running.release()
+
+
+def _read_models(name: str) -> Dict[str, Any]:
     result: Dict[str, Any] = {"models": list(MODEL_HINTS.get(name, [])), "listed": False, "error": ""}
     args = MODEL_LIST_ARGS.get(name)
     path = find_cli(name)
@@ -113,16 +133,35 @@ def list_models(name: str, refresh: bool = False) -> Dict[str, Any]:
     return result
 
 
+def _log_encoding(head: bytes) -> str:
+    """utf-16-le / utf-16-be / utf-8 for a log file, from its BOM or its NUL bytes.
+    Windows PowerShell 5.1 writes `>` and Tee-Object output as UTF-16LE."""
+    if head.startswith(b"\xff\xfe"):
+        return "utf-16-le"
+    if head.startswith(b"\xfe\xff"):
+        return "utf-16-be"
+    if len(head) >= 8 and head[1::2].count(0) > len(head) // 4:
+        return "utf-16-le"
+    if len(head) >= 8 and head[0::2].count(0) > len(head) // 4:
+        return "utf-16-be"
+    return "utf-8"
+
+
 def _tail(path: str, max_bytes: int = 24_000) -> str:
     try:
         size = os.path.getsize(path)
         with open(path, "rb") as f:
-            if size > max_bytes:
-                f.seek(size - max_bytes)
-                f.readline()
-            return f.read().decode("utf-8", errors="replace")
+            encoding = _log_encoding(f.read(512))
+            start = max(0, size - max_bytes)
+            if encoding != "utf-8":
+                start -= start % 2  # whole UTF-16 code units
+            f.seek(start)
+            text = f.read().decode(encoding, errors="replace").lstrip("\ufeff")
     except OSError:
         return ""
+    if start > 0:
+        text = text.split("\n", 1)[-1]  # drop the partial first line
+    return text
 
 
 def state(since: float, log_path: str) -> Dict[str, Any]:
@@ -140,11 +179,13 @@ def state(since: float, log_path: str) -> Dict[str, Any]:
             "env_effort": _opt(name, "REASONING_EFFORT").lower(),
         })
     summary = agent_control.summarize(agent_control.read_events(), since=since)
+    if not control["paused"]:
+        summary["paused_waiting"] = []  # a wait whose process died before 继续 is over too
     return {
         "now": time.time(),
         "host_agent": host_agent(),
-        "paused": bool(control.get("paused")),
-        "control_updated": control.get("updated", ""),
+        "paused": control["paused"],
+        "control_updated": control["updated"],
         "agents": agents,
         "control_path": agent_control.control_path(),
         "activity_path": agent_control.activity_path(),
@@ -155,13 +196,11 @@ def state(since: float, log_path: str) -> Dict[str, Any]:
 
 
 def apply_change(body: Dict[str, Any]) -> Dict[str, Any]:
-    current = agent_control.read_control()
-    agents = dict(current.get("agents") or {})
-    if "paused" in body:
-        paused = bool(body["paused"])
-    else:
-        paused = bool(current.get("paused"))
+    """Validates one change ({paused} and/or {agent, model, effort}) and writes it under the control lock."""
+    if "paused" in body and not isinstance(body["paused"], bool):
+        raise ValueError("paused must be true or false")
     name = str(body.get("agent") or "")
+    entry: Optional[Dict[str, str]] = None
     if name:
         if name not in AGENT_CLIS:
             raise ValueError(f"unknown agent {name!r}")
@@ -170,10 +209,20 @@ def apply_change(body: Dict[str, Any]) -> Dict[str, Any]:
         effort = str(body.get("effort") or "").strip().lower()
         if effort and effort not in cli.efforts:
             raise ValueError(f"{cli.label} does not take effort {effort!r} (takes: {', '.join(cli.efforts) or 'none'})")
-        if model and (len(model) > 120 or any(ch.isspace() for ch in model) or model.startswith("-")):
-            raise ValueError("a model id is one word and cannot start with '-'")
-        agents[name] = {"model": model, "effort": effort}
-    return agent_control.write_control({"paused": paused, "agents": agents})
+        if model and not agent_control.MODEL_ID_RE.match(model):
+            raise ValueError("a model id is one word of letters, digits and . _ : / @ + - (at most 120)")
+        entry = {"model": model, "effort": effort}
+
+    def change(data: Dict[str, Any]) -> None:
+        if "paused" in body:
+            data["paused"] = body["paused"]
+        if entry is not None:
+            if any(entry.values()):
+                data["agents"][name] = entry
+            else:
+                data["agents"].pop(name, None)
+
+    return agent_control.update_control(change)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -210,6 +259,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             page = PAGE.replace("__TOKEN__", self.token)
             return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+        if not hmac.compare_digest(self.headers.get("X-Panel-Token", ""), self.token):
+            return self._json(403, {"error": "bad token: reload the panel page"})
         if path == "/api/state":
             try:
                 since = float(params.get("since") or 0)
@@ -238,6 +289,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"ok": False, "error": str(e)})
 
 
+class PanelServer(ThreadingHTTPServer):
+    """Binds its port exclusively: with SO_REUSEADDR (http.server's default) Windows would let a
+    second panel share a busy port instead of moving to a free one."""
+
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Subscription-mode agent panel (model switch and live call view).")
     ap.add_argument("--port", type=int, default=8765, help="port on 127.0.0.1 (0 = any free port)")
@@ -249,9 +313,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     Handler.log_path = os.path.abspath(args.log) if args.log else ""
     Handler.started = time.time()
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+        server = PanelServer(("127.0.0.1", args.port), Handler)
     except OSError:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)  # the port is taken: any free one
+        server = PanelServer(("127.0.0.1", 0), Handler)  # the port is taken: any free one
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"Agent panel: {url}  (Ctrl+C to stop)")
     print(f"  settings: {agent_control.control_path()}")
@@ -386,22 +450,26 @@ async function post(body){
   const r = await fetch("/api/control",{method:"POST",headers:{"Content-Type":"application/json","X-Panel-Token":TOKEN},body:JSON.stringify(body)});
   const j = await r.json(); if(!j.ok) throw new Error(j.error||"保存失败"); return j;
 }
+const get = url => fetch(url,{headers:{"X-Panel-Token":TOKEN}}).then(r=>r.json());
 
 async function loadModels(name, refresh){
-  try{ const r = await fetch(`/api/models?agent=${encodeURIComponent(name)}${refresh?"&refresh=1":""}`); models[name]=await r.json(); }
+  try{ models[name]=await get(`/api/models?agent=${encodeURIComponent(name)}${refresh?"&refresh=1":""}`); }
   catch(e){ models[name]={models:[],listed:false,error:String(e)}; }
   fillModels(name);
 }
 
-function fillModels(name){
+function fillModels(name, keep=true){
   const sel = $(`m-${name}`); if(!sel) return;
   const a = (last?.agents||[]).find(x=>x.name===name); const cur = a?.override?.model || "";
+  // An unsaved choice survives a model-list reload; otherwise the saved one is shown.
+  const want = keep && editing.has(name) && sel.options.length ? sel.value : cur;
   const list = models[name]?.models || [];
   const dflt = a?.env_model ? `跟随默认（.env：${esc(a.env_model)}）` : "跟随命令行自己的默认";
   const opts = [`<option value="">${dflt}</option>`].concat(list.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`));
   if(cur && !list.includes(cur)) opts.push(`<option value="${esc(cur)}">${esc(cur)}（自定义）</option>`);
   opts.push('<option value="__custom">自定义…</option>');
-  sel.innerHTML = opts.join(""); sel.value = cur;
+  sel.innerHTML = opts.join(""); sel.value = want; if(sel.value!==want) sel.value = cur;
+  $(`c-${name}`).hidden = sel.value!=="__custom";
   const note = $(`n-${name}`);
   if(note) note.textContent = models[name]?.listed ? `共 ${list.length} 个模型，来自 ${a?.binary} 自己的列表` :
     (models[name]?.error ? `无法列出模型：${models[name].error}` : "这个命令行没有列模型的命令，可选“自定义…”输入模型名");
@@ -436,11 +504,13 @@ function buildAgents(s){
   box.querySelectorAll("[data-apply]").forEach(b=>b.onclick=async()=>{
     const n=b.dataset.apply; let m=$(`m-${n}`).value; if(m==="__custom") m=$(`c-${n}`).value.trim();
     const e=$(`e-${n}`)?.value||"";
-    try{ await post({agent:n,model:m,effort:e}); editing.delete(n); toast(`已保存：${m||"默认模型"}${e?" · "+(EFF[e]||e):""}，下一次调用生效`); refresh(); }
+    try{ await post({agent:n,model:m,effort:e}); editing.delete(n); toast(`已保存：${m||"默认模型"}${e?" · "+(EFF[e]||e):""}，下一次调用生效`); await refresh(); fillModels(n,false); }
     catch(err){ toast(err.message); }
   });
   box.querySelectorAll("[data-reset]").forEach(b=>b.onclick=async()=>{
-    const n=b.dataset.reset; try{ await post({agent:n,model:"",effort:""}); editing.delete(n); toast("已恢复默认"); refresh(true); }catch(err){ toast(err.message); }
+    // Only this CLI's controls change; unsaved edits in the other cards stay.
+    const n=b.dataset.reset; try{ await post({agent:n,model:"",effort:""}); editing.delete(n); toast("已恢复默认"); await refresh();
+      const e=$(`e-${n}`); if(e) e.value=""; fillModels(n,false); }catch(err){ toast(err.message); }
   });
   built = true;
 }
@@ -458,7 +528,7 @@ function render(s){
   $("s-calls").textContent=fmt(t.calls); $("s-run").textContent=run; $("s-in").textContent=fmt(t.input_tokens);
   $("s-out").textContent=fmt(t.output_tokens); $("s-time").textContent=dur(t.seconds); $("s-err").textContent=t.errors;
   $("running").innerHTML = s.running.map(c=>`<div class="runitem"><span><span class="dot run" style="display:inline-block"></span> ${step(c.task)} · ${esc(c.model||"默认模型")}${c.effort?" · "+esc(EFF[c.effort]||c.effort):""}</span><span class="muted">${dur(s.now-c.t)}</span></div>`).join("")
-    + (s.paused_waiting.length ? `<div class="runitem"><span><span class="dot pause" style="display:inline-block"></span> ${s.paused_waiting.length} 个调用在等你点“继续”</span></div>` : "");
+    + (s.paused && s.paused_waiting.length ? `<div class="runitem"><span><span class="dot pause" style="display:inline-block"></span> ${s.paused_waiting.length} 个调用在等你点“继续”</span></div>` : "");
   const tasks = Object.entries(s.by_task).sort((a,b)=>b[1].seconds-a[1].seconds);
   $("bytask").innerHTML = '<tr><th>步骤</th><th class="num">调用</th><th class="num">耗时</th><th class="num">输入</th><th class="num">输出</th></tr>' +
     (tasks.length ? tasks.map(([k,v])=>`<tr><td>${step(k==="?"?"":k)}</td><td class="num">${v.calls}</td><td class="num">${dur(v.seconds)}</td><td class="num">${fmt(v.input_tokens)}</td><td class="num">${fmt(v.output_tokens)}</td></tr>`).join("")
@@ -472,10 +542,10 @@ function render(s){
 
 async function refresh(rebuild){
   const win = +$("since").value; const since = win ? Date.now()/1000 - win : 0;
-  try{ const r = await fetch(`/api/state?since=${since}`); const s = await r.json(); if(rebuild){ built=false; } render(s); }
+  try{ const s = await get(`/api/state?since=${since}`); if(s.error) throw new Error(s.error); if(rebuild){ built=false; } render(s); }
   catch(e){ $("where").textContent = "面板服务已停止：重新运行 python tools/agent_panel.py"; }
 }
-$("pause").onclick = async()=>{ try{ await post({paused: !last?.paused}); toast(last?.paused?"已继续":"已暂停：正在进行的调用会跑完，新的调用等你点“继续”"); refresh(); }catch(e){ toast(e.message); } };
+$("pause").onclick = async()=>{ const want = !last?.paused; try{ await post({paused: want}); toast(want?"已暂停：正在进行的调用会跑完，新的调用等你点“继续”":"已继续"); refresh(); }catch(e){ toast(e.message); } };
 $("since").onchange = ()=>refresh();
 refresh(); setInterval(refresh, 2000);
 </script>
