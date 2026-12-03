@@ -522,7 +522,25 @@ python -c "from utils.citation_audit import audit_run; print(audit_run('paper_ou
 
 ---
 
-## 12. 宿主智能体模式：只用 Muse 自己的额度
+## 12. 宿主智能体模式：用订阅额度，不填 Key
+
+`PO_HOST_AGENT` 让所有需要大模型的步骤改为调用本机已登录的智能体命令行，不再调用任何 LLM API，也不需要任何 Key。可选值：
+
+| 值 | 运行的命令 | 计入的订阅 |
+|---|---|---|
+| `claude-code`（也可写 `claude`） | `claude -p` | Claude Pro / Max / Team |
+| `codex`（也可写 `chatgpt`） | `codex exec` | ChatGPT Plus / Pro / Business |
+| `antigravity`（也可写 `agy`） | `agy -p` | Google AI Pro / Ultra |
+| `qoder` | `qodercli -p` | Qoder |
+| `codebuddy`（也可写 `workbuddy`） | `codebuddy -p` | CodeBuddy / WorkBuddy |
+| `muse` | `muse exec` | Meta Muse |
+| `auto` | 当前平台自己的命令行（由插件通过 `PO_HOST_PLATFORM` 告知），否则第一个已安装的；都没装则保持关闭 | |
+
+模型引用写成 `claude-code:sonnet`、`codex:<模型名>` 即可指定模型；`<NAME>_DEFAULT_MODEL`（如 `CLAUDE_CODE_DEFAULT_MODEL`）设默认值。注意 `claude:` 前缀仍然是 Anthropic API 的别名，只有 `PO_HOST_AGENT=claude` 这个写法会被理解成 Claude Code 命令行。
+
+各命令行的调用参数、可调变量（`PO_<NAME>_TIMEOUT`、`PO_<NAME>_CONCURRENCY`、`PO_<NAME>_REASONING_EFFORT` 等，或对所有命令行生效的 `PO_AGENT_*`）、使用边界与验证情况见 [docs/SUBSCRIPTION.md](../../docs/SUBSCRIPTION.md)。下面以最早支持的 Muse 为例说明行为，其余命令行相同。
+
+### Muse 示例
 
 设置 `PO_HOST_AGENT=muse` 后，所有需要大模型的步骤都改为调用本机已登录的 Meta Muse Code 命令行（`muse exec`），不再调用其他任何 LLM API，也不需要任何 Key。Muse 插件（`plugins/muse/`）会自动打开这个模式；也可以把这一行写进 `.env`，让桌面应用和其他平台的插件同样只用 Muse。
 

@@ -62,6 +62,11 @@ SCHOLAR_QUERY = "deep learning"
 # Same labels as the desktop app's providerCatalog.ts.
 LABELS = {
     "muse": "Meta · Muse Code（用 Muse 自己的额度）",
+    "claude-code": "Claude Code 命令行（用 Claude 订阅额度）",
+    "codex": "OpenAI Codex 命令行（用 ChatGPT 订阅额度）",
+    "antigravity": "Google Antigravity 命令行（用 Google AI 订阅额度）",
+    "qoder": "Qoder 命令行（用 Qoder 账号额度）",
+    "codebuddy": "CodeBuddy / WorkBuddy 命令行（用账号套餐额度）",
     "anthropic": "Anthropic · Claude",
     "openai": "OpenAI",
     "gemini": "Google · Gemini / Vertex AI",
@@ -97,6 +102,11 @@ FALLBACK_MODELS = {
     "longcat": "LongCat-2.5",
     # An agent CLI: "default" = the model Muse Code itself is set to use.
     "muse": "default",
+    "claude-code": "default",
+    "codex": "default",
+    "antigravity": "default",
+    "qoder": "default",
+    "codebuddy": "default",
 }
 
 

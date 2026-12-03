@@ -66,6 +66,11 @@
         "enabledDefault": true
       },
       {
+        "id": "po-subscription-mode",
+        "path": "skills/po-subscription-mode/SKILL.md",
+        "enabledDefault": true
+      },
+      {
         "id": "po-talk-poster",
         "path": "skills/po-talk-poster/SKILL.md",
         "enabledDefault": true

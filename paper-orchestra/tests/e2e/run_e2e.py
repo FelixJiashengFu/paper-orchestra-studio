@@ -46,10 +46,12 @@ Scenarios (--scenarios, default: all)
   custom  providers.json (PO_PROVIDERS_FILE) declaring provider "fake",
           models fake:fake-writer / fake:fake-reflect / fake:fake-plot
   auto    same providers.json, every model "auto", PO_AUTO_MODEL=fake:fake-auto
+  subscription  PO_HOST_AGENT=claude-code and no API key: every step is a headless run of a stand-in
+          `claude` CLI (written into the run root) that relays the call to the fake server
 
 Flags
   --repo PATH            paper-orchestra checkout to test (default: the one containing this file)
-  --scenarios LIST       comma list of legacy,noplot,faults,custom,auto (default: all)
+  --scenarios LIST       comma list of legacy,noplot,faults,custom,auto,subscription (default: all)
   --baseline             also run the scenarios the original code understands (legacy, noplot)
                          against it in a temporary git worktree of --baseline-ref and compare
                          every output with HEAD's run of the same scenario
@@ -174,6 +176,7 @@ class Scenario:
     baseline_ok: bool = False       # can the original code run it?
     use_plotting: bool = True       # False: paper_writer.py with a user-provided figure
     inject_faults: bool = False     # break the additive reports on purpose (hooks/po_e2e_faults.py)
+    text_only: bool = False         # the model takes no images: the page-image format review cannot run
 
 
 def _providers_file(url: str, run_root: Path) -> Path:
@@ -183,6 +186,51 @@ def _providers_file(url: str, run_root: Path) -> Path:
         "vision": True, "models": ["fake-writer", "fake-reflect", "fake-plot", "fake-auto"],
         "default_model": "fake-auto",
     }]}, indent=2), encoding="utf-8")
+    return path
+
+
+FAKE_AGENT_CLI = r'''#!{python}
+# Stand-in for the `claude` CLI, written by tests/e2e/run_e2e.py. It takes the
+# headless call utils/agent_cli_utils.py makes (`claude -p --output-format json
+# --system-prompt ... --model ...`, prompt on stdin), relays it to the fake LLM
+# server as one chat completion, and answers in Claude Code's result format.
+import json, os, sys, urllib.request
+args = sys.argv[1:]
+if args[:1] == ["--version"]:
+    print("9.9.9 (fake Claude Code for e2e)")
+    sys.exit(0)
+def value(flag, default=""):
+    return args[args.index(flag) + 1] if flag in args else default
+with open(os.environ["PO_E2E_CLI_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({{"args": [a if len(a) < 200 else a[:200] + "..." for a in args],
+                        "keys": sorted(k for k in os.environ if k.endswith("_API_KEY") and os.environ[k])}}) + "\n")
+# A long system prompt arrives at the top of stdin in <system_instructions> (it
+# would not fit on a Windows command line); a short one in --system-prompt,
+# after the text-only preamble.
+user, system = sys.stdin.read(), value("--system-prompt")
+head, sep, rest = user.partition("\n</system_instructions>\n\n")
+if sep and head.startswith("<system_instructions>\n"):
+    system, user = system + "\n\n" + head[len("<system_instructions>\n"):], rest
+messages = [{{"role": "system", "content": system}}] if system else []
+messages.append({{"role": "user", "content": user}})
+req = urllib.request.Request({url!r} + "/chat/completions", method="POST",
+                             data=json.dumps({{"model": value("--model", "cli-default"), "messages": messages}}).encode(),
+                             headers={{"Content-Type": "application/json", "Authorization": "Bearer {key}"}})
+with urllib.request.build_opener(urllib.request.ProxyHandler({{}})).open(req, timeout=120) as resp:
+    data = json.loads(resp.read().decode("utf-8"))
+usage = data.get("usage") or {{}}
+print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
+                  "result": data["choices"][0]["message"]["content"],
+                  "usage": {{"input_tokens": usage.get("prompt_tokens", 0),
+                            "output_tokens": usage.get("completion_tokens", 0)}}}}))
+'''
+
+
+def _fake_agent_cli(url: str, run_root: Path) -> Path:
+    path = run_root / "fake-bin" / "claude"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(FAKE_AGENT_CLI.format(python=sys.executable, url=url.rstrip("/"), key=DUMMY_KEY), encoding="utf-8")
+    path.chmod(0o755)
     return path
 
 
@@ -226,6 +274,19 @@ SCENARIOS = {
         "fake",
         lambda url, root: {"PO_PROVIDERS_FILE": str(_providers_file(url, root)), "PO_E2E_FAKE_KEY": DUMMY_KEY,
                            "PO_AUTO_MODEL": "fake:fake-auto"},
+    ),
+    # Subscription mode: no key of any provider, every step is one headless run
+    # of the (stand-in) Claude Code CLI. Explicit other-provider model names are
+    # served by the CLI too (strict mode), with the CLI's configured model.
+    "subscription": Scenario(
+        "subscription", "PO_HOST_AGENT=claude-code, no API key at all, every step through the agent CLI",
+        {"writer": "auto", "reflection": "gpt-4o", "plotting": "auto"},
+        {"writer": "cli-sub", "reflection": "cli-sub", "plotting": "cli-sub"},
+        "claude-code",
+        lambda url, root: {"PO_HOST_AGENT": "claude-code", "CLAUDE_CODE_CLI": str(_fake_agent_cli(url, root)),
+                           "CLAUDE_CODE_DEFAULT_MODEL": "cli-sub", "PO_E2E_CLI_LOG": str(root / "agent_cli_calls.jsonl"),
+                           "PO_AGENT_CONCURRENCY": "4"},
+        text_only=True,
     ),
 }
 
@@ -640,6 +701,11 @@ def verify_core(res: RunResult, run_dir: Path, output: str, entries, scholar_ent
                       "pdf_screenshots/content_refinement/v1/grid_1.png",
                       "pdf_screenshots/format_refinement/v0/grid_1.png",
                       "pdf_screenshots/format_refinement/v1/grid_1.png"]
+    if scenario.text_only:
+        # No page images can be shown to the model, so the format review makes no v1.
+        expected_files = [f for f in expected_files if f not in (
+            "formatted_candidate_v1.tex", "formatted_candidate_v1.pdf", "format_refinement_worklog.json",
+            "pdf_screenshots/format_refinement/v1/grid_1.png")]
     missing = [f for f in expected_files if not _nonempty(crw / f)]
     add("content_refinement_workdir: all refinement/format artefacts present", not missing, f"missing: {missing}")
     if _nonempty(crw / "content_refinement_worklog.json"):
@@ -653,8 +719,12 @@ def verify_core(res: RunResult, run_dir: Path, output: str, entries, scholar_ent
             fwl.get("v1", {}).get("outcome") == "ACCEPTED_COMPILE_SUCCESS", json.dumps(fwl)[:200])
     final_tex = (crw / "final_refined_paper.tex").read_text(encoding="utf-8") \
         if _nonempty(crw / "final_refined_paper.tex") else ""
-    add("final_refined_paper.tex = accepted v1 + format fix (has zqrev1, no zqrev2, 0.95\\linewidth)",
-        "zqrev1" in final_tex and "zqrev2" not in final_tex and "0.95\\linewidth" in final_tex)
+    if scenario.text_only:
+        add("final_refined_paper.tex = accepted v1, no image-based format fix (has zqrev1, no zqrev2)",
+            "zqrev1" in final_tex and "zqrev2" not in final_tex)
+    else:
+        add("final_refined_paper.tex = accepted v1 + format fix (has zqrev1, no zqrev2, 0.95\\linewidth)",
+            "zqrev1" in final_tex and "zqrev2" not in final_tex and "0.95\\linewidth" in final_tex)
 
     # --- time breakdown + final PDF ---
     tb = _load_json(run_dir / "time_breakdown.json") if _nonempty(run_dir / "time_breakdown.json") else {}
@@ -689,6 +759,8 @@ def verify_core(res: RunResult, run_dir: Path, output: str, entries, scholar_ent
     # --- fake LLM traffic ---
     counts = collections.Counter(e["stage"] for e in entries)
     expected_counts = expected_stage_counts(plotting, head=not res.label.startswith("orig-"))
+    if scenario.text_only:
+        expected_counts = {k: v for k, v in expected_counts.items() if k not in ("format_review", "format_fix")}
     add("every agent stage reached the fake LLM", all(counts.get(s) for s in expected_counts),
         "missing: " + ", ".join(s for s in expected_counts if not counts.get(s)))
     add("no unrecognised / failed LLM request", not counts.get("unknown") and all(e["status"] == 200 for e in entries),
@@ -701,8 +773,26 @@ def verify_core(res: RunResult, run_dir: Path, output: str, entries, scholar_ent
     vision_stages = {e["stage"] for e in entries if e["n_images"]}
     want_vision = ({"plot_critic", "diagram_critic", "figure_caption", "format_review"} if plotting
                    else {"section_writing", "format_review"})
-    add("images sent to the vision stages (" + ", ".join(sorted(want_vision)) + ")",
-        want_vision <= vision_stages, str(sorted(vision_stages)))
+    if scenario.text_only:
+        add("no image was sent (text-only model; figures are described in words)", not vision_stages,
+            str(sorted(vision_stages)))
+    else:
+        add("images sent to the vision stages (" + ", ".join(sorted(want_vision)) + ")",
+            want_vision <= vision_stages, str(sorted(vision_stages)))
+    if scenario.name == "subscription":
+        cli_log = next((p / "agent_cli_calls.jsonl" for p in list(run_dir.parents)[:4]
+                        if (p / "agent_cli_calls.jsonl").is_file()), run_dir / "agent_cli_calls.jsonl")
+        calls = [json.loads(ln) for ln in cli_log.read_text(encoding="utf-8").splitlines() if ln.strip()] \
+            if cli_log.is_file() else []
+        add("subscription: every LLM request was one headless run of the agent CLI", len(calls) == len(entries),
+            f"{len(calls)} CLI runs, {len(entries)} requests at the fake server")
+        bad = [c["args"] for c in calls if c["args"][:1] != ["-p"] or "--strict-mcp-config" not in c["args"]
+               or c["args"][c["args"].index("--tools") + 1 if "--tools" in c["args"] else 0] != ""
+               or any(a in c["args"] for a in ("--dangerously-skip-permissions", "--bare"))]
+        add("subscription: tools and MCP servers off, no permission bypass, in every run", bool(calls) and not bad,
+            str(bad[:1]))
+        add("subscription: no provider API key reached the CLI", bool(calls) and not any(c["keys"] for c in calls),
+            str(sorted({k for c in calls for k in c["keys"]})))
 
     # --- what the desktop app makes of the output (runner.rs detect_stage) ---
     rules = desktop_stage_rules()
@@ -1010,7 +1100,7 @@ def _contract4_problems(report) -> List[str]:
         return [f"top-level keys {sorted(report) if isinstance(report, dict) else type(report).__name__}"]
     for row in report["providers"]:
         if not (isinstance(row, dict) and set(row) == PROVIDER_ROW_KEYS and isinstance(row["name"], str)
-                and isinstance(row["label"], str) and row["kind"] in ("openai", "anthropic", "gemini")
+                and isinstance(row["label"], str) and row["kind"] in ("openai", "anthropic", "gemini", "cli")
                 and isinstance(row["configured"], bool) and (row["model"] is None or isinstance(row["model"], str))
                 and row["ok"] in (None, True, False) and _int_or_none(row["latency_ms"])
                 and (row["error"] is None or isinstance(row["error"], str))):
@@ -1329,7 +1419,7 @@ def _print_run(res: RunResult) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="PaperOrchestra end-to-end regression harness (see module docstring).")
     ap.add_argument("--repo", default=str(DEFAULT_REPO))
-    ap.add_argument("--scenarios", default="legacy,noplot,faults,custom,auto")
+    ap.add_argument("--scenarios", default="legacy,noplot,faults,custom,auto,subscription")
     ap.add_argument("--baseline", action="store_true")
     ap.add_argument("--baseline-ref", default="c68cd16")
     ap.add_argument("--baseline-worktree", default=None)

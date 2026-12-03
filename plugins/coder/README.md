@@ -1,6 +1,8 @@
 # PaperOrchestra Studio — Coder (coder.com) workspaces
 
-Coder is not an agent with its own plugin format: it provisions remote workspaces in which Claude Code or Codex run. This folder is therefore a **deployment recipe**, not a sixth copy of the bundle. Inside the workspace the agents load the same Claude Code and Codex bundles as everywhere else, so the feature set is identical (24 `po_*` tools, 71 bridge tools, 12 skills).
+Coder is not an agent with its own plugin format: it provisions remote workspaces in which Claude Code or Codex run. This folder is therefore a **deployment recipe**, not a sixth copy of the bundle. Inside the workspace the agents load the same Claude Code and Codex bundles as everywhere else, so the feature set is identical (24 `po_*` tools, 71 bridge tools, 13 skills).
+
+> **Subscription mode and shared workspaces.** `PO_HOST_AGENT` (see [docs/SUBSCRIPTION.md](../../docs/SUBSCRIPTION.md)) runs the backend on a personal Claude / ChatGPT / other plan through that vendor's CLI. That is for one person on their own machine. In a Coder deployment that other people use, or that runs unattended, configure provider API keys instead: the vendors' terms do not allow sharing a personal plan.
 
 | File | Use |
 | --- | --- |

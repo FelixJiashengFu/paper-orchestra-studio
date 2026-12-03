@@ -12,7 +12,7 @@ plugins/workbuddy/
 ├── mcp/{server,studio,tools}.mjs
 ├── assets/ui/{workbench,tool-tree}.html
 ├── agents/paper-orchestra-auditor.md
-└── skills/<12 skills>/SKILL.md
+└── skills/<13 skills>/SKILL.md
 ```
 
 ## 安装 / Install

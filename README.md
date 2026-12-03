@@ -1,14 +1,73 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="96" alt="PaperOrchestra Studio">
+
 # PaperOrchestra Studio
 
-**本地 AI 科研论文生成流水线与 LaTeX 桌面工作台** · *Local AI-Native Scientific Writing Pipeline & Tauri LaTeX Workbench*
+**从想法到投稿的本地 AI 科研写作工作台**
 
-基于 Google 开源的多智能体论文框架 [`google-research/paper-orchestra`](https://github.com/google-research/paper-orchestra) 深度扩展而来：保留原有零回退兼容性的同时，提供跨平台（macOS / Windows）桌面工作台、20+ 模型平台按步路由、8 源学术检索、双向 SyncTeX 实时编辑器、19 套会议/期刊 LaTeX 模板，以及离线投稿核查、科研工坊与类 Claude Artifacts 阅读导出工具。
+多智能体论文流水线 · LaTeX 桌面工作台 · 六个智能体平台的同款插件 · 用订阅额度就能跑
 
-**v1.2.0 起，同一套能力还以插件形式进入五个智能体平台**：Claude Code、Google Antigravity、OpenAI Codex、Qoder、WorkBuddy / CodeBuddy 装上后功能完全一致（24 个 `po_*` 工具、71 个桌面桥接工具、12 个工作流技能），另附 Coder (coder.com) 远程工作区的一键部署脚本。详见下方 [五平台智能体插件](#五平台智能体插件claude-code--antigravity--codex--qoder--workbuddy)。
+**简体中文** · [English](README.en.md)
+
+[![Release](https://img.shields.io/github/v/release/FelixJiashengFu/paper-orchestra-studio?color=2b4a70&label=release)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest)
+[![Plugin parity](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml/badge.svg)](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-2b4a70)](LICENSE)
+![Platforms](https://img.shields.io/badge/desktop-macOS%20%7C%20Windows-2b4a70)
+![Python](https://img.shields.io/badge/python-3.11%2B-2b4a70)
+![MCP](https://img.shields.io/badge/MCP-24%20tools%20%2B%2071%20bridge-2b4a70)
+![No API key needed](https://img.shields.io/badge/API%20key-optional-3a7d5c)
+
+[下载安装](#下载安装) · [快速开始](#快速开始) · [订阅即用](#订阅即用不填-api-key) · [核心特性](#核心特性) · [智能体插件](#智能体平台插件) · [开源工具箱](#开源工具箱) · [文档](#文档索引)
+
+<img src="docs/screenshots/01-workspace.png" width="880" alt="论文工作台：模板选择与 19 步分任务模型路由">
+
+</div>
 
 ---
 
-## 下载安装
+## 这是什么
+
+PaperOrchestra Studio 把「一个研究想法 + 一份实验记录」变成一篇**可编译、可核查、可投稿**的论文，全部在你自己的电脑上完成。它基于 Google 开源的多智能体论文框架 [`google-research/paper-orchestra`](https://github.com/google-research/paper-orchestra) 深度扩展而来：保留原有零回退兼容性的同时，提供跨平台（macOS / Windows）桌面工作台、20+ 模型平台按步路由、8 源学术检索、双向 SyncTeX 实时编辑器、19 套会议/期刊 LaTeX 模板，以及离线投稿核查、科研工坊与类 Claude Artifacts 阅读导出工具。
+
+| 你想怎么用 | 入口 | 需要什么 |
+| --- | --- | --- |
+| **在智能体里说句话就开工** | Claude Code、Google Antigravity、OpenAI Codex、Qoder、WorkBuddy / CodeBuddy、Meta Muse 的同款插件 | 该平台的订阅即可，[不必有 API Key](#订阅即用不填-api-key) |
+| **要一个看得见的工作台** | Tauri 桌面应用（macOS / Windows） | Python 3.11+、TeX；模型用 API Key 或订阅 |
+| **接进自己的脚本** | `paper_writing_cli.py` 命令行 | 同上 |
+
+三个入口背后是同一套 Python 后端和同一份数据，装了桌面应用后，智能体还能通过桥接服务直接操作正在运行的应用。
+
+三条不会让步的原则：
+
+- **不编造**：DOI、引文、数据、基金号一律不许凭空生成；每次运行自动产出引文核查报告，查不到的明确标为「不可核实」。
+- **本地优先**：稿件、文献库、密钥都留在本机；密钥只存在 `paper-orchestra/.env`，日志自动打码。
+- **说清边界**：哪些功能有自动化测试、哪些还没在真实环境跑过，[下面逐项列出](#已验证与尚未验证)。
+
+---
+
+## 快速开始
+
+### 方式一：在智能体里用（最快）
+
+```bash
+# Claude Code
+claude plugin marketplace add FelixJiashengFu/paper-orchestra-studio
+claude plugin install paper-orchestra-studio@paper-orchestra-studio
+
+# OpenAI Codex
+codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
+```
+
+其他平台见[下方的安装表](#智能体平台插件)。装好后对智能体说：
+
+> 检查一下 PaperOrchestra 的环境，然后用我的订阅额度，按 NeurIPS 模板把 `~/idea.md` 和 `~/experiments.md` 写成论文。
+
+智能体会依次调用 `po_check_environment`、打开[订阅模式](#订阅即用不填-api-key)、启动流水线并汇报进度。首次使用需要先准备好后端（下一小节的第 ② 步，或让智能体调用 `po_settings_and_setup(action="setup_info")` 带你完成）。
+
+### 方式二：桌面应用
+
+<a id="下载安装"></a>
 
 不想编译源码？直接到 **[Releases 页面](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest)** 下载：
 
@@ -21,7 +80,87 @@
 
 只想在智能体里用？同一页面还提供五个平台的插件包 `paper-orchestra-studio-<版本>-<平台>.zip`（`claude-code` / `antigravity` / `codex` / `qoder` / `workbuddy`）和 Claude Desktop 一键扩展 `paper-orchestra-studio-<版本>.mcpb`，安装步骤见 [plugins/README.md](plugins/README.md)。
 
-三步完成：**① 装 Python 3.11+ 与 TeX → ② 解压后端包运行安装脚本 → ③ 安装桌面应用并在「环境与算力」填入 API Key**。安装包暂未做代码签名，首次打开时的系统提示与完整图文步骤见 **[安装指南 docs/INSTALL.md](docs/INSTALL.md)**。
+三步完成：**① 装 Python 3.11+ 与 TeX → ② 解压后端包运行安装脚本 → ③ 安装桌面应用，在「环境与算力」填入 API Key，或在 `.env` 里写一行 `PO_HOST_AGENT=auto` 改用订阅**。安装包暂未做代码签名，首次打开时的系统提示与完整图文步骤见 **[安装指南 docs/INSTALL.md](docs/INSTALL.md)**。
+
+### 方式三：从源码运行
+
+见[从源码运行（开发者）](#从源码运行开发者)。
+
+---
+
+## 订阅即用：不填 API Key
+
+已经订阅了 Claude、ChatGPT、Google AI、Qoder、WorkBuddy 或 Muse？那就不需要再为 API 付一次钱。打开订阅模式后，后端流水线的每一步模型调用都变成一次**你本机官方命令行**的无界面运行，用的是你自己登录的账号。
+
+| 你的订阅 | `PO_HOST_AGENT` | 后端运行的命令 | 状态 |
+| --- | --- | --- | --- |
+| Claude Pro / Max / Team | `claude-code` | `claude -p` | 已真实调用验证 |
+| ChatGPT Plus / Pro / Business | `codex` | `codex exec` | 参数已对照命令行核对，待实跑 |
+| Google AI Pro / Ultra | `antigravity` | `agy -p` | 按官方文档编写，待实跑 |
+| Qoder | `qoder` | `qodercli -p` | 参数已对照命令行核对，待实跑 |
+| WorkBuddy / CodeBuddy | `codebuddy` | `codebuddy -p` | 参数已对照命令行核对，待实跑 |
+| Meta Muse | `muse` | `muse exec` | 已在 Muse Code 上实测调用格式 |
+
+**打开方式**（任选其一）：
+
+```text
+对智能体说：用我的订阅额度跑 PaperOrchestra
+```
+
+```ini
+# 或在 paper-orchestra/.env 里加一行（桌面应用与命令行同样生效）
+PO_HOST_AGENT=auto        # 优先用当前平台自己的命令行；也可以写 claude-code / codex / ...
+```
+
+**它怎么保证安全与合规：**
+
+- 运行的是你自己安装并登录的官方命令行，原样未改。本项目**不读取、不复制、不转发**登录凭据，不监听任何端口；
+- 每次调用都在用完即删的空目录里进行，命令行的工具与 MCP 服务全部关闭，不使用任何跳过权限确认的参数；
+- 环境里的按量计费 Key 会从子进程里剔除，**不会悄悄从订阅变成按 Token 扣费**；
+- 仅限**个人、本机、本人账号**。多人共用的服务器、托管工作区、公开仓库的 CI，以及任何替别人处理请求的场景请改用 API Key：各厂商条款都不允许共享或转售个人订阅。
+
+短内容（一节正文、摘要、审稿回复）连开关都不用开：让对话里的智能体自己写，`po_*` 工具负责检索、编译与核查即可。两条路线的细节、可调参数、额度提醒与常见问题见 **[docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md)**。
+
+---
+
+## 工作原理
+
+```mermaid
+flowchart TB
+    A1["<b>智能体平台</b><br/>Claude Code · Antigravity · Codex<br/>Qoder · WorkBuddy · Muse"]
+    A2["<b>桌面应用</b><br/>Tauri + React"]
+    A3["<b>命令行</b><br/>paper_writing_cli.py"]
+
+    subgraph P["插件层：一份源码，六个平台"]
+        direction LR
+        B3["13 个工作流技能<br/>投稿审计子智能体"]
+        B1["Python MCP 服务<br/>24 个 po_* 工具 · 2 个交互界面"]
+        B2["Studio 桥接服务<br/>71 个工具"]
+    end
+
+    subgraph C["Python 后端 paper-orchestra"]
+        direction LR
+        C1["多智能体流水线<br/>大纲 → 文献 → 绘图 → 正文 → 评审 → 版式"]
+        C2["科研工坊 SOP · 绘图工坊<br/>LaTeX Copilot · 数据分析"]
+        C3["引文核查 · 投稿体检<br/>用量与费用报告"]
+        C1 ~~~ C2 ~~~ C3
+    end
+
+    D1["<b>API Key</b><br/>20+ 模型平台 · 19 步按任务路由"]
+    D2["<b>订阅额度</b><br/>本机官方命令行无界面运行"]
+    E1["<b>学术数据</b><br/>8 个检索源 · Zotero · Overleaf"]
+    E2["<b>开源工具</b><br/>TeX · ChkTeX · GROBID · Unpaywall"]
+
+    A1 --> P
+    B2 -. 驱动 .-> A2
+    B1 --> C
+    A2 --> C
+    A3 --> C
+    C --> D1
+    C --> D2
+    C --> E1
+    C --> E2
+```
 
 ---
 
@@ -50,55 +189,80 @@
 
 ---
 
-## 实际使用界面与实例说明
+## 界面一览
+
+| | | |
+| :---: | :---: | :---: |
+| [![论文工作台](docs/screenshots/01-workspace.png)](docs/screenshots/01-workspace.png)<br/>**论文工作台**<br/>模板与 19 步模型路由 | [![科研工坊](docs/screenshots/02-research-studio-artifacts.png)](docs/screenshots/02-research-studio-artifacts.png)<br/>**科研工坊**<br/>6 大 SOP 与阅读导出 | [![绘图审阅台](docs/screenshots/03-figure-review-bench.png)](docs/screenshots/03-figure-review-bench.png)<br/>**绘图审阅台**<br/>框选局部精修 |
+| [![文献库与知识图谱](docs/screenshots/04-library-knowledge-graph.png)](docs/screenshots/04-library-knowledge-graph.png)<br/>**文献库与知识图谱**<br/>阅读顺序与对比矩阵 | [![成果与投稿工具箱](docs/screenshots/05-artifacts-audit-usage.png)](docs/screenshots/05-artifacts-audit-usage.png)<br/>**成果与投稿工具箱**<br/>引文核查与论文体检 | [![环境与算力](docs/screenshots/06-settings-providers-gpu.png)](docs/screenshots/06-settings-providers-gpu.png)<br/>**环境与算力**<br/>SSH / GPU 与长期记忆 |
+
+### 实际使用界面与实例说明
 
 下面以一篇开放量子系统研究课题 **《Onset of Subdiffusion in Dephased Quasiperiodic Lattices》** 为完整演示实例，展示从项目配置、论文精读 SOP、科研绘图局部修改、文献知识图谱到投稿审计与远程 GPU 算力调度的端到端实际使用界面。
 
-### 1. 论文工作台：项目配置与 19 步按任务模型路由
+<details>
+<summary><b>1. 论文工作台：项目配置与 19 步按任务模型路由</b></summary>
 
 **实例场景**：在工作台新建课题并选中 `Nature · Flagship Article` 模板（自动启用期刊写作规范与当月截止日期 `2026-11`）。用户可以为大纲规划、文献检索、科研绘图、正文写作、内容润色、同行评审等 19 个节点按步骤混合路由 Claude、Gemini、GPT、DeepSeek 或本地 Ollama 模型；左下角实时监测 Python CLI、`pdflatex` 编译链、已配置平台与学术检索源状态，并可开启 **Plotting Agent** 进行至多 3 轮自动绘图自修。
 
 ![论文工作台：模板选择与 19 步分任务模型路由](docs/screenshots/01-workspace.png)
 
-### 2. 科研工坊：6 大 SOP 实时流式监控与类 Claude Artifacts 阅读导出
+</details>
+
+<details>
+<summary><b>2. 科研工坊：6 大 SOP 实时流式监控与类 Claude Artifacts 阅读导出</b></summary>
 
 **实例场景**：针对附带的量子退相干论文 PDF 运行 **「论文精读 SOP (6步)」**。右上监控面板实时展示当前阶段状态胶囊（`completeness → overview → formulas`）、流式日志、LLM 调用次数、已计费输入 / 输出 Token（如 14,820 / 3,240 tokens）与估算费用（如 `C$0.12`），支持随时中止运行。下方 **类 Claude Artifacts 阅读器** 自动排版 GFM 检查表、KaTeX 哈密顿量公式与 Mermaid 流程图，并可一键导出 Word（`.docx`）、PDF、富文本或直接同步至 Google Drive / Google Docs。
 
 ![科研工坊：实时 Token 监控与类 Claude Artifacts 导出](docs/screenshots/02-research-studio-artifacts.png)
 
-### 3. 科研绘图审阅台：版本档案与鼠标框选局部精修
+</details>
+
+<details>
+<summary><b>3. 科研绘图审阅台：版本档案与鼠标框选局部精修</b></summary>
 
 **实例场景**：在绘图工坊查看 `MSD 与亚扩散标度对比图 (Fig. 1)` 的历史版本（`v1 → v2`）时，发现左上角图例略靠近实验曲线。用户只需直接在画布上用鼠标拖拽圈选该局部区域（界面显示红色虚线框及坐标百分比 `6%, 9% · 28%×24%`），点击快捷提示或输入一句话修订指令，系统即可保持其余子图与数据曲线不变，仅局部重构脚本生成 `v3` 并自动存档同步到论文图表目录。
 
 ![科研绘图审阅台：框选局部修改与版本历史对比](docs/screenshots/03-figure-review-bench.png)
 
-### 4. 文献库与知识图谱：多源入库、阅读顺序与对比矩阵
+</details>
+
+<details>
+<summary><b>4. 文献库与知识图谱：多源入库、阅读顺序与对比矩阵</b></summary>
 
 **实例场景**：通过关键词在线检索或 DOI / PDF 导入 5 篇相关文献后，点击「生成知识图谱与对比矩阵」。系统自动区分 **综述立框（蓝色）**、**经典奠基（绿色）**、**近期前沿（深蓝）** 与 **核心概念节点（橙色）** 并绘制引证演化连线，在下方生成推荐阅读路线（Abanin 2019 综述 → Aubry 1980 奠基 → Taylor 2024 前沿）及方法/临界条件对比表，并支持一键导出 GB/T 7714 或 `.bib`。
 
 ![文献库与知识图谱：节点角色、阅读顺序与对比矩阵](docs/screenshots/04-library-knowledge-graph.png)
 
-### 5. 成果与投稿工具箱：引文核查、论文体检与 SyncTeX 实时预览
+</details>
+
+<details>
+<summary><b>5. 成果与投稿工具箱：引文核查、论文体检与 SyncTeX 实时预览</b></summary>
 
 **实例场景**：流水线运行完成后进入「成果与 PDF」视图，左侧完整收纳从 **最终 PDF / LaTeX 源码** 到 **引用核查 / 联网核查 / LLM 用量** 以及 **论文体检 (Nature) / Lean 4 核验 / arXiv 投稿包 / 双盲检查 / LaTeX 诊断 / latexdiff 改动对比** 的全部投稿工具。图中展示了 `citation_audit.json` 的离线核查总览：14 条进入参考文献、19 条含 DOI 并通过核验、0 条缺失键（`[?]`），且自动剔除未引用的 6 条备用文献，可直接点击顶部「编辑并实时预览」进入双向 SyncTeX 编辑器或导出 Overleaf `.zip`。
 
 ![成果与 PDF：引文核查总览与投稿工具箱](docs/screenshots/05-artifacts-audit-usage.png)
 
-### 6. 环境与算力：远程 SSH / GPU 集群监控与长期科研记忆
+</details>
+
+<details>
+<summary><b>6. 环境与算力：远程 SSH / GPU 集群监控与长期科研记忆</b></summary>
 
 **实例场景**：当论文涉及大规模数值模拟或深度学习训练时，可在「环境与算力 → 算力主机 (SSH/GPU)」登记课题组服务器或云端 GPU 实例（如 `lab-a100-cluster`）。点击「测试连接 & nvidia-smi」即可实时获取系统环境与多卡 A100 算力利用率及显存占用进度条，并可在下方远程实验控制台直接执行训练命令或一键双向传输 `.csv` / 权重文件；配合上方「研究偏好与长期记忆」，后续所有论文写作与 SOP 都会自动继承课题组的统计与绘图规范。
 
 ![环境与算力：SSH / GPU 实时显存监控与远程控制台](docs/screenshots/06-settings-providers-gpu.png)
 
+</details>
+
 ---
 
-## 五平台智能体插件（Claude Code / Antigravity / Codex / Qoder / WorkBuddy）
+## 智能体平台插件
 
-同一套功能在五个平台上等价提供，全部由 `plugins/shared/` 一份源码生成：
+同一套功能在各平台上等价提供，全部由 `plugins/shared/` 一份源码生成：
 
 * **零依赖 Python MCP 服务**（v1.2.0）：24 个模型可见工具 + 6 个资源（含 2 个 MCP Apps 交互界面：九标签工作台与工具树）+ 5 个提示词；
 * **Studio 桌面桥接服务**（Node）：71 个工具，直接驱动正在运行的桌面应用；
-* **12 个工作流技能** 与 1 个投稿审计子智能体（Codex 没有子智能体格式，以技能形式提供）。
+* **13 个工作流技能** 与 1 个投稿审计子智能体（Codex 没有子智能体格式，以技能形式提供）。
 
 | 平台 | 插件包位置 | 安装入口 |
 | --- | --- | --- |
@@ -112,13 +276,22 @@
 
 各平台的清单格式、MCP 注册方式与完整工具列表见 **[plugins/README.md](plugins/README.md)**。
 
-### v1.2.0 新增
+### v1.2.0 之后新增（尚未发版）
+
+* **订阅模式**：`PO_HOST_AGENT` 除 `muse` 外新增 `claude-code`、`codex`、`antigravity`、`qoder`、`codebuddy` 与 `auto`；`po_settings_and_setup` 新增 `subscription_status`、`set_host_agent` 两个动作；新技能 `po-subscription-mode` 进入全部平台。见 [docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md)；
+* **开源工具箱**：`po_revision_toolkit` 新增 `toolbox_status`、`latex_lint`、`doi_to_bibtex`、`open_access`、`grobid_references` 五个动作。见 [docs/OPEN_SOURCE_TOOLS.md](docs/OPEN_SOURCE_TOOLS.md)；
+* **端到端测试**：离线测试新增 `subscription` 场景，不配置任何 Key，经替身命令行跑完整条流水线。
+
+<details>
+<summary><b>v1.2.0 新增</b></summary>
 
 * **修回与投稿工具箱 `po_revision_toolkit`**（纯规则、不调用大模型）：审稿意见拆条成响应矩阵、投稿预检（页数/字数/摘要上限、占位符、未定义引用、双盲泄露、必备声明）、按 DOI 查 Crossref 撤稿与更正通告、CONSORT / PRISMA / STROBE / ARRIVE / ML 可复现性报告清单；
 * **文献与稿件同步 `po_reference_sync`**：Zotero（本地 Zotero 7 API 或 Web API）检索、入库、合并 BibTeX、导出 RIS；Overleaf git 关联、拉取与推送（推送默认只演练，需 `confirm_push=true` 才真正执行，且只做快进、从不删除文件）；
 * **5 个新技能**：`po-reviewer-response`（逐条回复信与 latexdiff 修订稿）、`po-venue-preflight`（选刊、防 desk reject 预检、压页、camera-ready、cover letter）、`po-claim-evidence-audit`（论断与证据台账、数字一致性、可复现性与数据/AI 使用声明）、`po-talk-poster`（论文转幻灯片、讲稿、问答演练、海报）、`po-submission-auditor`（端到端投稿审计）；
 * **Claude Code 侧边栏面板 `/po-pane`**（`plugins/claude-code-pane/`，v0.2.1）：在对话旁常驻显示 Studio 连接状态、项目、运行（费用 / Token / 引文核查）、后台任务与文献库；「打开 PDF / 在文件夹中显示」支持 macOS、Windows、Linux 与 WSL。侧边栏面板是 Claude Code 独有的扩展点，其余平台通过同样的工具和 MCP Apps 工作台获得同样的信息；
 * **Windows 兼容**：MCP 服务强制 UTF-8 标准输入输出，不再受系统代码页影响。
+
+</details>
 
 ### 校验与打包
 
@@ -130,7 +303,7 @@ python3 plugins/scripts/install.py --platform all      # 生成各平台 zip 到
 
 ### 已验证与尚未验证
 
-说清楚边界，免得「五平台等价」听起来比实际证据更响亮：
+说清楚边界，免得「多平台等价」「订阅即用」听起来比实际证据更响亮：
 
 | 已由自动化检查覆盖 | 尚未在真实环境验证 |
 | --- | --- |
@@ -139,8 +312,28 @@ python3 plugins/scripts/install.py --platform all      # 生成各平台 zip 到
 | `po_revision_toolkit`、`po_reference_sync` 的离线单元测试 | `plugins/coder/paper-orchestra.tf` 在真实 Coder 部署上的 `terraform apply`：按模块文档编写，脚本语法已检查 |
 | Ubuntu / macOS / Windows 三系统 CI | |
 | Muse 版：模型路由、`muse exec` 调用参数与输出解析的离线测试（用假的 `muse` 脚本）；在一台 Mac 的 Muse Code 1.4.14 / 1.4.25 上实测了无界面调用的参数与 JSON 事件格式 | Muse 版跑完一整篇论文流水线的效果与耗时；Muse for Mac 图形界面里加载本插件的表现（只验证了 Muse Code 命令行这一侧） |
+| 订阅模式：五个命令行的调用参数、输出解析、Key 剔除与报错分类的离线测试；不配任何 Key、经替身命令行跑完整条流水线的端到端测试；用真实的 `claude` 2.1.335 完成过一次后端调用 | 用真实订阅跑完一整篇论文；Codex、Qoder、CodeBuddy 的已登录实跑（参数只对照过各自的 `--help`）；Antigravity 命令行完全未运行过 |
+| 开源工具箱：四个新动作的离线测试（替身 ChkTeX、本地假 GROBID、打桩的网络响应） | 真实的 ChkTeX、doi.org、Unpaywall 与 GROBID 服务 |
 
 装好后的冒烟测试：让智能体调用一次 `po_check_environment`。遇到装不上的情况，欢迎带上平台与版本号提 issue。
+
+---
+
+## 开源工具箱
+
+每个工具都是**可选**的：装了就用，没装就跳过，仓库不捆绑它们的代码，也不会把稿件发给第三方。
+
+| 能力 | 工具 | 调用 |
+| --- | --- | --- |
+| LaTeX 校对 | ChkTeX、lacheck | `po_revision_toolkit(latex_lint)` |
+| DOI → 权威 BibTeX | Crossref / DataCite 内容协商 | `po_revision_toolkit(doi_to_bibtex)` |
+| 合法开放获取全文 | Unpaywall | `po_revision_toolkit(open_access)` |
+| PDF → 结构化参考文献 | GROBID（本机服务） | `po_revision_toolkit(grobid_references)` |
+| 撤稿与更正通告 | Crossref | `po_revision_toolkit(retraction_check)` |
+| 文献管理与协作 | Zotero、Overleaf git | `po_reference_sync` |
+| 改动对比、格式转换、形式化核查 | latexdiff、pandoc、Lean 4 | `po_submission_audit`、`po_export_document` |
+
+`po_revision_toolkit(action="toolbox_status")` 会列出本机哪些已就绪。还有一份按性价比排序的**建议接入清单**（Tectonic、arxiv-latex-cleaner、bibtex-tidy、Docling、marker、MinerU、LanguageTool、Vale 等，附许可证与顾虑）：**[docs/OPEN_SOURCE_TOOLS.md](docs/OPEN_SOURCE_TOOLS.md)**。
 
 ---
 
@@ -150,11 +343,12 @@ python3 plugins/scripts/install.py --platform all      # 生成各平台 zip 到
 paper-orchestra-studio/
 ├── paper-orchestra/            # Python 多智能体论文流水线、模板库、核查/投稿工具与单元测试
 ├── paper-orchestra-desktop/    # Tauri (Rust + React/TypeScript) 桌面端应用与打包脚本
-├── plugins/                    # 五平台原生插件包（claude-desktop/、antigravity/、codex/、workbuddy/ 与 shared/ 共享 MCP/UI/技能）、
+├── plugins/                    # 各平台原生插件包（claude-desktop/、antigravity/、codex/、workbuddy/、muse/ 与 shared/ 共享 MCP/UI/技能）、
 │                               #   Claude Code 侧边栏面板（claude-code-pane/）、Coder 工作区部署脚本（coder/）及同步、校验、打包脚本
 ├── integrations/               # Qoder 插件（integrations/qoder-plugin/）、实时论文工作台、工具树与 Canvas 控制台
 ├── scripts/                    # 后端一键安装脚本（setup-backend.ps1 / .sh）
-├── docs/                       # 安装指南（INSTALL.md）、各版本发布说明（releases/）与界面截图（screenshots/）
+├── docs/                       # 安装指南（INSTALL.md）、订阅模式（SUBSCRIPTION.md）、开源工具箱（OPEN_SOURCE_TOOLS.md）、
+│                               #   各版本发布说明（releases/）与界面截图（screenshots/）
 ├── LICENSE                     # Apache License 2.0
 └── THIRD_PARTY_NOTICES.md      # 上游与第三方开源归属声明（Google / Lattice / Nature-Paper-Skills / TeX 样式）
 ```
@@ -197,6 +391,9 @@ npm run tauri dev          # 开发模式运行
 # Python 单元测试（全部离线运行，无需真实 API Key）
 paper-orchestra/.venv/bin/python -m unittest discover -s paper-orchestra/tests -v
 
+# 整条流水线的离线端到端测试（含不配任何 Key 的 subscription 场景）
+cd paper-orchestra && .venv/bin/python tests/e2e/run_e2e.py
+
 # 五平台插件一致性测试
 python3 -m unittest discover -s plugins/tests -v
 
@@ -208,7 +405,25 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ---
 
+## 文档索引
+
+| 想了解 | 看这里 |
+| --- | --- |
+| 图文安装步骤、首次打开的系统提示 | [docs/INSTALL.md](docs/INSTALL.md) |
+| 不填 API Key，用订阅额度 | [docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md) |
+| 已接入与建议接入的开源工具 | [docs/OPEN_SOURCE_TOOLS.md](docs/OPEN_SOURCE_TOOLS.md) |
+| 各平台插件的清单格式与完整工具列表 | [plugins/README.md](plugins/README.md) |
+| 模型平台、`providers.json` 与环境变量 | [paper-orchestra/docs/PROVIDERS_zh.md](paper-orchestra/docs/PROVIDERS_zh.md) |
+| 命令行用法 | [paper-orchestra/README.md](paper-orchestra/README.md) |
+| 桌面应用的使用与配置 | [paper-orchestra-desktop/README.md](paper-orchestra-desktop/README.md) |
+| 与原版相比改了什么 | [paper-orchestra/CHANGELOG_zh.md](paper-orchestra/CHANGELOG_zh.md) |
+| 各版本发布说明 | [docs/releases/](docs/releases/) |
+
+---
+
 ## 开源许可与致谢
 
 本项目采用 **Apache License 2.0** 发布，详情见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 感谢 [`google-research/paper-orchestra`](https://github.com/google-research/paper-orchestra)、[`leo1oel/lattice`](https://github.com/leo1oel/lattice) 以及 [`Boom5426/Nature-Paper-Skills`](https://github.com/Boom5426/Nature-Paper-Skills) 的开源贡献。
+
+Claude、ChatGPT、Codex、Gemini、Antigravity、Qoder、WorkBuddy、CodeBuddy、Muse 等名称是其各自所有者的商标；本项目与这些公司没有隶属或背书关系，只是调用用户自己安装的官方客户端。
