@@ -12,7 +12,7 @@ plugins/codex/
 ├── server/paper_orchestra_mcp.py
 ├── mcp/{server,studio,tools}.mjs
 ├── assets/ui/{workbench,tool-tree}.html
-└── skills/<12 skills>/SKILL.md
+└── skills/<13 skills>/SKILL.md
 ```
 
 ## Install

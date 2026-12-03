@@ -67,3 +67,24 @@ report workflow are adapted from `gulucaptain/Best-Paper-Writing-Skill`
 | `paper-orchestra/tools/latex_copilot.py` (`polish-abstract`), `utils/author_report.py` | `SKILL.md` (Mode B change table & Step 8 `report.md`) | Field diagnosis + sentence change-table abstract polishing and `report.md` delivery summary |
 
 Copyrighted paper excerpts in Best-Paper-Writing-Skill's `references/exemplars/` were **not** copied or included.
+
+---
+
+## Optional external tools (not bundled)
+
+The tools below are **not** part of this repository and none of their code is
+included or redistributed. PaperOrchestra Studio starts them as separate
+programs, or calls their public web API, only when the user has installed or
+configured them. Their own licences apply to their use.
+
+| Tool | Used by | Licence (as stated by the project) |
+|---|---|---|
+| ChkTeX, lacheck | `po_revision_toolkit` (`latex_lint`) | GPL |
+| GROBID | `po_revision_toolkit` (`grobid_references`), over HTTP to a server the user runs | Apache-2.0 |
+| doi.org content negotiation (Crossref, DataCite) | `po_revision_toolkit` (`doi_to_bibtex`) | public API |
+| Unpaywall API | `po_revision_toolkit` (`open_access`) | public API |
+| Claude Code, Codex CLI, Antigravity CLI, Qoder CLI, CodeBuddy Code, Muse Code | subscription mode (`PO_HOST_AGENT`), started unmodified as child processes | proprietary; each vendor's terms of service |
+
+Product names are trademarks of their owners. This project is not affiliated
+with or endorsed by Anthropic, OpenAI, Google, Alibaba (Qoder), Tencent
+(CodeBuddy / WorkBuddy) or Meta.

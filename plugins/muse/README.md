@@ -1,6 +1,6 @@
 # PaperOrchestra Studio for Meta Muse（用 Muse 自己的额度，不调其他 LLM API）
 
-这是 PaperOrchestra Studio 的 Muse 定制版插件包，面向 Meta 的 **Muse Code**（`muse` 命令行，Muse for Mac 附带）。功能与其他平台完全一致（24 个 `po_*` 工具、71 个桌面桥接工具、12 个工作流技能），外加一处关键区别：
+这是 PaperOrchestra Studio 的 Muse 定制版插件包，面向 Meta 的 **Muse Code**（`muse` 命令行，Muse for Mac 附带）。功能与其他平台完全一致（24 个 `po_*` 工具、71 个桌面桥接工具、13 个工作流技能），外加一处关键区别：
 
 > **所有需要大模型的步骤都交给你已登录的 Muse 自己完成**，不调用 OpenAI、Anthropic、Gemini、DeepSeek 等任何其他 LLM API，也不需要任何 API Key。
 

@@ -1,18 +1,18 @@
 # PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse)
 
-Five agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.2.0, **24 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **12 workflow skills**.
+Five agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.2.0, **24 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **13 workflow skills**.
 
 ## Five-Platform Parity
 
 | Platform | Bundle | Manifest | MCP registration | Skills | Auditor subagent | Marketplace file (repo root) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Claude Code** (and Claude Desktop Cowork) | `plugins/claude-desktop/cowork-plugin/` | `.claude-plugin/plugin.json` | `.mcp.json` (`${CLAUDE_PLUGIN_ROOT}`) | 12 | agent | `.claude-plugin/marketplace.json` |
-| **Google Antigravity** | `plugins/antigravity/` | `plugin.json` | `mcp_config.json` (`${PLUGIN_ROOT}`) | 12 | agent | (install by path) |
-| **OpenAI Codex** | `plugins/codex/` | `.codex-plugin/plugin.json` | `.mcp.json` (relative `cwd`) | 12 | as skill `po-submission-auditor` | `.agents/plugins/marketplace.json` |
-| **Qoder** | `integrations/qoder-plugin/` | `.qoder-plugin/plugin.json` | `.mcp.json` (`${QODER_PLUGIN_ROOT}`) | 12 | agent | (install by path or zip) |
-| **WorkBuddy / CodeBuddy** | `plugins/workbuddy/` | `.codebuddy-plugin/plugin.json` | `.mcp.json` (`${CODEBUDDY_PLUGIN_ROOT}`) | 12 | agent | `.codebuddy-plugin/marketplace.json` |
+| **Claude Code** (and Claude Desktop Cowork) | `plugins/claude-desktop/cowork-plugin/` | `.claude-plugin/plugin.json` | `.mcp.json` (`${CLAUDE_PLUGIN_ROOT}`) | 13 | agent | `.claude-plugin/marketplace.json` |
+| **Google Antigravity** | `plugins/antigravity/` | `plugin.json` | `mcp_config.json` (`${PLUGIN_ROOT}`) | 13 | agent | (install by path) |
+| **OpenAI Codex** | `plugins/codex/` | `.codex-plugin/plugin.json` | `.mcp.json` (relative `cwd`) | 13 | as skill `po-submission-auditor` | `.agents/plugins/marketplace.json` |
+| **Qoder** | `integrations/qoder-plugin/` | `.qoder-plugin/plugin.json` | `.mcp.json` (`${QODER_PLUGIN_ROOT}`) | 13 | agent | (install by path or zip) |
+| **WorkBuddy / CodeBuddy** | `plugins/workbuddy/` | `.codebuddy-plugin/plugin.json` | `.mcp.json` (`${CODEBUDDY_PLUGIN_ROOT}`) | 13 | agent | `.codebuddy-plugin/marketplace.json` |
 
-| **Meta Muse** (Muse Code) | `plugins/muse/` | `.muse-plugin/plugin.json` | in the manifest (`capabilities.mcpServers`, argv; Python server via `server/muse_launcher.py`) | 12 + `po-muse-host` | as skill `po-submission-auditor` | (install by path: `muse plugins install`) |
+| **Meta Muse** (Muse Code) | `plugins/muse/` | `.muse-plugin/plugin.json` | in the manifest (`capabilities.mcpServers`, argv; Python server via `server/muse_launcher.py`) | 13 + `po-muse-host` | as skill `po-submission-auditor` | (install by path: `muse plugins install`) |
 
 **Muse edition: its own allowance, no other LLM API.** The Muse bundle starts the same server with `PO_HOST_AGENT=muse`. Every backend LLM step then runs as a headless `muse exec` call on the user's own Muse sign-in; provider keys in `.env` are ignored, other providers' model names are served by Muse, and model-based web search and image generation are off. Nothing changes for the other five platforms (the verifier checks that host-agent mode is off there). Details and settings: [`plugins/muse/README.md`](muse/README.md).
 
@@ -41,7 +41,7 @@ python3 plugins/scripts/install.py --platform all    # build per-platform zips i
 
 ### Workflow skills (identical on all five)
 
-`po-paper-pipeline`, `po-research-studio`, `po-figure-studio`, `po-literature-graph`, `po-submission-latex`, `po-compute-memory`, `paper-orchestra-studio` (desktop bridge), and new in v1.2.0: `po-reviewer-response` (review triage, point-by-point response letter, latexdiff revision), `po-venue-preflight` (venue shortlist, desk-reject preflight, page-limit fitting, camera-ready, cover letter), `po-claim-evidence-audit` (claim ledger, number consistency, reproducibility checklist, data-availability and AI-use statements), `po-talk-poster` (slides, speaker script, Q&A rehearsal, poster, outreach text), `po-submission-auditor` (the auditor subagent as a skill).
+`po-paper-pipeline`, `po-research-studio`, `po-figure-studio`, `po-literature-graph`, `po-submission-latex`, `po-compute-memory`, `paper-orchestra-studio` (desktop bridge), and new in v1.2.0: `po-reviewer-response` (review triage, point-by-point response letter, latexdiff revision), `po-venue-preflight` (venue shortlist, desk-reject preflight, page-limit fitting, camera-ready, cover letter), `po-claim-evidence-audit` (claim ledger, number consistency, reproducibility checklist, data-availability and AI-use statements), `po-talk-poster` (slides, speaker script, Q&A rehearsal, poster, outreach text), `po-submission-auditor` (the auditor subagent as a skill). Added after v1.2.0: `po-subscription-mode` (run the backend on the user's own Claude / ChatGPT / Google AI / Qoder / WorkBuddy / Muse plan through the vendor's CLI, no API key).
 
 ---
 
@@ -82,12 +82,18 @@ Antigravity and Claude Desktop use distinct native plugin manifest formats, so t
 17. `po_export_document` — Claude Artifacts-style offline interactive HTML (TOC, Paper/Light/Dark themes, provenance pills, MathML, SVG Mermaid), Word `.docx`, PDF, Google Drive
 18. `po_compute_and_memory` — Persistent Research Memories & Preferences + SSH/GPU hosts (`nvidia-smi` probe, remote `exec`, `scp`)
 19. `po_studio_bridge` — Loopback TCP v1 bridge to running Studio Desktop app (`status`, auto-launch & `open_studio`, bridge jobs) & `integrations/` launcher
-20. `po_settings_and_setup` — SQLite `app_settings` get/update, `providers.json` static validator (`providers.rs` parity), boolean 20-platform readiness, `scripts/setup-backend.*` discovery
+20. `po_settings_and_setup` — SQLite `app_settings` get/update, `providers.json` static validator (`providers.rs` parity), boolean 20-platform readiness, `scripts/setup-backend.*` discovery; subscription mode: `subscription_status` (which agent CLIs are installed) and `set_host_agent` (`auto` | `off` | a name) to run every backend LLM step on that signed-in CLI
 21. `po_open_workbench` — Interactive 9-tab MCP App UI (Overview + Canvas Collaboration Console, Projects, Runs, Paginated Library, Interactive Drag-Box Figure Bench, Overleaf-style side-by-side LaTeX Co-Editor with paginated PDF preview & bidirectional SyncTeX highlight/jump, Audits & Exports, Skills/Env, Safe Tools Console)
 22. `po_open_tool_tree` — Interactive 10-group PaperOrchestra Tool Tree MCP App UI (`aux_pane`)
-23. `po_revision_toolkit` — Deterministic revision & submission checks without an LLM call: `review_matrix` (atomic reviewer comments with IDs, type, severity, Markdown response matrix), `preflight` (page/word/abstract limits, placeholders, undefined references, double-blind leaks, required statements), `retraction_check` (Crossref retraction / concern / correction notices per DOI), `reporting_checklist` (CONSORT, PRISMA, STROBE, ARRIVE, ML reproducibility)
+23. `po_revision_toolkit` — Deterministic revision & submission checks without an LLM call: `review_matrix` (atomic reviewer comments with IDs, type, severity, Markdown response matrix), `preflight` (page/word/abstract limits, placeholders, undefined references, double-blind leaks, required statements), `retraction_check` (Crossref retraction / concern / correction notices per DOI), `reporting_checklist` (CONSORT, PRISMA, STROBE, ARRIVE, ML reproducibility); optional open-source toolbox: `toolbox_status`, `latex_lint` (ChkTeX / lacheck), `doi_to_bibtex` (DOI content negotiation), `open_access` (Unpaywall), `grobid_references` (local GROBID)
 24. `po_reference_sync` — Zotero (local Zotero 7 API or web API): `zotero_search`, `zotero_import` into the SQLite library (keeps notes and reading status on re-import), `zotero_bibtex` merge into a run's `.bib` with backup, `library_to_ris` export; Overleaf git integration: `overleaf_link`, `overleaf_pull` (never overwrites differing files without `allow_overwrite`), `overleaf_push` (dry run unless `confirm_push=true`, fast-forward only, never deletes); `status`. Credentials only from `ZOTERO_API_KEY` / `ZOTERO_USER_ID` / `OVERLEAF_GIT_TOKEN`
 (+ internal app-only `po_ui_snapshot` powering live UI refreshes, local figure previews, PyMuPDF `render_pdf_page` with page point geometry, and OS viewer fallback `open_file_external`)
+
+## Subscription mode (no API key)
+
+Every bundle can run the backend on the plan the user already pays for. `PO_HOST_AGENT=auto` in `paper-orchestra/.env` (or `po_settings_and_setup(action="set_host_agent", host_agent="auto")`) turns each backend LLM call into one headless run of the official CLI on the user's machine: `claude -p`, `codex exec`, `agy -p`, `qodercli -p`, `codebuddy -p` or `muse exec`. The server reads which platform a bundle is for from its manifest folder and passes it to the backend as `PO_HOST_PLATFORM`, so `auto` picks that platform's own CLI first. The five original bundles ship with the mode off (the verifier checks this); the Muse bundle ships with it on.
+
+Personal use on the user's own machine and account only. Details, tunables and what has been verified: [docs/SUBSCRIPTION.md](../docs/SUBSCRIPTION.md).
 
 ## Rebuild Archives
 

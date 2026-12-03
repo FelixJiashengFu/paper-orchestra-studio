@@ -4080,7 +4080,7 @@ _TOOLBOX: Tuple[Tuple[str, str, str, str, str, str], ...] = (
     ("marker", "marker_single", "GPL-3.0 (model weights have their own terms)", "PDF to Markdown with layout, tables and equations",
      "pip install marker-pdf", ""),
     ("docling", "docling", "MIT", "PDF / DOCX / PPTX to Markdown or JSON", "pip install docling", ""),
-    ("mineru", "mineru", "AGPL-3.0", "PDF to Markdown, strong on Chinese and formula-heavy papers", "pip install mineru", ""),
+    ("mineru", "mineru", "see its repository (AGPL-3.0 at the time of writing)", "PDF to Markdown, strong on Chinese and formula-heavy papers", "pip install mineru", ""),
 )
 
 
