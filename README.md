@@ -96,7 +96,7 @@ codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 | --- | --- | --- | --- |
 | Claude Pro / Max / Team | `claude-code` | `claude -p` | 已真实调用验证 |
 | ChatGPT Plus / Pro / Business | `codex` | `codex exec` | 参数已对照命令行核对，待实跑 |
-| Google AI Pro / Ultra | `antigravity` | `agy -p` | 按官方文档编写，待实跑 |
+| Google AI Pro / Ultra | `antigravity` | `agy -p` | 已用真实调用验证（Windows） |
 | Qoder | `qoder` | `qodercli -p` | 参数已对照命令行核对，待实跑 |
 | WorkBuddy / CodeBuddy | `codebuddy` | `codebuddy -p` | 参数已对照命令行核对，待实跑 |
 | Meta Muse | `muse` | `muse exec` | 已在 Muse Code 上实测调用格式 |
@@ -312,7 +312,7 @@ python3 plugins/scripts/install.py --platform all      # 生成各平台 zip 到
 | `po_revision_toolkit`、`po_reference_sync` 的离线单元测试 | `plugins/coder/paper-orchestra.tf` 在真实 Coder 部署上的 `terraform apply`：按模块文档编写，脚本语法已检查 |
 | Ubuntu / macOS / Windows 三系统 CI | |
 | Muse 版：模型路由、`muse exec` 调用参数与输出解析的离线测试（用假的 `muse` 脚本）；在一台 Mac 的 Muse Code 1.4.14 / 1.4.25 上实测了无界面调用的参数与 JSON 事件格式 | Muse 版跑完一整篇论文流水线的效果与耗时；Muse for Mac 图形界面里加载本插件的表现（只验证了 Muse Code 命令行这一侧） |
-| 订阅模式：五个命令行的调用参数、输出解析、Key 剔除与报错分类的离线测试；不配任何 Key、经替身命令行跑完整条流水线的端到端测试；用真实的 `claude` 2.1.335 完成过一次后端调用 | 用真实订阅跑完一整篇论文；Codex、Qoder、CodeBuddy 的已登录实跑（参数只对照过各自的 `--help`）；Antigravity 命令行完全未运行过 |
+| 订阅模式：五个命令行的调用参数、输出解析、Key 剔除与报错分类的离线测试；不配任何 Key、经替身命令行跑完整条流水线的端到端测试；用真实的 `claude` 2.1.335（Linux）与 `agy` 1.5.22（Windows）各完成过一次后端调用 | 用真实订阅跑完一整篇论文；Codex、Qoder、CodeBuddy 的已登录实跑（参数只对照过各自的 `--help`） |
 | 开源工具箱：四个新动作的离线测试（替身 ChkTeX、本地假 GROBID、打桩的网络响应） | 真实的 ChkTeX、doi.org、Unpaywall 与 GROBID 服务 |
 
 装好后的冒烟测试：让智能体调用一次 `po_check_environment`。遇到装不上的情况，欢迎带上平台与版本号提 issue。

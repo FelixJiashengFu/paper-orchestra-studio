@@ -134,7 +134,9 @@ AGENT_CLIS: Dict[str, AgentCli] = {c.name: c for c in (
         plan="Google AI Pro / Ultra（个人 Google 账号）",
         install="按 https://antigravity.google/docs/install 安装 Antigravity CLI，然后运行一次 `agy` 完成 Google 登录",
         key_envs=("GEMINI_API_KEY", "GOOGLE_API_KEY"), aliases=("agy", "gemini-cli", "google-antigravity"),
-        verified="written from the Antigravity CLI headless docs; not run",
+        efforts=("low", "medium", "high", "xhigh", "max"),
+        verified="real signed-in calls through call_agent_cli on Antigravity CLI 1.5.22 (Windows), "
+                 "including a 37k-character prompt read from prompt.md",
     ),
     AgentCli(
         name="qoder", label="Qoder CLI", binaries=("qodercli", "qoder"), style="claude",
@@ -231,7 +233,8 @@ def _install_dirs() -> List[str]:
     home = os.path.expanduser("~")
     dirs = [os.path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin",
             os.path.join(home, ".npm-global", "bin"), os.path.join(home, ".bun", "bin"),
-            os.path.join(home, ".claude", "local"), os.path.join(home, ".codex", "bin")]
+            os.path.join(home, ".claude", "local"), os.path.join(home, ".codex", "bin"),
+            os.path.join(home, ".gemini", "bin")]  # where the Antigravity CLI installs `agy`
     appdata = os.getenv("APPDATA", "").strip()
     if appdata:
         dirs.append(os.path.join(appdata, "npm"))
@@ -387,11 +390,16 @@ def prepare(cli: AgentCli, cli_path: str, workspace: str, model: str, prompt: st
             with open(os.path.join(workspace, PROMPT_FILE_NAME), "w", encoding="utf-8") as f:
                 f.write(folded)
             text = READ_FILE_PROMPT
+        # agy reads no prompt from a pipe (measured on 1.5.22), so stdin stays closed.
         cmd = [cli_path, "-p", text]
         if as_json:
             cmd += ["--output-format", "json"]
+        if lean:
+            cmd.append("--disable-slash-commands")
         if model:
             cmd += ["--model", model]
+        if _effort(cli):
+            cmd += ["--effort", _effort(cli)]
         return Invocation(cmd + _extra_args(cli), None, "result" if as_json else "plain")
 
     # Claude Code and the CLIs shaped like it (Qoder CLI, CodeBuddy Code):
@@ -588,9 +596,8 @@ def _parse_result(out: str) -> Dict[str, Any]:
     u = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
     cached = _num(u.get("cache_read_input_tokens")) + _num(u.get("cache_read_tokens"))
     usage = {
-        # Claude Code counts cached and newly cached input apart from input_tokens.
-        "input_tokens": _num(u.get("input_tokens")) + _num(u.get("cache_creation_input_tokens"))
-                        + _num(u.get("cache_read_input_tokens")),
+        # Claude Code and agy count cached (and newly cached) input apart from input_tokens.
+        "input_tokens": _num(u.get("input_tokens")) + _num(u.get("cache_creation_input_tokens")) + cached,
         "output_tokens": _num(u.get("output_tokens")),
         "cached_tokens": cached,
     } if u else {}
