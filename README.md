@@ -35,8 +35,9 @@ PaperOrchestra Studio 把「一个研究想法 + 一份实验记录」变成一�
 | **在智能体里说句话就开工** | Claude Code、Google Antigravity、OpenAI Codex、Qoder、WorkBuddy / CodeBuddy、Meta Muse 的同款插件 | 该平台的订阅即可，[不必有 API Key](#订阅即用不填-api-key) |
 | **要一个看得见的工作台** | Tauri 桌面应用（macOS / Windows） | Python 3.11+、TeX；模型用 API Key 或订阅 |
 | **接进自己的脚本** | `paper_writing_cli.py` 命令行 | 同上 |
+| **盯着运行、随时换模型** | 实时论文工作台（浏览器，`integrations/live-workbench`） | Node 22+；项目与运行读自桌面应用，「订阅模型」页不开桌面应用也能用 |
 
-三个入口背后是同一套 Python 后端和同一份数据，装了桌面应用后，智能体还能通过桥接服务直接操作正在运行的应用。
+这些入口背后是同一套 Python 后端和同一份数据，装了桌面应用后，智能体还能通过桥接服务直接操作正在运行的应用。
 
 三条不会让步的原则：
 
@@ -119,7 +120,15 @@ PO_HOST_AGENT=auto        # 优先用当前平台自己的命令行；也可以�
 - 环境里的按量计费 Key 会从子进程里剔除，**不会悄悄从订阅变成按 Token 扣费**；
 - 仅限**个人、本机、本人账号**。多人共用的服务器、托管工作区、公开仓库的 CI，以及任何替别人处理请求的场景请改用 API Key：各厂商条款都不允许共享或转售个人订阅。
 
-**随时换模型、调挡位**：打开实时论文工作台（`integrations/live-workbench/start-panel.cmd`），左侧点「订阅模型」；不开工作台时也可以运行 `python paper-orchestra/tools/agent_panel.py`。两处读写同一份设置，都只在本机可访问。在上面选模型和推理强度（Antigravity 的模型列表直接取自 `agy models`），正在跑的流水线从下一次调用起生效；还能暂停新调用，实时看到每次调用的步骤、模型、耗时和 Token。
+**只传文字**：订阅模式目前只把文字交给命令行，图片不会发给模型。所以图表评审和图注只能依据文字的绘图描述（以及原始数据、方法段落）来判断，正文写作时看不到图本身，「按页面截图检查版式」这一步直接跳过；图文件和图注照常进论文。
+
+**随时换模型、调挡位，看 AI 在做什么**：打开实时论文工作台（Windows 上双击 `integrations/live-workbench/start-panel.cmd`，macOS 上在该目录运行 `node server.mjs --open`），左侧点「订阅模型」；不开工作台时也可以运行 `python paper-orchestra/tools/agent_panel.py`。两处读写同一份设置，都只在本机可访问。
+
+- 选模型和推理强度（Antigravity 的模型列表直接取自 `agy models`），点「应用」后，正在跑的流水线从下一次调用起生效，正在进行的那次按原设置跑完，不用重启；
+- 「暂停新调用」让正在进行的调用跑完、新的调用排队等你点「继续」，适合换模型又不想打断当前步骤的时候；
+- 实时列出正在进行的调用，按步骤统计调用次数、耗时和 Token，最近每一次调用的模型、挡位和结果也都看得到。调用记录只有步骤、模型、挡位、耗时、Token 数和出错时命令行给出的错误首行，不记提示词和回答。
+
+<p align="center"><img src="docs/screenshots/08-live-workbench-subscription-models.png" width="820" alt="实时论文工作台的订阅模型页：正在进行的调用、调用统计、按步骤统计与模型挡位设置"></p>
 
 短内容（一节正文、摘要、审稿回复）连开关都不用开：让对话里的智能体自己写，`po_*` 工具负责检索、编译与核查即可。两条路线的细节、可调参数、额度提醒与常见问题见 **[docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md)**。
 
@@ -132,6 +141,7 @@ flowchart TB
     A1["<b>智能体平台</b><br/>Claude Code · Antigravity · Codex<br/>Qoder · WorkBuddy · Muse"]
     A2["<b>桌面应用</b><br/>Tauri + React"]
     A3["<b>命令行</b><br/>paper_writing_cli.py"]
+    A4["<b>实时论文工作台</b><br/>浏览器 · 看运行 · 换模型"]
 
     subgraph P["插件层：一份源码，六个平台"]
         direction LR
@@ -155,6 +165,8 @@ flowchart TB
 
     A1 --> P
     B2 -. 驱动 .-> A2
+    A4 -. 读取项目与运行 .-> A2
+    A4 -. 模型、挡位、暂停 .-> D2
     B1 --> C
     A2 --> C
     A3 --> C
@@ -198,9 +210,15 @@ flowchart TB
 | [![论文工作台](docs/screenshots/01-workspace.png)](docs/screenshots/01-workspace.png)<br/>**论文工作台**<br/>模板与 19 步模型路由 | [![科研工坊](docs/screenshots/02-research-studio-artifacts.png)](docs/screenshots/02-research-studio-artifacts.png)<br/>**科研工坊**<br/>6 大 SOP 与阅读导出 | [![绘图审阅台](docs/screenshots/03-figure-review-bench.png)](docs/screenshots/03-figure-review-bench.png)<br/>**绘图审阅台**<br/>框选局部精修 |
 | [![文献库与知识图谱](docs/screenshots/04-library-knowledge-graph.png)](docs/screenshots/04-library-knowledge-graph.png)<br/>**文献库与知识图谱**<br/>阅读顺序与对比矩阵 | [![成果与投稿工具箱](docs/screenshots/05-artifacts-audit-usage.png)](docs/screenshots/05-artifacts-audit-usage.png)<br/>**成果与投稿工具箱**<br/>引文核查与论文体检 | [![环境与算力](docs/screenshots/06-settings-providers-gpu.png)](docs/screenshots/06-settings-providers-gpu.png)<br/>**环境与算力**<br/>SSH / GPU 与长期记忆 |
 
+实时论文工作台（浏览器；「订阅模型」页与总览页的「AI 工作情况」卡片为 v1.2.0 之后新增）：
+
+| | |
+| :---: | :---: |
+| [![实时总览](docs/screenshots/07-live-workbench-overview.png)](docs/screenshots/07-live-workbench-overview.png)<br/>**实时总览**<br/>当前运行、阶段进度与 AI 工作情况 | [![订阅模型](docs/screenshots/08-live-workbench-subscription-models.png)](docs/screenshots/08-live-workbench-subscription-models.png)<br/>**订阅模型**<br/>随时换模型、调挡位、看每次调用 |
+
 ### 实际使用界面与实例说明
 
-下面以一篇开放量子系统研究课题 **《Onset of Subdiffusion in Dephased Quasiperiodic Lattices》** 为完整演示实例，展示从项目配置、论文精读 SOP、科研绘图局部修改、文献知识图谱到投稿审计与远程 GPU 算力调度的端到端实际使用界面。
+下面以一篇开放量子系统研究课题 **《Onset of Subdiffusion in Dephased Quasiperiodic Lattices》** 为完整演示实例，展示从项目配置、论文精读 SOP、科研绘图局部修改、文献知识图谱到投稿审计与远程 GPU 算力调度的端到端实际使用界面，最后两幕是用订阅额度跑这篇论文时，实时论文工作台里看到的样子。
 
 <details>
 <summary><b>1. 论文工作台：项目配置与 19 步按任务模型路由</b></summary>
@@ -256,6 +274,26 @@ flowchart TB
 
 </details>
 
+<details>
+<summary><b>7. 实时论文工作台：当前运行、阶段进度与 AI 工作情况</b></summary>
+
+**实例场景**：用 Google AI 订阅（`PO_HOST_AGENT=antigravity`）跑这篇论文。提纲、文献和 4 张图已经完成，流水线正在写正文。总览页顶部是当前运行的模板、写作模型、运行目录与阶段进度条；下面「对这个环节不满意？」一栏可以查看日志、改项目参数、生成重做指令或停止运行；「订阅模型 · AI 工作情况」卡片显示最近 6 小时 67 次调用、0 次失败，以及正在进行的那次调用（正文写作 · `gemini-4-neon-xhigh` · 挡位高，已用 4 分多钟）。
+
+![实时论文工作台总览：当前运行、阶段进度与 AI 工作情况](docs/screenshots/07-live-workbench-overview.png)
+
+</details>
+
+<details>
+<summary><b>8. 订阅模型页：随时换模型、调挡位，看每一次调用</b></summary>
+
+**实例场景**：前面的文献与绘图步骤用的是 `.env` 里的默认模型 `gemini-4-neon-high`。进入写作前，在右侧 Antigravity 一栏把模型换成 `gemini-4-neon-xhigh`、挡位调到「高」并点「应用」，流水线从下一次调用起就用上了，不用重启。左侧是正在进行的调用、累计调用与 Token、模型耗时，以及按步骤统计（绘图代码 8 次、文献筛选 28 次……）；页面再往下是最近 60 次调用的明细；启动工作台时加上 `--run-log 运行日志路径`，还会显示这次运行的控制台日志。需要换模型又不想打断当前步骤时，点「暂停新调用」。
+
+![订阅模型页：模型与挡位设置、正在进行的调用和按步骤统计](docs/screenshots/08-live-workbench-subscription-models.png)
+
+</details>
+
+> 第 7、8 幕的截图来自真实的工作台页面，但填的是演示数据：调用记录按 Windows 上一次真实订阅运行的规模生成（提纲、文献与绘图共 67 次调用），路径与时间是虚构的，不是那次运行的原始记录。
+
 ---
 
 ## 智能体平台插件
@@ -281,6 +319,7 @@ flowchart TB
 ### v1.2.0 之后新增（尚未发版）
 
 * **订阅模式**：`PO_HOST_AGENT` 除 `muse` 外新增 `claude-code`、`codex`、`antigravity`、`qoder`、`codebuddy` 与 `auto`；`po_settings_and_setup` 新增 `subscription_status`、`set_host_agent` 两个动作；新技能 `po-subscription-mode` 进入全部平台。见 [docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md)；
+* **实时论文工作台的「订阅模型」页**：在 `integrations/live-workbench` 里随时换模型、调挡位、暂停新调用，并实时查看每次调用的步骤、模型、耗时与 Token；总览页新增「AI 工作情况」卡片。不开工作台时可用独立面板 `paper-orchestra/tools/agent_panel.py`，两处共用一份设置。见 [docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md#控制面板随时换模型调挡位看-ai-在做什么)；
 * **开源工具箱**：`po_revision_toolkit` 新增 `toolbox_status`、`latex_lint`、`doi_to_bibtex`、`open_access`、`grobid_references` 五个动作。见 [docs/OPEN_SOURCE_TOOLS.md](docs/OPEN_SOURCE_TOOLS.md)；
 * **端到端测试**：离线测试新增 `subscription` 场景，不配置任何 Key，经替身命令行跑完整条流水线。
 
@@ -316,6 +355,7 @@ python3 plugins/scripts/install.py --platform all      # 生成各平台 zip 到
 | Muse 版：模型路由、`muse exec` 调用参数与输出解析的离线测试（用假的 `muse` 脚本）；在一台 Mac 的 Muse Code 1.4.14 / 1.4.25 上实测了无界面调用的参数与 JSON 事件格式 | Muse 版跑完一整篇论文流水线的效果与耗时；Muse for Mac 图形界面里加载本插件的表现（只验证了 Muse Code 命令行这一侧） |
 | 订阅模式：五个命令行的调用参数、输出解析、Key 剔除与报错分类的离线测试；不配任何 Key、经替身命令行跑完整条流水线的端到端测试；用真实的 `claude` 2.1.335（Linux）与 `agy` 1.5.22（Windows）各完成过一次后端调用 | 用真实订阅跑完一整篇论文；Codex、Qoder、CodeBuddy 的已登录实跑（参数只对照过各自的 `--help`） |
 | 开源工具箱：四个新动作的离线测试（替身 ChkTeX、本地假 GROBID、打桩的网络响应） | 真实的 ChkTeX、doi.org、Unpaywall 与 GROBID 服务 |
+| 订阅模型页与独立面板：暂停和换模型对排队中的调用同样生效、中断的调用会记下结束并归还并发名额等离线测试；Node 与 Python 两侧的命令行表、设置文件与调用统计逐项比对；工作台接口的配对、令牌与来源检查。在 Windows 上一次真实的 `agy` 运行中，调用都记进了调用记录（步骤、模型、耗时与 Token），中途在订阅模型页换了模型，之后的调用用的就是新模型 | 在真实运行中暂停新调用的效果（目前只有离线测试）；页面在 macOS 上的显示 |
 
 装好后的冒烟测试：让智能体调用一次 `po_check_environment`。遇到装不上的情况，欢迎带上平台与版本号提 issue。
 
@@ -347,7 +387,7 @@ paper-orchestra-studio/
 ├── paper-orchestra-desktop/    # Tauri (Rust + React/TypeScript) 桌面端应用与打包脚本
 ├── plugins/                    # 各平台原生插件包（claude-desktop/、antigravity/、codex/、workbuddy/、muse/ 与 shared/ 共享 MCP/UI/技能）、
 │                               #   Claude Code 侧边栏面板（claude-code-pane/）、Coder 工作区部署脚本（coder/）及同步、校验、打包脚本
-├── integrations/               # Qoder 插件（integrations/qoder-plugin/）、实时论文工作台、工具树与 Canvas 控制台
+├── integrations/               # Qoder 插件（integrations/qoder-plugin/）、实时论文工作台（live-workbench/，含订阅模型页）、工具树与 Canvas 控制台
 ├── scripts/                    # 后端一键安装脚本（setup-backend.ps1 / .sh）
 ├── docs/                       # 安装指南（INSTALL.md）、订阅模式（SUBSCRIPTION.md）、开源工具箱（OPEN_SOURCE_TOOLS.md）、
 │                               #   各版本发布说明（releases/）与界面截图（screenshots/）
@@ -396,7 +436,7 @@ paper-orchestra/.venv/bin/python -m unittest discover -s paper-orchestra/tests -
 # 整条流水线的离线端到端测试（含不配任何 Key 的 subscription 场景）
 cd paper-orchestra && .venv/bin/python tests/e2e/run_e2e.py
 
-# 五平台插件一致性测试
+# 五平台插件一致性测试（含实时工作台订阅模型页的 Node / Python 一致性测试，需要 Node 22+）
 python3 -m unittest discover -s plugins/tests -v
 
 # 前端类型检查与 Rust 单元测试
@@ -413,6 +453,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 | --- | --- |
 | 图文安装步骤、首次打开的系统提示 | [docs/INSTALL.md](docs/INSTALL.md) |
 | 不填 API Key，用订阅额度 | [docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md) |
+| 实时论文工作台与其他集成的启动方式 | [integrations/README.md](integrations/README.md) |
 | 已接入与建议接入的开源工具 | [docs/OPEN_SOURCE_TOOLS.md](docs/OPEN_SOURCE_TOOLS.md) |
 | 各平台插件的清单格式与完整工具列表 | [plugins/README.md](plugins/README.md) |
 | 模型平台、`providers.json` 与环境变量 | [paper-orchestra/docs/PROVIDERS_zh.md](paper-orchestra/docs/PROVIDERS_zh.md) |

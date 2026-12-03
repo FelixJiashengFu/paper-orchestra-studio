@@ -90,9 +90,11 @@
     .card-head h3 { margin: 0; font-size: 14px; }
     .card-head p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
     .card-body { padding: 18px; }
-    .stat { padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+    .stat { min-width: 0; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
     .stat-label { color: var(--muted); font-size: 12px; }
-    .stat-value { display: block; margin-top: 4px; font-size: 28px; font-weight: 780; line-height: 1.1; letter-spacing: -.04em; }
+    .stat-value { display: block; margin-top: 4px; font-size: clamp(20px, 2.1vw, 28px); font-weight: 780; line-height: 1.1; letter-spacing: -.04em; overflow-wrap: anywhere; }
+    .stat-value.one-line, .stat-value .nowrap { white-space: nowrap; overflow-wrap: normal; }
+    .stat-value small { margin: 0 2px 0 1px; font-size: .55em; font-weight: 650; letter-spacing: 0; }
     .stat-note { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
     .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 750; white-space: nowrap; }
     .pill.success { color: var(--green); background: var(--green-soft); }
@@ -594,11 +596,31 @@
     const EFFORT_LABELS = { none: "无", minimal: "最低", low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", ultra: "极高" };
 
     const fmtNumber = value => Number(value || 0).toLocaleString("zh-CN");
-    const fmtDuration = seconds => {
-      const s = Math.max(0, Number(seconds) || 0);
-      if (s >= 3600) return `${Math.floor(s / 3600)} 小时 ${Math.round((s % 3600) / 60)} 分`;
-      return s >= 60 ? `${Math.floor(s / 60)} 分 ${Math.round(s % 60)} 秒` : `${s.toFixed(1)} 秒`;
+    // Stat-card values: big totals (a long run passes a few million tokens) as 万 / 亿 and durations
+    // with small units, so the numbers stay on one line in narrow cards.
+    const statUnit = unit => `<small>${unit}</small>`;
+    const statPart = (number, unit) => `<span class="nowrap">${number}${statUnit(unit)}</span>`;
+    const fmtCompactHtml = value => {
+      const n = Number(value || 0);
+      // Decimals follow the scaled value, so 9,999,500 is 1000万 (not 1000.0万) and 99,995,000 is 1.0亿.
+      if (n >= 9.9995e7) { const v = n / 1e8; return `${v.toFixed(v >= 9.95 ? 0 : 1)}${statUnit("亿")}`; }
+      if (n >= 1e5) { const v = n / 1e4; return `${v.toFixed(v >= 999.95 ? 0 : 1)}${statUnit("万")}`; }
+      return fmtNumber(n);
     };
+    // [[number, unit], ...]: hours and minutes from an hour up, minutes and seconds from a minute up,
+    // otherwise seconds with one decimal. Rounded before splitting, so 119.6 s is 2 分 0 秒, never 1 分 60 秒.
+    const durationParts = seconds => {
+      const s = Math.max(0, Number(seconds) || 0);
+      const whole = Math.round(s);
+      if (whole >= 3600) {
+        const minutes = Math.round(s / 60);
+        return [[Math.floor(minutes / 60), "小时"], [minutes % 60, "分"]];
+      }
+      if (Math.round(s * 10) >= 600) return [[Math.floor(whole / 60), "分"], [whole % 60, "秒"]];
+      return [[s.toFixed(1), "秒"]];
+    };
+    const fmtDurationHtml = seconds => durationParts(seconds).map(([number, unit]) => statPart(number, unit)).join("<wbr>");
+    const fmtDuration = seconds => durationParts(seconds).map(([number, unit]) => `${number} ${unit}`).join(" ");
     const effortLabel = effort => effort ? `${EFFORT_LABELS[effort] || effort}` : "";
     function stepHtml(task) {
       if (!task || task === "?") return `<span class="muted">未标注</span>`;
@@ -724,8 +746,8 @@
         <div class="grid cols-4">
           <div class="stat"><span class="stat-label">正在调用</span><strong class="stat-value" style="color:${data.running.length ? "var(--blue)" : "inherit"}">${data.running.length}</strong><span class="stat-note">${data.paused ? "已暂停新调用" : data.running.length ? escapeHtml(STEP_LABELS[data.running[0].task] || data.running[0].task || "进行中") : "空闲"}</span></div>
           <div class="stat"><span class="stat-label">已完成调用</span><strong class="stat-value">${fmtNumber(t.calls)}</strong><span class="stat-note" style="color:${t.errors ? "var(--red)" : "inherit"}">${t.errors} 次失败</span></div>
-          <div class="stat"><span class="stat-label">输入 / 输出 token</span><strong class="stat-value">${fmtNumber(t.input_tokens)}</strong><span class="stat-note">输出 ${fmtNumber(t.output_tokens)}${t.cached_tokens ? ` · 缓存 ${fmtNumber(t.cached_tokens)}` : ""}</span></div>
-          <div class="stat"><span class="stat-label">模型耗时</span><strong class="stat-value">${fmtDuration(t.seconds)}</strong><span class="stat-note">平均每次 ${fmtDuration(avg)}</span></div>
+          <div class="stat"><span class="stat-label">输入 / 输出 token</span><strong class="stat-value one-line" title="${fmtNumber(t.input_tokens)}">${fmtCompactHtml(t.input_tokens)}</strong><span class="stat-note">输出 ${fmtNumber(t.output_tokens)}${t.cached_tokens ? ` · 缓存 ${fmtNumber(t.cached_tokens)}` : ""}</span></div>
+          <div class="stat"><span class="stat-label">模型耗时</span><strong class="stat-value" title="${fmtDuration(t.seconds)}">${fmtDurationHtml(t.seconds)}</strong><span class="stat-note">平均每次 ${fmtDuration(avg)}</span></div>
         </div>
         <section class="card">
           <div class="card-head"><div><h3>正在进行</h3><p>每 2 秒刷新</p></div></div>

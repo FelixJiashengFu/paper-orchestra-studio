@@ -177,11 +177,16 @@ _semaphore_lock = threading.Lock()
 
 
 class AgentCliError(RuntimeError):
-    """The CLI could not be run or reported a failure. `fatal` = retrying cannot help."""
+    """The CLI could not be run or reported a failure. `fatal` = retrying cannot help.
 
-    def __init__(self, message: str, fatal: bool = False):
+    `log_message` is what goes into the activity log (agent_control). It never holds any of the
+    model's answer, which the console message may quote when the CLI wrote nothing to stderr.
+    """
+
+    def __init__(self, message: str, fatal: bool = False, log_message: Optional[str] = None):
         super().__init__(message)
         self.fatal = fatal
+        self.log_message = message if log_message is None else log_message
 
 
 def canonical_name(name: str) -> str:
@@ -702,7 +707,7 @@ def run_once(spec_name: str, model: str, prompt: str, system_prompt: Optional[st
             answer = _run_prepared(cli, cli_path, binary, limit, model, prompt, system_prompt, usage)
             ok = True
         except AgentCliError as e:
-            error = str(e)
+            error = e.log_message
             raise
         except BaseException as e:  # Ctrl+C too, so the panel does not show the call as still running
             error = f"{type(e).__name__}: {e}"
@@ -750,7 +755,10 @@ def _run_prepared(cli: AgentCli, cli_path: str, binary: str, limit: float, model
             hint = f"（{cli.label} 的订阅额度已用完或被限速：等额度恢复后重试，或升级套餐。）"
         elif fatal and not (cli.style == "muse" and proc.returncode == 2):
             hint = f"（请在终端运行一次 `{binary}` 完成登录。）"
-        raise AgentCliError(f"`{binary}` exited with {proc.returncode}: {tail}{hint}", fatal=fatal)
+        # The activity log keeps no answer text: only the CLI's own error output.
+        logged = " ".join(x for x in (parsed["error"], err[-600:]) if x) or "(nothing on stderr)"
+        raise AgentCliError(f"`{binary}` exited with {proc.returncode}: {tail}{hint}", fatal=fatal,
+                            log_message=f"`{binary}` exited with {proc.returncode}: {logged}{hint}")
     if not answer:
         raise AgentCliError(f"`{binary}` returned an empty answer. {err[-300:]}".strip())
     return answer
