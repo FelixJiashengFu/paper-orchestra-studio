@@ -52,21 +52,63 @@ load_dotenv(os.path.join(_REPO_ROOT, ".env"))
 
 KINDS = ("openai", "anthropic", "gemini")
 # Not a wire protocol: the model is an agent CLI the user is signed in to
-# (Meta's Muse Code), run headless on the user's own quota. No key, no SDK.
+# (Claude Code, Codex, Antigravity, Qoder, CodeBuddy / WorkBuddy, Muse Code),
+# run headless on the user's own subscription. No key, no SDK.
 CLI_KIND = "cli"
 _HOST_AGENT_OFF = {"", "0", "off", "none", "no", "false"}
+# Set by a plugin bundle (or by hand) to say which agent is hosting this run,
+# so "auto" picks that agent's own CLI first.
+_HOST_PLATFORM_ENV = "PO_HOST_PLATFORM"
+_PLATFORM_AGENT = {"claude-code": "claude-code", "claude-desktop": "claude-code", "codex": "codex",
+                   "antigravity": "antigravity", "qoder": "qoder", "workbuddy": "codebuddy",
+                   "codebuddy": "codebuddy", "muse": "muse"}
+_auto_cache: Dict[Tuple[str, str], str] = {}
+
+
+def _auto_host_agent() -> str:
+    """The agent CLI "auto" stands for, or "" when none is installed.
+
+    The hosting platform's own CLI comes first (PO_HOST_PLATFORM, else the
+    marker Claude Code leaves in its children's environment), then the first
+    installed one in agent_cli_utils.AUTO_ORDER.
+    """
+    from utils import agent_cli_utils as cli
+
+    hint = os.getenv(_HOST_PLATFORM_ENV, "").strip().lower()
+    key = (hint, os.getenv("PATH", ""))
+    if key not in _auto_cache:
+        wanted = _PLATFORM_AGENT.get(hint) or cli.canonical_name(hint)
+        if not wanted and os.getenv("CLAUDECODE", "").strip():
+            wanted = "claude-code"
+        if wanted and cli.find_cli(wanted):
+            _auto_cache[key] = wanted
+        else:
+            found = cli.installed_clis()
+            _auto_cache[key] = found[0] if found else ""
+    return _auto_cache[key]
 
 
 def host_agent() -> str:
     """Name of the host-agent provider every LLM call must use, or "".
 
-    PO_HOST_AGENT=muse (set by the Muse plugin) sends every generation step to
-    the signed-in Muse Code CLI and nothing to any other LLM API, whatever keys
-    .env holds and whatever model a request names. PO_HOST_AGENT_STRICT=0 keeps
-    Muse as the default for "auto" only and lets explicit model names through.
+    PO_HOST_AGENT=<name> sends every generation step to that signed-in agent
+    CLI and nothing to any other LLM API, whatever keys .env holds and whatever
+    model a request names. Names: claude-code, codex, antigravity, qoder,
+    codebuddy, muse (plus the spellings agent_cli_utils accepts: claude,
+    chatgpt, agy, workbuddy...). "auto" = the hosting agent's own CLI, else
+    the first one installed; when none is installed the mode stays off.
+    PO_HOST_AGENT_STRICT=0 keeps the agent as the default for "auto" only and
+    lets explicit model names through.
     """
     value = os.getenv("PO_HOST_AGENT", "").strip().lower()
-    return "" if value in _HOST_AGENT_OFF else value
+    if value in _HOST_AGENT_OFF:
+        return ""
+    if value == "auto":
+        return _auto_host_agent()
+    from utils.agent_cli_utils import canonical_name
+
+    # An unknown name is kept as it is: a providers.json entry may define it.
+    return canonical_name(value) or value
 
 
 def host_agent_strict() -> bool:
@@ -278,6 +320,17 @@ def _builtin_providers() -> List[ProviderSpec]:
         # default_model: Muse Code's own configured model is used unless
         # MUSE_DEFAULT_MODEL (or a "muse:<model>" ref) names one.
         ProviderSpec(name="muse", kind=CLI_KIND, vision=False, aliases=["meta", "muse-code", "musecode"]),
+        # The same for the other agent CLIs: each runs headless on the user's
+        # own subscription sign-in (Claude Pro/Max, ChatGPT Plus/Pro, Google AI
+        # Pro/Ultra, Qoder, CodeBuddy / WorkBuddy). "claude" stays an alias of
+        # the Anthropic API; PO_HOST_AGENT=claude is mapped to claude-code.
+        ProviderSpec(name="claude-code", kind=CLI_KIND, vision=False, aliases=["claudecode", "claude-cli"]),
+        ProviderSpec(name="codex", kind=CLI_KIND, vision=False, aliases=["chatgpt", "codex-cli", "openai-codex"]),
+        ProviderSpec(name="antigravity", kind=CLI_KIND, vision=False,
+                     aliases=["agy", "gemini-cli", "google-antigravity"]),
+        ProviderSpec(name="qoder", kind=CLI_KIND, vision=False, aliases=["qodercli", "qoder-cli"]),
+        ProviderSpec(name="codebuddy", kind=CLI_KIND, vision=False,
+                     aliases=["workbuddy", "cbc", "codebuddy-code", "workbuddy-code"]),
         _preset("ollama", "http://localhost:11434/v1", ["OLLAMA_API_KEY"], key_optional=True),
         _preset("lmstudio", "http://localhost:1234/v1", ["LMSTUDIO_API_KEY"], key_optional=True),
         _preset("vllm", "http://localhost:8000/v1", ["VLLM_API_KEY"], key_optional=True),

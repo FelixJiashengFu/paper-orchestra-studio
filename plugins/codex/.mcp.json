@@ -14,7 +14,9 @@
         "PO_DEFAULT_PDF_DIR",
         "PO_DEFAULT_HTML_DIR",
         "PO_GOOGLE_DRIVE_DIR",
-        "APPDATA"
+        "APPDATA",
+        "PO_HOST_AGENT",
+        "PO_HOST_AGENT_STRICT"
       ],
       "startup_timeout_sec": 30,
       "tool_timeout_sec": 300

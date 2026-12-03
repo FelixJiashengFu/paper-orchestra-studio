@@ -64,7 +64,10 @@ SERVER_INSTRUCTIONS = (
     "4. Long runs are asynchronous: return the `job_id` / `run_dir` and poll with `po_job_manage` instead of blocking.\n"
     "5. Never overwrite user files unexpectedly; honour `PO_DEFAULT_PDF_DIR` / `PO_DEFAULT_HTML_DIR` and explicit paths.\n"
     "6. When the user wants a visual interface, offer `po_open_workbench` or `po_open_tool_tree`; hosts without "
-    "MCP Apps support still receive a text summary."
+    "MCP Apps support still receive a text summary.\n"
+    "7. No API key is needed when the user has an agent subscription: `po_settings_and_setup` "
+    "(`subscription_status`, then `set_host_agent`) runs every backend LLM step on the signed-in agent CLI. "
+    "Offer that before asking for provider keys, and never ask the user to paste a login token."
 )
 
 _SECRET_KEY_RE = re.compile(r"(KEY|SECRET|TOKEN|PASSWORD)", re.IGNORECASE)
@@ -323,7 +326,7 @@ def _clean_env(name: str) -> str:
 
 
 _HOST_AGENT_NOTE = (
-    "\n7. Host-agent mode is ON (PO_HOST_AGENT={name}): every LLM step of the backend (paper runs, SOPs, data "
+    "\n8. Host-agent mode is ON (PO_HOST_AGENT={name}): every LLM step of the backend (paper runs, SOPs, data "
     "analysis, figures, LaTeX copilot) is sent to the signed-in `{name}` CLI and to no other LLM API, whatever "
     "keys `.env` holds. Do not ask the user for provider API keys, and do not pass other providers' model names; "
     "leave model fields on `auto`. Each backend LLM call spends the user's own {name} allowance, so say so before "
@@ -331,26 +334,133 @@ _HOST_AGENT_NOTE = (
 )
 
 
+# The agent CLIs that can serve as the backend's model on the user's own
+# subscription sign-in (the backend's own table is utils/agent_cli_utils.py):
+# name -> (binaries, other spellings, product, the plan a run is charged to, how to sign in).
+_AGENT_CLIS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...], str, str, str]] = {
+    "claude-code": (("claude",), ("claude", "claudecode", "claude-cli", "cc"), "Claude Code",
+                    "Claude Pro / Max / Team / Enterprise", "run `claude` once and /login"),
+    "codex": (("codex",), ("chatgpt", "codex-cli", "openai-codex"), "OpenAI Codex CLI",
+              "ChatGPT Plus / Pro / Business / Enterprise", "run `codex login` and choose Sign in with ChatGPT"),
+    "antigravity": (("agy",), ("agy", "gemini-cli", "google-antigravity"), "Google Antigravity CLI",
+                    "Google AI Pro / Ultra", "run `agy` once and sign in with Google"),
+    "qoder": (("qodercli", "qoder"), ("qodercli", "qoder-cli"), "Qoder CLI",
+              "Qoder credits / Pro", "run `qodercli login`"),
+    "codebuddy": (("codebuddy", "cbc"), ("workbuddy", "cbc", "codebuddy-code", "workbuddy-code"),
+                  "CodeBuddy Code (WorkBuddy)", "CodeBuddy / WorkBuddy plan", "run `codebuddy` once and /login"),
+    "muse": (("muse",), ("meta", "muse-code", "musecode"), "Muse Code", "Meta Muse", "run `muse` once and sign in"),
+}
+_AGENT_AUTO_ORDER = ("claude-code", "codex", "antigravity", "qoder", "codebuddy", "muse")
+# Manifest folder of a plugin bundle -> the agent CLI of the platform that bundle is for.
+_BUNDLE_AGENT = ((".claude-plugin", "claude-code"), (".codex-plugin", "codex"), (".qoder-plugin", "qoder"),
+                 (".codebuddy-plugin", "codebuddy"), (".muse-plugin", "muse"), ("mcp_config.json", "antigravity"))
+_HOST_AGENT_KEYS = ("PO_HOST_AGENT", "PO_HOST_AGENT_STRICT", "PO_HOST_PLATFORM")
+# The backend's `.env` values of those keys (the backend reads that file itself,
+# so the server has to agree with it): refreshed whenever the file is parsed.
+_DOTENV_HOST: Dict[str, str] = {}
+
+
+def _remember_dotenv(dotenv_vars: Dict[str, str]) -> None:
+    _DOTENV_HOST.clear()
+    _DOTENV_HOST.update({k: str(dotenv_vars.get(k) or "").strip() for k in _HOST_AGENT_KEYS if dotenv_vars.get(k)})
+
+
+def _host_setting(name: str) -> str:
+    """Process environment first (what the plugin bundle set), then the backend's `.env`."""
+    return _clean_env(name) or _DOTENV_HOST.get(name, "")
+
+
+def _agent_env_prefix(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "_", name).upper()
+
+
+def _agent_canonical(name: str) -> str:
+    key = (name or "").strip().lower().replace("_", "-")
+    if key in _AGENT_CLIS:
+        return key
+    for canon, (_, aliases, _, _, _) in _AGENT_CLIS.items():
+        if key in aliases:
+            return canon
+    return ""
+
+
+def _find_agent_cli(name: str) -> str:
+    """Path of that agent's CLI on this machine, or ""."""
+    explicit = _clean_env(f"{_agent_env_prefix(name)}_CLI")
+    if explicit:
+        path = os.path.expanduser(explicit)
+        return path if os.path.isfile(path) and os.access(path, os.X_OK) else ""
+    for binary in (_AGENT_CLIS.get(name) or ((name,),))[0]:
+        found = _which_tool(binary)
+        if found:
+            return found
+    return ""
+
+
+def _host_platform() -> str:
+    """The agent CLI of the platform this server was installed for: PO_HOST_PLATFORM, else read
+    off the plugin bundle this file sits in, else Claude Code's marker in its children's environment."""
+    hint = _agent_canonical({"workbuddy": "codebuddy", "claude-desktop": "claude-code"}.get(
+        _host_setting("PO_HOST_PLATFORM").lower(), _host_setting("PO_HOST_PLATFORM")))
+    if hint:
+        return hint
+    try:
+        root = Path(__file__).resolve().parents[1]
+        for marker, agent in _BUNDLE_AGENT:
+            if (root / marker).exists():
+                return agent
+    except (OSError, IndexError):
+        pass
+    return "claude-code" if _clean_env("CLAUDECODE") else ""
+
+
 def _host_agent() -> str:
-    """The agent CLI every backend LLM call is routed to (PO_HOST_AGENT), or ""."""
-    val = _clean_env("PO_HOST_AGENT").lower()
-    return "" if val in ("", "0", "off", "none", "no", "false") else val
+    """The agent CLI every backend LLM call is routed to (PO_HOST_AGENT), or "".
+
+    "auto" = this platform's own CLI when it is installed, else the first installed one,
+    else off: the same rule the backend applies (utils.providers.host_agent)."""
+    val = _host_setting("PO_HOST_AGENT").lower()
+    if val in ("", "0", "off", "none", "no", "false"):
+        return ""
+    if val == "auto":
+        own = _host_platform()
+        if own and _find_agent_cli(own):
+            return own
+        return next((n for n in _AGENT_AUTO_ORDER if _find_agent_cli(n)), "")
+    return _agent_canonical(val) or val
+
+
+def _subscription_agents() -> List[Dict[str, Any]]:
+    """Every agent CLI that could run the backend on a subscription, and whether it is installed here."""
+    active, own = _host_agent(), _host_platform()
+    rows = []
+    for name in _AGENT_AUTO_ORDER:
+        binaries, _, label, plan, sign_in = _AGENT_CLIS[name]
+        path = _find_agent_cli(name)
+        rows.append({"name": name, "label": label, "command": binaries[0], "plan": plan, "cliFound": bool(path),
+                     "cliPath": path, "signIn": sign_in, "active": name == active, "thisPlatform": name == own})
+    return rows
 
 
 def _host_agent_info() -> Dict[str, Any]:
     name = _host_agent()
+    setting = _host_setting("PO_HOST_AGENT").lower()
     if not name:
-        return {"enabled": False, "name": ""}
-    explicit = _clean_env(f"{name.upper()}_CLI")
-    cli = os.path.expanduser(explicit) if explicit else (_which_tool(name) or "")
-    strict = _clean_env("PO_HOST_AGENT_STRICT").lower() not in ("0", "off", "false", "no")
+        info: Dict[str, Any] = {"enabled": False, "name": ""}
+        if setting == "auto":
+            info["note"] = "PO_HOST_AGENT=auto, but no agent CLI is installed: the providers in `.env` are used."
+        return info
+    cli = _find_agent_cli(name)
+    strict = _host_setting("PO_HOST_AGENT_STRICT").lower() not in ("0", "off", "false", "no")
     return {
         "enabled": True,
         "name": name,
+        "setting": setting,
         "strict": strict,
         "cliPath": cli,
-        "cliFound": bool(cli and os.path.isfile(cli) and os.access(cli, os.X_OK)),
-        "model": _clean_env(f"{name.upper()}_DEFAULT_MODEL") or "default (the CLI's own setting)",
+        "cliFound": bool(cli),
+        "plan": (_AGENT_CLIS.get(name) or ((), (), "", "", ""))[3],
+        "model": _clean_env(f"{_agent_env_prefix(name)}_DEFAULT_MODEL") or "default (the CLI's own setting)",
         "note": (
             f"All backend LLM calls run on the signed-in `{name}` CLI"
             + (" and no other LLM API is called." if strict else "; explicit model names still reach their own providers.")
@@ -378,6 +488,7 @@ class RuntimeContext:
         self.python_bin = self._find_python_bin(home, settings, self.repo_dir)
         self.env_file = self._find_env_file(home, self.repo_dir)
         self.dotenv_vars = _parse_dotenv(self.env_file) if self.env_file else {}
+        _remember_dotenv(self.dotenv_vars)
         self.secrets = _collect_secrets(self.dotenv_vars)
         self.output_root_dir = self._find_output_root(home, settings, self.repo_dir)
 
@@ -510,6 +621,7 @@ class RuntimeContext:
         self.python_bin = self._find_python_bin(home, settings, self.repo_dir)
         self.env_file = self._find_env_file(home, self.repo_dir)
         self.dotenv_vars = _parse_dotenv(self.env_file) if self.env_file else {}
+        _remember_dotenv(self.dotenv_vars)
         self.secrets = _collect_secrets(self.dotenv_vars)
         self.output_root_dir = self._find_output_root(home, settings, self.repo_dir)
 
@@ -556,6 +668,10 @@ class RuntimeContext:
         env["PATH"] = _enriched_path()
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
+        # Tells the backend which agent is hosting it, so PO_HOST_AGENT=auto
+        # picks this platform's own CLI (and its subscription) first.
+        if not env.get("PO_HOST_PLATFORM") and _host_platform():
+            env["PO_HOST_PLATFORM"] = _host_platform()
         return env
 
     def run_json_tool(
@@ -1356,6 +1472,7 @@ def tool_check_environment(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[st
         "defaultHtmlDirReady": bool(html_dir and os.path.isdir(html_dir)),
         "googleDriveEnvDir": gdrive_dir,
         "hostAgent": _host_agent_info(),
+        "subscriptionAgents": _subscription_agents(),
         "tools": tools,
         "counts": counts,
     }
@@ -3916,7 +4033,365 @@ def tool_revision_toolkit(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str
         return _retraction_check(ctx, args)
     if action == "reporting_checklist":
         return _reporting_checklist(ctx, args)
+    if action == "toolbox_status":
+        return _toolbox_status(ctx)
+    if action == "latex_lint":
+        return _latex_lint(ctx, args)
+    if action == "doi_to_bibtex":
+        return _doi_to_bibtex(ctx, args)
+    if action == "open_access":
+        return _open_access(ctx, args)
+    if action == "grobid_references":
+        return _grobid_references(ctx, args)
     raise RuntimeError(f"Unsupported revision_toolkit action: {action}")
+
+
+# ---------------------------------------------------------------------------
+# Open-source toolbox: optional third-party tools, each used only when it is
+# installed (or its service is reachable). Nothing here calls an LLM, and
+# nothing is bundled: the user installs the tool, this server just drives it.
+# ---------------------------------------------------------------------------
+
+_GROBID_DEFAULT_URL = "http://localhost:8070"
+# name -> (command or "", licence, what it adds, how to get it, wired into a po_* action or "")
+_TOOLBOX: Tuple[Tuple[str, str, str, str, str, str], ...] = (
+    ("chktex", "chktex", "GPL-2.0", "LaTeX lint: spacing, dashes, quotes, unmatched delimiters",
+     "ships with TeX Live / MacTeX / MiKTeX", "po_revision_toolkit(latex_lint)"),
+    ("lacheck", "lacheck", "GPL-1.0+", "second LaTeX linter, run next to ChkTeX",
+     "ships with TeX Live / MacTeX", "po_revision_toolkit(latex_lint)"),
+    ("grobid", "", "Apache-2.0", "PDF header and reference list as structured data",
+     "docker run --rm -p 8070:8070 grobid/grobid:0.8.2, then GROBID_URL (default http://localhost:8070)",
+     "po_revision_toolkit(grobid_references)"),
+    ("crossref-doi", "", "public API", "BibTeX for a DOI straight from the registrar (Crossref / DataCite)",
+     "nothing to install", "po_revision_toolkit(doi_to_bibtex)"),
+    ("unpaywall", "", "public API", "legal open-access copy of a paper by DOI",
+     "set UNPAYWALL_EMAIL (Unpaywall asks every caller for a contact address)", "po_revision_toolkit(open_access)"),
+    ("latexdiff", "latexdiff", "GPL-3.0", "marked-up diff of two LaTeX versions", "ships with TeX Live", "po_submission_audit"),
+    ("pandoc", "pandoc", "GPL-2.0+", "document conversion (Word, HTML, Markdown)", "https://pandoc.org/installing.html", "po_export_document"),
+    ("latexindent", "latexindent", "GPL-3.0", "consistent LaTeX source formatting", "ships with TeX Live", ""),
+    ("tectonic", "tectonic", "MIT", "self-contained LaTeX engine that downloads packages on demand (no full TeX Live)",
+     "https://tectonic-typesetting.github.io", ""),
+    ("arxiv_latex_cleaner", "arxiv_latex_cleaner", "Apache-2.0", "strips comments and unused files before an arXiv upload",
+     "pip install arxiv-latex-cleaner", ""),
+    ("bibtex-tidy", "bibtex-tidy", "MIT", "deduplicates and normalises .bib files", "npm install -g bibtex-tidy", ""),
+    ("languagetool", "languagetool", "LGPL-2.1", "grammar and style check that can run fully offline",
+     "https://dev.languagetool.org/http-server (keep manuscripts on a local server)", ""),
+    ("vale", "vale", "MIT", "prose linter with house-style rule sets", "https://vale.sh", ""),
+    ("marker", "marker_single", "GPL-3.0 (model weights have their own terms)", "PDF to Markdown with layout, tables and equations",
+     "pip install marker-pdf", ""),
+    ("docling", "docling", "MIT", "PDF / DOCX / PPTX to Markdown or JSON", "pip install docling", ""),
+    ("mineru", "mineru", "AGPL-3.0", "PDF to Markdown, strong on Chinese and formula-heavy papers", "pip install mineru", ""),
+)
+
+
+def _grobid_url(ctx: RuntimeContext) -> str:
+    return (_secret_setting(ctx, "GROBID_URL") or _GROBID_DEFAULT_URL).rstrip("/")
+
+
+def _is_loopback_url(url: str) -> bool:
+    host = re.sub(r"^https?://", "", url).split("/")[0].lower()
+    host = host[1:].split("]")[0] if host.startswith("[") else host.split(":")[0]
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
+def _grobid_open(req: Any, url: str, timeout: float) -> Any:
+    """A server on this machine is reached directly, never through a configured HTTP proxy."""
+    import urllib.request
+
+    if _is_loopback_url(url):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 - user-configured host
+
+
+def _grobid_alive(url: str, timeout: float = 2.5) -> bool:
+    try:
+        with _grobid_open(url + "/api/isalive", url, timeout) as resp:
+            return resp.status == 200 and b"true" in resp.read(64).lower()
+    except Exception:  # noqa: BLE001 - not running is the normal case
+        return False
+
+
+def _toolbox_status(ctx: RuntimeContext) -> Dict[str, Any]:
+    rows: List[Dict[str, Any]] = []
+    for name, command, licence, adds, install, action in _TOOLBOX:
+        row: Dict[str, Any] = {"name": name, "license": licence, "adds": adds, "install": install,
+                               "usedBy": action or "not wired in yet: run it yourself, see docs/OPEN_SOURCE_TOOLS.md"}
+        if command:
+            path = _which_tool(command)
+            row.update({"available": bool(path), "path": path or ""})
+        elif name == "grobid":
+            url = _grobid_url(ctx)
+            row.update({"available": _grobid_alive(url), "url": url})
+        elif name == "unpaywall":
+            row["available"] = bool(_secret_setting(ctx, "UNPAYWALL_EMAIL"))
+        else:
+            row["available"] = True
+        rows.append(row)
+    return {
+        "ok": True,
+        "tools": rows,
+        "ready": [r["name"] for r in rows if r["available"]],
+        "missing": [r["name"] for r in rows if not r["available"]],
+        "note": "All optional. None of them is bundled or installed by this plugin, and none sends anything to an LLM.",
+    }
+
+
+def _latex_lint(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    run_dir = Path(os.path.expanduser(str(args.get("run_dir") or ""))).resolve()
+    if not run_dir.is_dir():
+        raise RuntimeError(f"`run_dir` is required and must exist: {run_dir}")
+    src_dir, main_tex = _find_tex_source_and_main(run_dir, str(args.get("tex_file") or ""))
+    chktex, lacheck = _which_tool("chktex"), _which_tool("lacheck")
+    if not chktex and not lacheck:
+        raise RuntimeError("Neither `chktex` nor `lacheck` is installed. Both ship with TeX Live / MacTeX / MiKTeX "
+                           "(tlmgr install chktex lacheck).")
+    timeout = max(5.0, min(180.0, float(args.get("timeout_sec") or 60.0)))
+    limit = max(1, min(500, int(args.get("max_issues") or 120)))
+    issues: List[Dict[str, Any]] = []
+    ran: List[str] = []
+    env = ctx.subprocess_env()
+    if chktex:
+        # -I1: follow \\input / \\include; -q: no banner; one record per line, tab separated.
+        cmd = [chktex, "-q", "-I1", "-f", "%f\t%l\t%c\t%n\t%k\t%m\n", Path(main_tex).name]
+        proc = subprocess.run(cmd, cwd=str(Path(main_tex).parent), env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+        ran.append("chktex")
+        for line in proc.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 6 and parts[1].isdigit():
+                issues.append({"tool": "chktex", "file": parts[0], "line": int(parts[1]),
+                               "column": int(parts[2]) if parts[2].isdigit() else 0, "code": parts[3],
+                               "kind": parts[4].lower(), "message": "\t".join(parts[5:]).strip()})
+    if lacheck:
+        proc = subprocess.run([lacheck, Path(main_tex).name], cwd=str(Path(main_tex).parent), env=env,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                              stdin=subprocess.DEVNULL)
+        ran.append("lacheck")
+        for line in proc.stdout.splitlines():
+            m = re.match(r'^"([^"]+)", line (\d+): (.+)$', line.strip())
+            if m:
+                issues.append({"tool": "lacheck", "file": m.group(1), "line": int(m.group(2)), "column": 0,
+                               "code": "", "kind": "warning", "message": m.group(3).strip()})
+    by_code: Dict[str, Dict[str, Any]] = {}
+    for it in issues:
+        key = f"{it['tool']} {it['code']}".strip() + ": " + re.sub(r"`[^']*'", "`…'", it["message"])[:90]
+        slot = by_code.setdefault(key, {"count": 0, "firstAt": f"{it['file']}:{it['line']}"})
+        slot["count"] += 1
+    top = sorted(({"issue": k, **v} for k, v in by_code.items()), key=lambda r: -r["count"])
+    return {
+        "ok": True,
+        "mainTex": str(main_tex),
+        "ran": ran,
+        "issueCount": len(issues),
+        "errors": sum(1 for it in issues if it["kind"] == "error"),
+        "summary": top[:40],
+        "issues": issues[:limit],
+        "truncated": len(issues) > limit,
+        "note": "Linter output is advice, not a verdict: ChkTeX flags many deliberate constructs. Fix what changes "
+                "the typeset result (dashes, spacing after abbreviations, unmatched delimiters) and leave the rest.",
+    }
+
+
+def _clean_dois(raw: Any) -> List[str]:
+    if isinstance(raw, str):
+        raw = [x for x in re.split(r"[\s,;]+", raw) if x]
+    out: List[str] = []
+    for d in raw or []:
+        m = _DOI_RE.search(str(d))
+        if m and m.group(1).rstrip(".);").lower() not in [x.lower() for x in out]:
+            out.append(m.group(1).rstrip(".);"))
+    return out
+
+
+def _doi_to_bibtex(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    import urllib.parse
+
+    dois = _clean_dois(args.get("dois"))
+    if not dois:
+        raise RuntimeError("Pass `dois`: a list (or a comma-separated string) of DOIs")
+    timeout = max(3.0, min(60.0, float(args.get("timeout_sec") or 15.0)))
+    dois = dois[: max(1, min(200, int(args.get("max_dois") or 80)))]
+    rows: List[Dict[str, Any]] = []
+    entries: List[str] = []
+    for doi in dois:
+        row: Dict[str, Any] = {"doi": doi}
+        try:
+            # DOI content negotiation: the registrar (Crossref, DataCite, ...) answers with its own record.
+            text = _http_get_text("https://doi.org/" + urllib.parse.quote(doi, safe="/"),
+                                  {"Accept": "application/x-bibtex; charset=utf-8",
+                                   "User-Agent": f"{SERVER_NAME}/{SERVER_VERSION} (doi-to-bibtex)"}, timeout).strip()
+            if not text.startswith("@"):
+                raise ValueError("the registrar did not return BibTeX")
+            km = re.match(r"@\w+\s*\{\s*([^,\s]+)", text)
+            row.update({"status": "found", "bibKey": km.group(1) if km else "", "bibtex": text})
+            entries.append(text)
+        except Exception as exc:  # noqa: BLE001 - a failed lookup is reported, never filled in
+            row.update({"status": "unverified", "error": f"{type(exc).__name__}: {exc}"[:200]})
+        rows.append(row)
+    out: Dict[str, Any] = {
+        "ok": True,
+        "requested": len(dois),
+        "found": len(entries),
+        "unverified": [r["doi"] for r in rows if r["status"] != "found"],
+        "results": rows,
+        "note": "Entries are the registrar's own metadata, unedited. A DOI listed under `unverified` got no entry: "
+                "check it by hand instead of writing one from memory.",
+    }
+    if args.get("out_path") and entries:
+        out_p = Path(os.path.expanduser(str(args["out_path"]))).resolve()
+        if out_p.exists() and not bool(args.get("allow_overwrite")):
+            raise RuntimeError(f"{out_p} exists; pass allow_overwrite=true to replace it")
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text("\n\n".join(entries) + "\n", encoding="utf-8")
+        out["outPath"] = str(out_p)
+    return out
+
+
+def _open_access(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    import urllib.parse
+
+    dois = _clean_dois(args.get("dois"))
+    if not dois:
+        raise RuntimeError("Pass `dois`: a list (or a comma-separated string) of DOIs")
+    email = str(args.get("email") or "").strip() or _secret_setting(ctx, "UNPAYWALL_EMAIL")
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise RuntimeError("Unpaywall asks every caller for a contact email: pass `email`, or set UNPAYWALL_EMAIL "
+                           "in the backend `.env`. It is sent to api.unpaywall.org with each lookup.")
+    timeout = max(3.0, min(60.0, float(args.get("timeout_sec") or 15.0)))
+    dois = dois[: max(1, min(200, int(args.get("max_dois") or 80)))]
+    rows: List[Dict[str, Any]] = []
+    for doi in dois:
+        row: Dict[str, Any] = {"doi": doi}
+        try:
+            url = ("https://api.unpaywall.org/v2/" + urllib.parse.quote(doi, safe="/")
+                   + "?email=" + urllib.parse.quote(email, safe="@"))
+            data = json.loads(_http_get_text(url, {"User-Agent": f"{SERVER_NAME}/{SERVER_VERSION}"}, timeout))
+            best = data.get("best_oa_location") or {}
+            row.update({
+                "status": "open" if data.get("is_oa") else "closed",
+                "oaStatus": data.get("oa_status") or "",
+                "title": data.get("title") or "",
+                "year": data.get("year"),
+                "journal": data.get("journal_name") or "",
+                "pdfUrl": best.get("url_for_pdf") or "",
+                "landingUrl": best.get("url_for_landing_page") or best.get("url") or "",
+                "license": best.get("license") or "",
+                "version": best.get("version") or "",
+                "hostType": best.get("host_type") or "",
+            })
+        except Exception as exc:  # noqa: BLE001 - unknown is not the same as closed
+            row.update({"status": "unverified", "error": f"{type(exc).__name__}: {exc}"[:200]})
+        rows.append(row)
+    return {
+        "ok": True,
+        "requested": len(dois),
+        "open": sum(r["status"] == "open" for r in rows),
+        "closed": sum(r["status"] == "closed" for r in rows),
+        "unverified": [r["doi"] for r in rows if r["status"] == "unverified"],
+        "results": rows,
+        "note": "Links are the legal open-access copies Unpaywall knows about. `closed` means no such copy was found, "
+                "not that the paper cannot be read: try the library or the authors.",
+    }
+
+
+_TEI_NS = "{http://www.tei-c.org/ns/1.0}"
+
+
+def _tei_text(node: Any) -> str:
+    return re.sub(r"\s+", " ", "".join(node.itertext())).strip() if node is not None else ""
+
+
+def _tei_reference(bibl: Any) -> Dict[str, Any]:
+    analytic, monogr = bibl.find(f"{_TEI_NS}analytic"), bibl.find(f"{_TEI_NS}monogr")
+    title = ""
+    for scope in (analytic, monogr):
+        if scope is not None and not title:
+            title = _tei_text(scope.find(f"{_TEI_NS}title"))
+    authors = []
+    for scope in (analytic, monogr):
+        if scope is None or authors:
+            continue
+        for pers in scope.iter(f"{_TEI_NS}persName"):
+            name = " ".join(x for x in (_tei_text(pers.find(f"{_TEI_NS}forename")), _tei_text(pers.find(f"{_TEI_NS}surname"))) if x)
+            if name:
+                authors.append(name)
+    venue = _tei_text(monogr.find(f"{_TEI_NS}title")) if (monogr is not None and analytic is not None) else ""
+    year = ""
+    for date in bibl.iter(f"{_TEI_NS}date"):
+        m = re.search(r"(1[89]|20)\d{2}", date.get("when") or _tei_text(date))
+        if m:
+            year = m.group(0)
+            break
+    ids = {str(i.get("type") or "").lower(): _tei_text(i) for i in bibl.iter(f"{_TEI_NS}idno")}
+    return {"title": title, "authors": authors, "year": year, "venue": venue, "doi": ids.get("doi", ""),
+            "arxiv": ids.get("arxiv", ""), "raw": _tei_text(bibl.find(f"{_TEI_NS}note[@type='raw_reference']"))}
+
+
+def _grobid_references(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    import urllib.error
+    import urllib.request
+    import uuid
+    import xml.etree.ElementTree as ET
+
+    pdf = Path(os.path.expanduser(str(args.get("pdf_path") or ""))).resolve()
+    if not pdf.is_file() or pdf.suffix.lower() != ".pdf":
+        raise RuntimeError(f"`pdf_path` must be an existing PDF: {pdf}")
+    if pdf.stat().st_size > 80 * 1024 * 1024:
+        raise RuntimeError("PDF is larger than 80 MB")
+    url = _grobid_url(ctx)
+    if not _is_loopback_url(url) and not bool(args.get("allow_remote")):
+        raise RuntimeError(f"GROBID_URL is {url}, which is not this machine: the whole PDF would be uploaded "
+                           "there. Pass allow_remote=true if that server is yours.")
+    timeout = max(10.0, min(600.0, float(args.get("timeout_sec") or 120.0)))
+    boundary = "po" + uuid.uuid4().hex
+    fields = {"consolidateCitations": "0", "includeRawCitations": "1"}
+    body = b"".join(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items())
+    body += (f'--{boundary}\r\nContent-Disposition: form-data; name="input"; filename="paper.pdf"\r\n'
+             "Content-Type: application/pdf\r\n\r\n").encode() + pdf.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(url + "/api/processFulltextDocument", data=body, method="POST", headers={
+        "Content-Type": f"multipart/form-data; boundary={boundary}", "Accept": "application/xml"})
+    try:
+        with _grobid_open(req, url, timeout) as resp:
+            tei = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"GROBID is not reachable at {url} ({exc}). Start it with "
+                           "`docker run --rm -p 8070:8070 grobid/grobid:0.8.2`, or set GROBID_URL.")
+    try:
+        root = ET.fromstring(tei)
+    except ET.ParseError as exc:
+        raise RuntimeError(f"GROBID returned something that is not TEI XML: {exc}")
+    header = root.find(f".//{_TEI_NS}teiHeader")
+    title = _tei_text(header.find(f".//{_TEI_NS}titleStmt/{_TEI_NS}title")) if header is not None else ""
+    authors = []
+    if header is not None:
+        for pers in header.iter(f"{_TEI_NS}persName"):
+            name = " ".join(x for x in (_tei_text(pers.find(f"{_TEI_NS}forename")), _tei_text(pers.find(f"{_TEI_NS}surname"))) if x)
+            if name and name not in authors:
+                authors.append(name)
+    abstract = _tei_text(root.find(f".//{_TEI_NS}profileDesc/{_TEI_NS}abstract"))
+    refs = [_tei_reference(b) for b in root.iter(f"{_TEI_NS}biblStruct") if b.get(f"{{http://www.w3.org/XML/1998/namespace}}id")]
+    out: Dict[str, Any] = {
+        "ok": True,
+        "pdf": str(pdf),
+        "grobidUrl": url,
+        "title": title,
+        "authors": authors,
+        "abstract": abstract[:3000],
+        "referenceCount": len(refs),
+        "withDoi": sum(1 for r in refs if r["doi"]),
+        "references": refs,
+        "note": "Parsed by GROBID from the PDF's own text. Titles and years can be mis-read on scanned or two-column "
+                "PDFs: confirm an entry (for example with `doi_to_bibtex`) before citing it.",
+    }
+    if args.get("out_path"):
+        out_p = Path(os.path.expanduser(str(args["out_path"]))).resolve()
+        if out_p.exists() and not bool(args.get("allow_overwrite")):
+            raise RuntimeError(f"{out_p} exists; pass allow_overwrite=true to replace it")
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(tei, encoding="utf-8")
+        out["teiPath"] = str(out_p)
+    return out
 
 
 def _flatten_strings(obj: Any) -> List[str]:
@@ -4688,6 +5163,11 @@ _BUILTIN_PROVIDERS: List[Tuple[str, str, Tuple[str, ...], Tuple[str, ...], bool,
     ("together", "openai", ("TOGETHER_API_KEY",), (), False, ""),
     # An agent CLI on the user's own sign-in (no key): configured when PO_HOST_AGENT names it.
     ("muse", "cli", (), ("meta", "muse-code", "musecode"), False, ""),
+    ("claude-code", "cli", (), ("claudecode", "claude-cli"), False, ""),
+    ("codex", "cli", (), ("chatgpt", "codex-cli", "openai-codex"), False, ""),
+    ("antigravity", "cli", (), ("agy", "gemini-cli", "google-antigravity"), False, ""),
+    ("qoder", "cli", (), ("qodercli", "qoder-cli"), False, ""),
+    ("codebuddy", "cli", (), ("workbuddy", "cbc", "codebuddy-code", "workbuddy-code"), False, ""),
     ("ollama", "openai", ("OLLAMA_API_KEY",), (), True, ""),
     ("lmstudio", "openai", ("LMSTUDIO_API_KEY",), (), True, ""),
     ("vllm", "openai", ("VLLM_API_KEY",), (), True, ""),
@@ -5109,7 +5589,7 @@ def tool_settings_and_setup(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
             has_base = _env_value_nonempty(ctx, base_var)
             configured = bool(has_key or (key_opt and has_base))
             if kind == "cli":
-                configured = _host_agent() == name or _env_value_nonempty(ctx, f"{name.upper()}_CLI")
+                configured = _host_agent() == name or _env_value_nonempty(ctx, f"{_agent_env_prefix(name)}_CLI")
             builtins_status.append({
                 "name": name,
                 "kind": kind,
@@ -5147,7 +5627,94 @@ def tool_settings_and_setup(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
             "pythonBin": ctx.python_bin,
         }
 
+    if action == "subscription_status":
+        return _subscription_status(ctx)
+
+    if action == "set_host_agent":
+        raw = str(args.get("host_agent") or "").strip().lower()
+        value = raw if raw in ("auto", "off") else _agent_canonical(raw)
+        if not value:
+            raise RuntimeError(
+                "host_agent must be `auto`, `off` or one of: " + ", ".join(_AGENT_AUTO_ORDER) + f" (got `{raw}`).")
+        if value not in ("auto", "off") and not _find_agent_cli(value):
+            raise RuntimeError(
+                f"The `{_AGENT_CLIS[value][0][0]}` command ({_AGENT_CLIS[value][2]}) is not installed on this machine: "
+                f"install it and {_AGENT_CLIS[value][4]}, or set {_agent_env_prefix(value)}_CLI to its path.")
+        env_path = ctx.env_file or (ctx.repo_dir / ".env" if ctx.repo_dir else None)
+        if env_path is None:
+            raise RuntimeError("The PaperOrchestra backend folder was not found, so there is no `.env` to write. "
+                               "Set PAPER_ORCHESTRA_REPO, or run the setup script from `setup_info` first.")
+        updates = {"PO_HOST_AGENT": value}
+        if args.get("strict") is not None:
+            updates["PO_HOST_AGENT_STRICT"] = "1" if bool(args.get("strict")) else "0"
+        _write_dotenv_values(env_path, updates)
+        ctx.env_file = env_path
+        ctx.dotenv_vars = _parse_dotenv(env_path)
+        _remember_dotenv(ctx.dotenv_vars)
+        out = _subscription_status(ctx)
+        out["written"] = {"envFile": str(env_path), **updates}
+        shadow = [k for k in updates if _clean_env(k) and _clean_env(k).lower() != updates[k]]
+        if shadow:
+            out["warning"] = ("This server's own environment already sets " + ", ".join(shadow)
+                              + ", which wins over `.env`: change it in the plugin's MCP configuration instead.")
+        return out
+
     raise RuntimeError(f"Unsupported settings_and_setup action: {action}")
+
+
+def _write_dotenv_values(path: Path, updates: Dict[str, str]) -> None:
+    """Set KEY=VALUE lines in a `.env`, leaving every other line as it is."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    except OSError as exc:
+        raise RuntimeError(f"Cannot read {path}: {exc}")
+    left = dict(updates)
+    for i, line in enumerate(lines):
+        m = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
+        if m and m.group(1) in left:
+            lines[i] = f"{m.group(1)}={left.pop(m.group(1))}"
+    if left:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.append("# Subscription mode: every backend LLM step runs on the signed-in agent CLI (docs/SUBSCRIPTION.md)")
+        lines.extend(f"{k}={v}" for k, v in left.items())
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"Cannot write {path}: {exc}")
+
+
+def _subscription_status(ctx: RuntimeContext) -> Dict[str, Any]:
+    agents = _subscription_agents()
+    info = _host_agent_info()
+    own = _host_platform()
+    installed = [a["name"] for a in agents if a["cliFound"]]
+    if info.get("enabled"):
+        next_step = (f"On: every backend LLM step runs on the signed-in `{info['name']}` CLI ({info.get('plan') or 'its own plan'}). "
+                     "Leave model fields on `auto`. `set_host_agent` with `off` returns to the API keys in `.env`.")
+    elif installed:
+        pick = own if own in installed else installed[0]
+        next_step = (f"Off. `{pick}` is installed: call `set_host_agent` with host_agent=`auto` (or `{pick}`) to run every "
+                     "backend LLM step on that sign-in, with no API key.")
+    else:
+        next_step = ("Off, and no agent CLI was found on this machine. Install the CLI of the plan the user has "
+                     "(see `agents[].command` / `signIn`), or keep using API keys.")
+    return {
+        "ok": True,
+        "hostAgent": info,
+        "thisPlatform": own,
+        "agents": agents,
+        "installed": installed,
+        "envFile": str(ctx.env_file) if ctx.env_file else "",
+        "nextStep": next_step,
+        "rules": (
+            "Personal use on the user's own machine and own account only. The backend starts the official CLI as a "
+            "child process and never reads or forwards its credentials. Do not enable this on a shared server, in CI "
+            "for a public repository, or for other people's requests: use API keys there. Each call counts against "
+            "the user's plan limits, so say so before starting a full paper run."
+        ),
+    }
 
 
 def _load_ui_html(filename: str, env_var: str) -> str:
@@ -5767,9 +6334,13 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
     ),
     (
         "po_revision_toolkit",
-        "Deterministic revision and submission checks (no LLM call): `review_matrix` splits raw or simulated reviews into atomic comments with IDs, type, severity and a Markdown response matrix; `preflight` checks a run against venue limits (pages, words, abstract), draft placeholders, undefined references, double-blind leaks and required statements; `retraction_check` looks up every DOI on Crossref for retraction, concern and correction notices; `reporting_checklist` scans a manuscript against CONSORT, PRISMA, STROBE, ARRIVE or an ML reproducibility checklist.",
+        "Deterministic revision and submission checks (no LLM call): `review_matrix` splits raw or simulated reviews into atomic comments with IDs, type, severity and a Markdown response matrix; `preflight` checks a run against venue limits (pages, words, abstract), draft placeholders, undefined references, double-blind leaks and required statements; `retraction_check` looks up every DOI on Crossref for retraction, concern and correction notices; `reporting_checklist` scans a manuscript against CONSORT, PRISMA, STROBE, ARRIVE or an ML reproducibility checklist. Open-source toolbox (each tool optional, used only when installed): `toolbox_status` lists what is available; `latex_lint` runs ChkTeX / lacheck on a run; `doi_to_bibtex` fetches registrar BibTeX for DOIs; `open_access` finds legal open-access copies through Unpaywall; `grobid_references` extracts a PDF's header and reference list with a local GROBID server.",
         _schema({
-            "action": {"type": "string", "enum": ["review_matrix", "preflight", "retraction_check", "reporting_checklist"]},
+            "action": {"type": "string", "enum": ["review_matrix", "preflight", "retraction_check", "reporting_checklist", "toolbox_status", "latex_lint", "doi_to_bibtex", "open_access", "grobid_references"]},
+            "pdf_path": {"type": "string", "description": "For grobid_references"},
+            "email": {"type": "string", "description": "For open_access when UNPAYWALL_EMAIL is not set; sent to Unpaywall"},
+            "allow_remote": {"type": "boolean", "description": "For grobid_references: allow a GROBID server that is not on this machine"},
+            "max_issues": {"type": "integer"},
             "run_dir": {"type": "string"},
             "tex_file": {"type": "string"},
             "reviews_text": {"type": "string"},
@@ -5900,9 +6471,11 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
     ),
     (
         "po_settings_and_setup",
-        "Inspect/update PaperOrchestra Studio SQLite settings (`get_settings`, `update_settings`), strictly validate `providers.json` (`validate_providers_json`), check boolean 20-platform credential readiness (`env_readiness`, never leaks keys), and discover backend setup scripts (`setup_info`).",
+        "Inspect/update PaperOrchestra Studio SQLite settings (`get_settings`, `update_settings`), strictly validate `providers.json` (`validate_providers_json`), check boolean 20-platform credential readiness (`env_readiness`, never leaks keys), discover backend setup scripts (`setup_info`), and manage subscription mode: `subscription_status` lists the agent CLIs (Claude Code, Codex, Antigravity, Qoder, CodeBuddy/WorkBuddy, Muse) found on this machine, `set_host_agent` (host_agent = `auto` | `off` | a name) makes every backend LLM step run on that signed-in CLI with no API key.",
         _schema({
-            "action": {"type": "string", "enum": ["get_settings", "update_settings", "validate_providers_json", "env_readiness", "setup_info"]},
+            "action": {"type": "string", "enum": ["get_settings", "update_settings", "validate_providers_json", "env_readiness", "setup_info", "subscription_status", "set_host_agent"]},
+            "host_agent": {"type": "string", "description": "For set_host_agent: auto, off, claude-code, codex, antigravity, qoder, codebuddy or muse."},
+            "strict": {"type": "boolean", "description": "For set_host_agent: false lets explicitly named models of other providers keep using their own API keys."},
             "paper_orchestra_dir": {"type": "string"},
             "python_path": {"type": "string"},
             "output_root_dir": {"type": "string"},

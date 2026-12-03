@@ -38,7 +38,7 @@ from utils.openai_utils import (
 from utils import usage_tracker
 from utils.image_fit import fit_with_limits
 from utils.pdf_utils import load_paper
-from utils.agent_cli_utils import call_agent_cli, find_cli
+from utils.agent_cli_utils import call_agent_cli, env_prefix as _cli_env_prefix, find_cli
 from utils.providers import (
     CLI_KIND,
     ProviderSpec,
@@ -139,7 +139,7 @@ def resolve_task_model(requested_model: str, task: str) -> str:
     if cleaned and cleaned.lower() != "auto":
         return cleaned
 
-    # Host-agent mode (PO_HOST_AGENT=muse): every step runs on the host agent's
+    # Host-agent mode (PO_HOST_AGENT=claude-code, codex, muse...): every step runs on the host agent's
     # own quota. Strict (the default) puts it before any per-task pin; with
     # PO_HOST_AGENT_STRICT=0 the pins below still win.
     host = host_agent()
@@ -365,7 +365,7 @@ def credential_problems(model_refs: List[str]) -> List[str]:
         spec, _ = resolve_model(ref)
         if spec.kind == CLI_KIND and not _usable(spec):
             problems.append(f"model '{ref}' -> '{spec.name}' CLI is not installed "
-                            f"(install Muse Code and sign in, or set {spec.name.upper()}_CLI).")
+                            f"(install it and sign in, or set {_cli_env_prefix(spec.name)}_CLI).")
             continue
         if not _usable(spec):
             envs = " / ".join(spec.api_key_env) or f"{spec.name.upper()}_API_KEY"
@@ -376,7 +376,7 @@ def credential_problems(model_refs: List[str]) -> List[str]:
             if spec.kind == CLI_KIND:
                 if not _usable(spec):
                     problems.append(f"auto: every task runs on the '{spec.name}' CLI, which is not installed "
-                                    f"(install Muse Code and sign in, or set {spec.name.upper()}_CLI).")
+                                    f"(install it and sign in, or set {_cli_env_prefix(spec.name)}_CLI).")
                     break
                 continue
             if not _usable(spec):
@@ -467,7 +467,7 @@ def _dispatch_parts(
         }]
 
     if spec.kind == CLI_KIND:
-        # An agent CLI on the user's own sign-in (Muse Code): text in, text out.
+        # An agent CLI on the user's own sign-in (Claude Code, Codex, Muse Code...): text in, text out.
         return call_agent_cli(
             prompt="\n".join(p["text"] for p in parts if p["type"] == "text" and p.get("text")),
             model_name=model,
