@@ -77,9 +77,9 @@ codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 | Windows 10/11 | `PaperOrchestra-Studio_<版本>_x64-setup.exe` | `PaperOrchestra-Backend-<版本>.zip` → 运行 `setup-backend.ps1` |
 | macOS 11+（Intel / Apple 芯片） | `PaperOrchestra-Studio_<版本>_universal.dmg` | `PaperOrchestra-Backend-<版本>.zip` → 运行 `setup-backend.sh` |
 
-> 桌面应用的版本号独立于仓库版本：v1.2.0 Release 里的桌面安装包仍是 `0.1.0`（应用本身自 v0.1.0 起没有改动，只是重新构建），后端包与插件包随 v1.2.0 更新。
+> 桌面应用的版本号独立于仓库版本：v1.3.0 Release 里的桌面安装包仍是 `0.1.0`（应用本身自 v0.1.0 起没有改动，只是重新构建），后端包、插件包与实时工作台包随 v1.3.0 更新。
 
-只想在智能体里用？同一页面还提供五个平台的插件包 `paper-orchestra-studio-<版本>-<平台>.zip`（`claude-code` / `antigravity` / `codex` / `qoder` / `workbuddy`）和 Claude Desktop 一键扩展 `paper-orchestra-studio-<版本>.mcpb`，安装步骤见 [plugins/README.md](plugins/README.md)。
+只想在智能体里用？同一页面还提供各平台的插件包 `paper-orchestra-studio-<版本>-<平台>.zip`（`claude-code` / `antigravity` / `codex` / `qoder` / `workbuddy` / `muse`）和 Claude Desktop 一键扩展 `paper-orchestra-studio-<版本>.mcpb`，安装步骤见 [plugins/README.md](plugins/README.md)。
 
 三步完成：**① 装 Python 3.11+ 与 TeX → ② 解压后端包运行安装脚本 → ③ 安装桌面应用，在「环境与算力」填入 API Key，或在 `.env` 里写一行 `PO_HOST_AGENT=auto` 改用订阅**。安装包暂未做代码签名，首次打开时的系统提示与完整图文步骤见 **[安装指南 docs/INSTALL.md](docs/INSTALL.md)**。
 
@@ -97,7 +97,7 @@ codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 | --- | --- | --- | --- |
 | Claude Pro / Max / Team | `claude-code` | `claude -p` | 已真实调用验证 |
 | ChatGPT Plus / Pro / Business | `codex` | `codex exec` | 参数已对照命令行核对，待实跑 |
-| Google AI Pro / Ultra | `antigravity` | `agy -p` | 已用真实调用验证（Windows） |
+| Google AI Pro / Ultra | `antigravity` | `agy -p` | 已用真实订阅跑完一整篇论文（Windows） |
 | Qoder | `qoder` | `qodercli -p` | 参数已对照命令行核对，待实跑 |
 | WorkBuddy / CodeBuddy | `codebuddy` | `codebuddy -p` | 参数已对照命令行核对，待实跑 |
 | Meta Muse | `muse` | `muse exec` | 已在 Muse Code 上实测调用格式 |
@@ -210,7 +210,7 @@ flowchart TB
 | [![论文工作台](docs/screenshots/01-workspace.png)](docs/screenshots/01-workspace.png)<br/>**论文工作台**<br/>模板与 19 步模型路由 | [![科研工坊](docs/screenshots/02-research-studio-artifacts.png)](docs/screenshots/02-research-studio-artifacts.png)<br/>**科研工坊**<br/>6 大 SOP 与阅读导出 | [![绘图审阅台](docs/screenshots/03-figure-review-bench.png)](docs/screenshots/03-figure-review-bench.png)<br/>**绘图审阅台**<br/>框选局部精修 |
 | [![文献库与知识图谱](docs/screenshots/04-library-knowledge-graph.png)](docs/screenshots/04-library-knowledge-graph.png)<br/>**文献库与知识图谱**<br/>阅读顺序与对比矩阵 | [![成果与投稿工具箱](docs/screenshots/05-artifacts-audit-usage.png)](docs/screenshots/05-artifacts-audit-usage.png)<br/>**成果与投稿工具箱**<br/>引文核查与论文体检 | [![环境与算力](docs/screenshots/06-settings-providers-gpu.png)](docs/screenshots/06-settings-providers-gpu.png)<br/>**环境与算力**<br/>SSH / GPU 与长期记忆 |
 
-实时论文工作台（浏览器；「订阅模型」页与总览页的「AI 工作情况」卡片为 v1.2.0 之后新增）：
+实时论文工作台（浏览器；「订阅模型」页与总览页的「AI 工作情况」卡片为 v1.3.0 新增）：
 
 | | |
 | :---: | :---: |
@@ -300,7 +300,7 @@ flowchart TB
 
 同一套功能在各平台上等价提供，全部由 `plugins/shared/` 一份源码生成：
 
-* **零依赖 Python MCP 服务**（v1.2.0）：24 个模型可见工具 + 6 个资源（含 2 个 MCP Apps 交互界面：九标签工作台与工具树）+ 5 个提示词；
+* **零依赖 Python MCP 服务**（v1.3.0）：24 个模型可见工具 + 6 个资源（含 2 个 MCP Apps 交互界面：九标签工作台与工具树）+ 5 个提示词；
 * **Studio 桌面桥接服务**（Node）：71 个工具，直接驱动正在运行的桌面应用；
 * **13 个工作流技能** 与 1 个投稿审计子智能体（Codex 没有子智能体格式，以技能形式提供）。
 
@@ -311,16 +311,17 @@ flowchart TB
 | **OpenAI Codex** | `plugins/codex/` | `codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio` |
 | **Qoder** | `integrations/qoder-plugin/` | `qoder plugins install <路径>` 或在 Qoder Desktop 里装 zip |
 | **WorkBuddy / CodeBuddy** | `plugins/workbuddy/` | 在插件页从仓库目录添加市场，或装 zip |
-| **Meta Muse**（Muse Code，v1.2.0 之后新增） | `plugins/muse/` | `muse plugins install <路径>`，再 `muse plugins approve paper-orchestra-studio`。**定制版：所有大模型步骤都用你已登录的 Muse 自己完成，不调用其他任何 LLM API，也不需要 API Key**，详见 [plugins/muse/README.md](plugins/muse/README.md) |
+| **Meta Muse**（Muse Code，v1.3.0 新增） | `plugins/muse/` | `muse plugins install <路径>`，再 `muse plugins approve paper-orchestra-studio`。**定制版：所有大模型步骤都用你已登录的 Muse 自己完成，不调用其他任何 LLM API，也不需要 API Key**，详见 [plugins/muse/README.md](plugins/muse/README.md) |
 | Coder (coder.com) 工作区 | `plugins/coder/` | 工作区内运行 `install-in-workspace.sh`（Coder 没有自己的插件格式，工作区里跑的仍是 Claude Code / Codex 的同一份插件包） |
 
 各平台的清单格式、MCP 注册方式与完整工具列表见 **[plugins/README.md](plugins/README.md)**。
 
-### v1.2.0 之后新增（尚未发版）
+### v1.3.0 新增
 
 * **订阅模式**：`PO_HOST_AGENT` 除 `muse` 外新增 `claude-code`、`codex`、`antigravity`、`qoder`、`codebuddy` 与 `auto`；`po_settings_and_setup` 新增 `subscription_status`、`set_host_agent` 两个动作；新技能 `po-subscription-mode` 进入全部平台。见 [docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md)；
 * **实时论文工作台的「订阅模型」页**：在 `integrations/live-workbench` 里随时换模型、调挡位、暂停新调用，并实时查看每次调用的步骤、模型、耗时与 Token；总览页新增「AI 工作情况」卡片。不开工作台时可用独立面板 `paper-orchestra/tools/agent_panel.py`，两处共用一份设置。见 [docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md#控制面板随时换模型调挡位看-ai-在做什么)；
 * **开源工具箱**：`po_revision_toolkit` 新增 `toolbox_status`、`latex_lint`、`doi_to_bibtex`、`open_access`、`grobid_references` 五个动作。见 [docs/OPEN_SOURCE_TOOLS.md](docs/OPEN_SOURCE_TOOLS.md)；
+* **Meta Muse 定制版**：第六个平台 `plugins/muse/`，所有大模型步骤都用已登录的 Muse 完成，不调用其他 LLM API；
 * **端到端测试**：离线测试新增 `subscription` 场景，不配置任何 Key，经替身命令行跑完整条流水线。
 
 <details>
@@ -353,7 +354,7 @@ python3 plugins/scripts/install.py --platform all      # 生成各平台 zip 到
 | `po_revision_toolkit`、`po_reference_sync` 的离线单元测试 | `plugins/coder/paper-orchestra.tf` 在真实 Coder 部署上的 `terraform apply`：按模块文档编写，脚本语法已检查 |
 | Ubuntu / macOS / Windows 三系统 CI | |
 | Muse 版：模型路由、`muse exec` 调用参数与输出解析的离线测试（用假的 `muse` 脚本）；在一台 Mac 的 Muse Code 1.4.14 / 1.4.25 上实测了无界面调用的参数与 JSON 事件格式 | Muse 版跑完一整篇论文流水线的效果与耗时；Muse for Mac 图形界面里加载本插件的表现（只验证了 Muse Code 命令行这一侧） |
-| 订阅模式：五个命令行的调用参数、输出解析、Key 剔除与报错分类的离线测试；不配任何 Key、经替身命令行跑完整条流水线的端到端测试；用真实的 `claude` 2.1.335（Linux）与 `agy` 1.5.22（Windows）各完成过一次后端调用 | 用真实订阅跑完一整篇论文；Codex、Qoder、CodeBuddy 的已登录实跑（参数只对照过各自的 `--help`） |
+| 订阅模式：五个命令行的调用参数、输出解析、Key 剔除与报错分类的离线测试；不配任何 Key、经替身命令行跑完整条流水线的端到端测试；用真实的 `claude` 2.1.335（Linux）完成过一次后端调用；在 Windows 上用 Google AI 订阅（`agy` 1.5.22）跑完一整篇论文：87 次调用、0 次失败、约 1 小时 40 分，生成 9 页 PDF，引文全部能在参考文献里找到，32 个 DOI 全部核实 | 用 Claude 订阅跑完一整篇论文；Codex、Qoder、CodeBuddy 的已登录实跑（参数只对照过各自的 `--help`） |
 | 开源工具箱：四个新动作的离线测试（替身 ChkTeX、本地假 GROBID、打桩的网络响应） | 真实的 ChkTeX、doi.org、Unpaywall 与 GROBID 服务 |
 | 订阅模型页与独立面板：暂停和换模型对排队中的调用同样生效、中断的调用会记下结束并归还并发名额等离线测试；Node 与 Python 两侧的命令行表、设置文件与调用统计逐项比对；工作台接口的配对、令牌与来源检查。在 Windows 上一次真实的 `agy` 运行中，调用都记进了调用记录（步骤、模型、耗时与 Token），中途在订阅模型页换了模型，之后的调用用的就是新模型 | 在真实运行中暂停新调用的效果（目前只有离线测试）；页面在 macOS 上的显示 |
 

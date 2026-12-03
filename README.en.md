@@ -79,9 +79,9 @@ Download from the **[Releases page](https://github.com/FelixJiashengFu/paper-orc
 | Windows 10/11 | `PaperOrchestra-Studio_<version>_x64-setup.exe` | `PaperOrchestra-Backend-<version>.zip`, then run `setup-backend.ps1` |
 | macOS 11+ (Intel and Apple silicon) | `PaperOrchestra-Studio_<version>_universal.dmg` | `PaperOrchestra-Backend-<version>.zip`, then run `setup-backend.sh` |
 
-> The desktop app has its own version number: the installers in the v1.2.0 release are still `0.1.0` (the app has not changed since v0.1.0 and was only rebuilt). The backend and plugin packages follow v1.2.0.
+> The desktop app has its own version number: the installers in the v1.3.0 release are still `0.1.0` (the app has not changed since v0.1.0 and was only rebuilt). The backend, plugin and live workbench packages follow v1.3.0.
 
-The same page has the plugin package for each of five platforms, `paper-orchestra-studio-<version>-<platform>.zip` (`claude-code`, `antigravity`, `codex`, `qoder`, `workbuddy`), and the one-click Claude Desktop extension `paper-orchestra-studio-<version>.mcpb`. See [plugins/README.md](plugins/README.md).
+The same page has the plugin package for each platform, `paper-orchestra-studio-<version>-<platform>.zip` (`claude-code`, `antigravity`, `codex`, `qoder`, `workbuddy`, `muse`), and the one-click Claude Desktop extension `paper-orchestra-studio-<version>.mcpb`. See [plugins/README.md](plugins/README.md).
 
 Three steps: **① install Python 3.11+ and TeX → ② unzip the backend and run the setup script → ③ install the app, then either enter an API key under "环境与算力" or add `PO_HOST_AGENT=auto` to `.env` to use a subscription.** The installers are not code-signed yet; the first-launch system prompts are explained in the [install guide](docs/INSTALL.md) (Chinese).
 
@@ -99,7 +99,7 @@ Already paying for Claude, ChatGPT, Google AI, Qoder, WorkBuddy or Muse? There i
 | --- | --- | --- | --- |
 | Claude Pro / Max / Team | `claude-code` | `claude -p` | verified with a real call |
 | ChatGPT Plus / Pro / Business | `codex` | `codex exec` | flags checked against the CLI, not yet run signed in |
-| Google AI Pro / Ultra | `antigravity` | `agy -p` | verified with a real call (Windows) |
+| Google AI Pro / Ultra | `antigravity` | `agy -p` | a whole paper run on a real subscription (Windows) |
 | Qoder | `qoder` | `qodercli -p` | flags checked against the CLI, not yet run signed in |
 | WorkBuddy / CodeBuddy | `codebuddy` | `codebuddy -p` | flags checked against the CLI, not yet run signed in |
 | Meta Muse | `muse` | `muse exec` | call format measured on Muse Code |
@@ -197,7 +197,7 @@ flowchart TB
 | [![Paper workspace](docs/screenshots/01-workspace.png)](docs/screenshots/01-workspace.png)<br/>**Paper workspace**<br/>template and per-step models | [![Research studio](docs/screenshots/02-research-studio-artifacts.png)](docs/screenshots/02-research-studio-artifacts.png)<br/>**Research studio**<br/>SOPs, reader and export | [![Figure review bench](docs/screenshots/03-figure-review-bench.png)](docs/screenshots/03-figure-review-bench.png)<br/>**Figure review bench**<br/>box-select local edits |
 | [![Library and knowledge graph](docs/screenshots/04-library-knowledge-graph.png)](docs/screenshots/04-library-knowledge-graph.png)<br/>**Library and knowledge graph**<br/>reading order and comparison matrix | [![Results and submission tools](docs/screenshots/05-artifacts-audit-usage.png)](docs/screenshots/05-artifacts-audit-usage.png)<br/>**Results and submission tools**<br/>citation audit and check-up | [![Environment and compute](docs/screenshots/06-settings-providers-gpu.png)](docs/screenshots/06-settings-providers-gpu.png)<br/>**Environment and compute**<br/>SSH, GPU and long-term memory |
 
-Live paper workbench (browser; the subscription models page and the overview's AI activity card are new after v1.2.0):
+Live paper workbench (browser; the subscription models page and the overview's AI activity card are new in v1.3.0):
 
 | | |
 | :---: | :---: |
@@ -244,7 +244,7 @@ python3 plugins/scripts/install.py --platform all      # build each platform's z
 | Offline unit tests of `po_revision_toolkit` and `po_reference_sync` | `plugins/coder/paper-orchestra.tf` on a real Coder deployment |
 | CI on Ubuntu, macOS and Windows | |
 | Muse: routing, `muse exec` arguments and output parsing (offline, fake CLI); headless call format measured on Muse Code 1.4.14 / 1.4.25 | A whole paper on Muse; loading the plugin in the Muse for Mac app |
-| Subscription mode: call arguments, output parsing, key removal and error classes for five CLIs (offline); the whole pipeline end to end with no key through a stand-in CLI; one real backend call each through `claude` 2.1.335 (Linux) and `agy` 1.5.22 (Windows) | A whole paper on a real subscription; signed-in runs of Codex, Qoder and CodeBuddy (flags were only checked against each `--help`) |
+| Subscription mode: call arguments, output parsing, key removal and error classes for five CLIs (offline); the whole pipeline end to end with no key through a stand-in CLI; one real backend call through `claude` 2.1.335 (Linux); a whole paper on a Google AI subscription through `agy` 1.5.22 on Windows: 87 calls, no failures, about 1 h 40 min, a 9-page PDF, every citation found in the references and all 32 DOIs verified | A whole paper on a Claude subscription; signed-in runs of Codex, Qoder and CodeBuddy (flags were only checked against each `--help`) |
 | Open-source toolbox: offline tests of the four new actions (stand-in ChkTeX, local fake GROBID, stubbed network replies) | Real ChkTeX, doi.org, Unpaywall and GROBID |
 | Subscription models page and standalone panel: offline tests that pause and model changes also reach queued calls and that an interrupted call logs its end and returns its slot; the Node and Python sides compared on the CLI table, the settings file and the call statistics; pairing, token and origin checks of the workbench endpoints. In one real `agy` run on Windows, the calls were logged (step, model, time and tokens), and after the model was switched on the subscription models page mid-run, the following calls used the new model | Pausing new calls during a real run (offline tests only so far); how the page looks on macOS |
 
