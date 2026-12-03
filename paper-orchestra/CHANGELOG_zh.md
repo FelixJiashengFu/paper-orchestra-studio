@@ -12,7 +12,7 @@
 
 ---
 
-## v1.2.0 之后：订阅模式与开源工具箱
+## v1.3.0：订阅模式与开源工具箱
 
 - **不填 Key 也能跑**：`PO_HOST_AGENT` 新增 `claude-code`、`codex`、`antigravity`、`qoder`、`codebuddy` 与 `auto`（原先只有 `muse`）。每一步模型调用改为一次本机官方命令行的无界面运行（`claude -p`、`codex exec`、`agy -p`、`qodercli -p`、`codebuddy -p`），在空目录里、关闭工具后执行，并剔除环境里的按量计费 Key。仅限个人在本机用本人账号。说明见 [`docs/SUBSCRIPTION.md`](../docs/SUBSCRIPTION.md)。
 - **只传文字**：订阅模式下图片不发给模型：图表评审和图注依据文字的绘图描述判断，正文写作看不到图本身，「按页面截图检查版式」一步被跳过；图文件和图注照常进论文。

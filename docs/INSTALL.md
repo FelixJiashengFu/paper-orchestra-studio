@@ -14,7 +14,7 @@ PaperOrchestra Studio 由两部分组成：**桌面应用**（界面）和 **Pyt
 | `PaperOrchestra-LiveWorkbench-<版本>.zip` | 可选：浏览器里的实时论文工作台 |
 | `SHA256SUMS.txt` | 文件校验值 |
 
-桌面应用的版本号独立于 Release 版本：v1.2.0 Release 里的桌面安装包文件名仍带 `0.1.0`，这是正常的。
+桌面应用的版本号独立于 Release 版本：v1.2.0 与 v1.3.0 Release 里的桌面安装包文件名仍带 `0.1.0`，这是正常的（应用本身没有改动）。
 
 ## 准备工作
 

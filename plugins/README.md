@@ -1,6 +1,6 @@
 # PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse)
 
-Five agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.2.0, **24 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **13 workflow skills**.
+Five agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.3.0, **24 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **13 workflow skills**.
 
 ## Five-Platform Parity
 
@@ -41,7 +41,7 @@ python3 plugins/scripts/install.py --platform all    # build per-platform zips i
 
 ### Workflow skills (identical on all five)
 
-`po-paper-pipeline`, `po-research-studio`, `po-figure-studio`, `po-literature-graph`, `po-submission-latex`, `po-compute-memory`, `paper-orchestra-studio` (desktop bridge), and new in v1.2.0: `po-reviewer-response` (review triage, point-by-point response letter, latexdiff revision), `po-venue-preflight` (venue shortlist, desk-reject preflight, page-limit fitting, camera-ready, cover letter), `po-claim-evidence-audit` (claim ledger, number consistency, reproducibility checklist, data-availability and AI-use statements), `po-talk-poster` (slides, speaker script, Q&A rehearsal, poster, outreach text), `po-submission-auditor` (the auditor subagent as a skill). Added after v1.2.0: `po-subscription-mode` (run the backend on the user's own Claude / ChatGPT / Google AI / Qoder / WorkBuddy / Muse plan through the vendor's CLI, no API key).
+`po-paper-pipeline`, `po-research-studio`, `po-figure-studio`, `po-literature-graph`, `po-submission-latex`, `po-compute-memory`, `paper-orchestra-studio` (desktop bridge), and new in v1.2.0: `po-reviewer-response` (review triage, point-by-point response letter, latexdiff revision), `po-venue-preflight` (venue shortlist, desk-reject preflight, page-limit fitting, camera-ready, cover letter), `po-claim-evidence-audit` (claim ledger, number consistency, reproducibility checklist, data-availability and AI-use statements), `po-talk-poster` (slides, speaker script, Q&A rehearsal, poster, outreach text), `po-submission-auditor` (the auditor subagent as a skill). New in v1.3.0: `po-subscription-mode` (run the backend on the user's own Claude / ChatGPT / Google AI / Qoder / WorkBuddy / Muse plan through the vendor's CLI, no API key).
 
 ---
 
