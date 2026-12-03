@@ -201,13 +201,15 @@ if args[:1] == ["--version"]:
     sys.exit(0)
 def value(flag, default=""):
     return args[args.index(flag) + 1] if flag in args else default
+raw = sys.stdin.read()
 with open(os.environ["PO_E2E_CLI_LOG"], "a", encoding="utf-8") as f:
     f.write(json.dumps({{"args": [a if len(a) < 200 else a[:200] + "..." for a in args],
-                        "keys": sorted(k for k in os.environ if k.endswith("_API_KEY") and os.environ[k])}}) + "\n")
+                        "keys": sorted(k for k in os.environ if k.endswith("_API_KEY") and os.environ[k]),
+                        "stdin_tail": raw[-200:]}}) + "\n")
 # A long system prompt arrives at the top of stdin in <system_instructions> (it
 # would not fit on a Windows command line); a short one in --system-prompt,
 # after the text-only preamble.
-user, system = sys.stdin.read(), value("--system-prompt")
+user, system = raw, value("--system-prompt")
 head, sep, rest = user.partition("\n</system_instructions>\n\n")
 if sep and head.startswith("<system_instructions>\n"):
     system, user = system + "\n\n" + head[len("<system_instructions>\n"):], rest
@@ -806,10 +808,13 @@ def verify_core(res: RunResult, run_dir: Path, output: str, entries, scholar_ent
             len(starts) == len(ends) == len(calls) and labelled >= len(starts) * 0.6,
             f"{len(starts)} starts, {len(ends)} ends, {len(calls)} CLI runs, {labelled} with a step: "
             + ", ".join(sorted({e.get('task') or '?' for e in starts})))
-        prompt_bits = [c["stdin"][-200:] for c in calls[:3] if c.get("stdin")]
+        # The fake CLI records the last 200 characters of each prompt; none may appear in the log.
+        prompt_bits = [c["stdin_tail"].strip()[-120:] for c in calls if (c.get("stdin_tail") or "").strip()]
+        log_text = act.read_text(encoding="utf-8") if act else ""
+        leaked = [bit for bit in prompt_bits if bit in log_text]
         add("subscription: the activity log holds no prompt text",
-            bool(events) and not any(bit and bit in (act.read_text(encoding="utf-8") if act else "")
-                                     for bit in prompt_bits), "")
+            bool(events) and bool(prompt_bits) and not leaked,
+            f"{len(prompt_bits)} prompt tails checked, {len(leaked)} found in the log")
 
     # --- what the desktop app makes of the output (runner.rs detect_stage) ---
     rules = desktop_stage_rules()

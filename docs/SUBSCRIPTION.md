@@ -113,7 +113,7 @@ claude -p --output-format json --no-session-persistence --max-turns 2 \
        --system-prompt "<纯文本模型的约束 + 这一步的系统提示词>"      # 提示词从标准输入传入
 ```
 
-- **运行的是你自己安装、自己登录的官方命令行**，原样未改，作为子进程启动。本项目不读取、不复制、不转发它的登录凭据，不自己连接厂商服务器，也不监听任何端口。
+- **运行的是你自己安装、自己登录的官方命令行**，原样未改，作为子进程启动。本项目不读取、不复制、不转发它的登录凭据，不自己连接厂商服务器；流水线本身也不监听任何端口（可选的控制面板只监听本机 127.0.0.1）。
 - 工作目录是用完即删的空临时目录；内置工具与 MCP 服务全部关闭（否则本插件自己的 MCP 服务会在每次调用里再启动一遍）；不使用任何跳过权限确认的参数。命令行在这里只当「文本模型」用。
 - 环境里的按量计费 Key（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`CODEX_API_KEY`、`GEMINI_API_KEY`、`CODEBUDDY_API_KEY`、`META_API_KEY`）会从子进程环境里剔除，**避免一次运行悄悄从订阅变成按 Token 扣费**。
 - 子进程里会把 `PO_HOST_AGENT` 设为 `off`，一次调用不可能再引发新的调用。
@@ -177,7 +177,7 @@ PaperOrchestra can run without any provider API key, on the AI subscription you 
 - **Agent panel:** the 订阅模型 page of the live workbench (`integrations/live-workbench`), or the standalone `python tools/agent_panel.py`, both local only (127.0.0.1) and sharing one settings file. Switch the model and reasoning effort of each CLI, pause new calls (queued ones included), and watch every call (step, model, time, tokens). A change applies to the next call of a run that is already going.
 - **Route B (full pipeline):** set `PO_HOST_AGENT=auto` in `paper-orchestra/.env`, or ask the agent to "use my subscription". Every backend model call then becomes one headless run of the official CLI on your machine: `claude -p` (Claude Pro/Max), `codex exec` (ChatGPT Plus/Pro), `agy -p` (Google AI Pro/Ultra), `qodercli -p` (Qoder), `codebuddy -p` (CodeBuddy / WorkBuddy) or `muse exec` (Meta Muse).
 
-The CLI runs unmodified, in an empty temporary folder, with its tools and MCP servers off and no permission bypass. PaperOrchestra never reads or forwards its credentials, opens no port, and removes pay-as-you-go keys from the child's environment so a run cannot silently switch to per-token billing. Calls are text only: figure critique and captions work from the written figure description (plus the source data or methods text), the writing step does not see the figures, and the page-image format review is skipped. Figure files and captions still go into the paper.
+The CLI runs unmodified, in an empty temporary folder, with its tools and MCP servers off and no permission bypass. PaperOrchestra never reads or forwards its credentials, the pipeline itself opens no port (the optional panels listen on 127.0.0.1 only), and it removes pay-as-you-go keys from the child's environment so a run cannot silently switch to per-token billing. Calls are text only: figure critique and captions work from the written figure description (plus the source data or methods text), the writing step does not see the figures, and the page-image format review is skipped. Figure files and captions still go into the paper.
 
 **Personal use only:** one person, their own machine, their own account. Do not run this on a shared server, a hosted workspace for others, or CI of a public repository, and never share or resell a plan; use API keys there. Vendor terms change and take precedence over this page.
 
