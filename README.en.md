@@ -124,7 +124,7 @@ PO_HOST_AGENT=auto        # this platform's own CLI first; or name one: claude-c
 
 **Text only:** subscription mode currently hands the CLI text only, so no image reaches the model. Figure critique and captions are judged from the written figure description (plus the source data or methods text), the writing step does not see the figures themselves, and the page-image format review is skipped. Figure files and captions still go into the paper.
 
-**Switch model and effort at any time, and see what the AI is doing:** open the live workbench (double-click `integrations/live-workbench/start-panel.cmd` on Windows, or run `node server.mjs --open` in that folder on macOS) and pick 订阅模型 in its sidebar, or run `python paper-orchestra/tools/agent_panel.py` without the workbench. Both share one settings file and are reachable only from this machine.
+**Switch model and effort at any time, and see what the AI is doing:** open the live workbench (double-click `integrations/live-workbench/start-panel.cmd` on Windows, or double-click `start-panel.command` in the same folder on macOS) and pick 订阅模型 in its sidebar, or run `python paper-orchestra/tools/agent_panel.py` without the workbench. Both share one settings file and are reachable only from this machine.
 
 - Pick the model and reasoning effort (the Antigravity list comes straight from `agy models`) and press 应用 (apply). A run that is already going uses them from its next call; the call in progress finishes with the old setting, and nothing restarts.
 - 暂停新调用 (pause new calls) lets the call in progress finish and holds new ones until you press 继续 (resume), for when you want to switch models without cutting a step short.

@@ -67,7 +67,7 @@ PaperOrchestra 写论文需要大模型。以前的唯一办法是在 `.env` 里
 
 两个入口，读写的是同一份设置，用哪个都行：
 
-- **实时论文工作台里的「订阅模型」页**（推荐）：`integrations/live-workbench` 的 `start-panel.cmd`（Windows）或 `node server.mjs --open`，左侧点「订阅模型」。总览页也会出现一张「AI 工作情况」小卡。用 `node server.mjs --run-log 路径\run.log`（或环境变量 `PO_RUN_LOG`）启动，还会在这一页显示那次运行的控制台日志。
+- **实时论文工作台里的「订阅模型」页**（推荐）：`integrations/live-workbench` 的 `start-panel.cmd`（Windows）、`start-panel.command`（macOS）或 `node server.mjs --open`，左侧点「订阅模型」。总览页也会出现一张「AI 工作情况」小卡。用 `node server.mjs --run-log 路径\run.log`（或环境变量 `PO_RUN_LOG`）启动，还会在这一页显示那次运行的控制台日志。
 - **独立面板**（不想开工作台时）：
 
 ```bash

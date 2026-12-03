@@ -122,7 +122,7 @@ PO_HOST_AGENT=auto        # 优先用当前平台自己的命令行；也可以�
 
 **只传文字**：订阅模式目前只把文字交给命令行，图片不会发给模型。所以图表评审和图注只能依据文字的绘图描述（以及原始数据、方法段落）来判断，正文写作时看不到图本身，「按页面截图检查版式」这一步直接跳过；图文件和图注照常进论文。
 
-**随时换模型、调挡位，看 AI 在做什么**：打开实时论文工作台（Windows 上双击 `integrations/live-workbench/start-panel.cmd`，macOS 上在该目录运行 `node server.mjs --open`），左侧点「订阅模型」；不开工作台时也可以运行 `python paper-orchestra/tools/agent_panel.py`。两处读写同一份设置，都只在本机可访问。
+**随时换模型、调挡位，看 AI 在做什么**：打开实时论文工作台（Windows 上双击 `integrations/live-workbench/start-panel.cmd`，macOS 上双击同一目录里的 `start-panel.command`），左侧点「订阅模型」；不开工作台时也可以运行 `python paper-orchestra/tools/agent_panel.py`。两处读写同一份设置，都只在本机可访问。
 
 - 选模型和推理强度（Antigravity 的模型列表直接取自 `agy models`），点「应用」后，正在跑的流水线从下一次调用起生效，正在进行的那次按原设置跑完，不用重启；
 - 「暂停新调用」让正在进行的调用跑完、新的调用排队等你点「继续」，适合换模型又不想打断当前步骤的时候；
