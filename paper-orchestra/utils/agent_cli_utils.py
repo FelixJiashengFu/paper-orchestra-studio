@@ -135,8 +135,8 @@ AGENT_CLIS: Dict[str, AgentCli] = {c.name: c for c in (
         install="按 https://antigravity.google/docs/install 安装 Antigravity CLI，然后运行一次 `agy` 完成 Google 登录",
         key_envs=("GEMINI_API_KEY", "GOOGLE_API_KEY"), aliases=("agy", "gemini-cli", "google-antigravity"),
         efforts=("low", "medium", "high", "xhigh", "max"),
-        verified="a real signed-in `agy -p ... --output-format json` call through call_agent_cli on "
-                 "Antigravity CLI 1.5.22 (Windows); the long-prompt file route is not yet run",
+        verified="real signed-in calls through call_agent_cli on Antigravity CLI 1.5.22 (Windows), "
+                 "including a 37k-character prompt read from prompt.md",
     ),
     AgentCli(
         name="qoder", label="Qoder CLI", binaries=("qodercli", "qoder"), style="claude",

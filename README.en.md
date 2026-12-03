@@ -224,7 +224,7 @@ python3 plugins/scripts/install.py --platform all      # build each platform's z
 | Offline unit tests of `po_revision_toolkit` and `po_reference_sync` | `plugins/coder/paper-orchestra.tf` on a real Coder deployment |
 | CI on Ubuntu, macOS and Windows | |
 | Muse: routing, `muse exec` arguments and output parsing (offline, fake CLI); headless call format measured on Muse Code 1.4.14 / 1.4.25 | A whole paper on Muse; loading the plugin in the Muse for Mac app |
-| Subscription mode: call arguments, output parsing, key removal and error classes for five CLIs (offline); the whole pipeline end to end with no key through a stand-in CLI; one real backend call each through `claude` 2.1.335 (Linux) and `agy` 1.5.22 (Windows) | A whole paper on a real subscription; signed-in runs of Codex, Qoder and CodeBuddy (flags were only checked against each `--help`); the Antigravity route that moves a very long prompt into a file |
+| Subscription mode: call arguments, output parsing, key removal and error classes for five CLIs (offline); the whole pipeline end to end with no key through a stand-in CLI; one real backend call each through `claude` 2.1.335 (Linux) and `agy` 1.5.22 (Windows) | A whole paper on a real subscription; signed-in runs of Codex, Qoder and CodeBuddy (flags were only checked against each `--help`) |
 | Open-source toolbox: offline tests of the four new actions (stand-in ChkTeX, local fake GROBID, stubbed network replies) | Real ChkTeX, doi.org, Unpaywall and GROBID |
 
 Smoke test after installing: ask the agent to call `po_check_environment`. If something does not install, please open an issue with the platform and its version.
