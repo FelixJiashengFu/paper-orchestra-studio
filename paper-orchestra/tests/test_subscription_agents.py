@@ -43,6 +43,10 @@ if os.environ.get("FAKE_CLI_SLEEP"):
 if mode == "login":
     sys.stderr.write("Not logged in · Please run /login\n")
     sys.exit(1)
+if mode == "fail_with_answer":  # a failure that leaves part of the answer on stdout and nothing on stderr
+    text = "PRIVATE-ANSWER-TEXT " + answer
+    print(json.dumps({"status": "success", "response": text}) if "json" in args else text)
+    sys.exit(3)
 if name == "codex":
     as_json = "--json" in args
     if not as_json:
@@ -423,6 +427,20 @@ class SubscriptionAgentTests(unittest.TestCase):
         self.assertEqual(summary["running"], [])
         self.assertIn("KeyboardInterrupt", summary["recent"][0]["error"])
         self.assertTrue(agent_cli_utils._slot("antigravity").acquire(blocking=False))  # the slot was given back
+
+    def test_logged_error_never_holds_answer_text(self):
+        from utils import agent_cli_utils, agent_control
+
+        self.use("antigravity")
+        os.environ["FAKE_CLI_MODE"] = "fail_with_answer"
+        with self.assertRaises(agent_cli_utils.AgentCliError) as caught:
+            agent_cli_utils.run_once("antigravity", "", "hi")
+        self.assertIn("PRIVATE-ANSWER-TEXT", str(caught.exception))  # the console still gets the clue...
+        logged = agent_control.summarize(agent_control.read_events())["recent"][0]["error"]
+        self.assertIn("exited with 3", logged)
+        self.assertNotIn("PRIVATE-ANSWER-TEXT", logged)  # ...but the activity log never stores answer text
+        with open(agent_control.activity_path(), encoding="utf-8") as f:
+            self.assertNotIn("PRIVATE-ANSWER-TEXT", f.read())
 
     def test_hand_edited_control_file_never_breaks_a_call(self):
         from utils import agent_control

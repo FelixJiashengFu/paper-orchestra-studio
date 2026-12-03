@@ -37,8 +37,9 @@ PaperOrchestra Studio turns a research idea and an experiment log into a paper t
 | **Ask an agent and let it run** | The same plugin for Claude Code, Google Antigravity, OpenAI Codex, Qoder, WorkBuddy / CodeBuddy and Meta Muse | That platform's subscription. [No API key required](#use-your-subscription-no-api-key) |
 | **A workbench you can see** | Tauri desktop app (macOS, Windows) | Python 3.11+, TeX; models through API keys or a subscription |
 | **Inside your own scripts** | `paper_writing_cli.py` | Same as above |
+| **Watch a run and switch models on the fly** | Live paper workbench (browser, `integrations/live-workbench`) | Node 22+. Projects and runs come from the desktop app; its 订阅模型 (subscription models) page also works without it |
 
-All three share one Python backend and one data store. With the desktop app running, agents can also drive it directly through the bridge server.
+All of them share one Python backend and one data store. With the desktop app running, agents can also drive it directly through the bridge server.
 
 Three things the project does not compromise on:
 
@@ -121,7 +122,15 @@ PO_HOST_AGENT=auto        # this platform's own CLI first; or name one: claude-c
 - Pay-as-you-go keys in the environment are removed from the child process, so a run **cannot silently switch from your plan to per-token billing**.
 - **Personal use only: one person, their own machine, their own account.** On a shared server, a hosted workspace, CI for a public repository, or anything that serves other people's requests, use API keys. No vendor allows sharing or reselling a personal plan.
 
-**Switch model and effort at any time:** open the live workbench (`integrations/live-workbench/start-panel.cmd`) and pick 订阅模型 in its sidebar, or run `python paper-orchestra/tools/agent_panel.py` without the workbench. Both share one settings file and are reachable only from this machine. Pick the model and reasoning effort (the Antigravity list comes straight from `agy models`) and a run that is already going uses them from its next call; you can also pause new calls and watch each call's step, model, time and tokens.
+**Text only:** subscription mode currently hands the CLI text only, so no image reaches the model. Figure critique and captions are judged from the written figure description (plus the source data or methods text), the writing step does not see the figures themselves, and the page-image format review is skipped. Figure files and captions still go into the paper.
+
+**Switch model and effort at any time, and see what the AI is doing:** open the live workbench (double-click `integrations/live-workbench/start-panel.cmd` on Windows, or run `node server.mjs --open` in that folder on macOS) and pick 订阅模型 in its sidebar, or run `python paper-orchestra/tools/agent_panel.py` without the workbench. Both share one settings file and are reachable only from this machine.
+
+- Pick the model and reasoning effort (the Antigravity list comes straight from `agy models`) and press 应用 (apply). A run that is already going uses them from its next call; the call in progress finishes with the old setting, and nothing restarts.
+- 暂停新调用 (pause new calls) lets the call in progress finish and holds new ones until you press 继续 (resume), for when you want to switch models without cutting a step short.
+- The page lists calls in progress, counts calls, time and tokens per pipeline step, and shows the model, effort and outcome of each recent call. The call log holds only the step, model, effort, time, token counts and, for a failed call, the first line of the CLI's error; never prompts or answers.
+
+<p align="center"><img src="docs/screenshots/08-live-workbench-subscription-models.png" width="820" alt="The live workbench's subscription models page: call in progress, call totals, per-step statistics and the model and effort settings"></p>
 
 Short pieces (one section, an abstract, a reviewer reply) do not even need the switch: let the agent in the conversation write, while the `po_*` tools search, compile and check. Both routes, the tunables and the FAQ are in **[docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md)** (Chinese, with an English summary).
 
@@ -134,6 +143,7 @@ flowchart TB
     A1["<b>Agent platforms</b><br/>Claude Code · Antigravity · Codex<br/>Qoder · WorkBuddy · Muse"]
     A2["<b>Desktop app</b><br/>Tauri + React"]
     A3["<b>Command line</b><br/>paper_writing_cli.py"]
+    A4["<b>Live paper workbench</b><br/>browser · watch runs · switch models"]
 
     subgraph P["Plugin layer: one source, six platforms"]
         direction LR
@@ -157,6 +167,8 @@ flowchart TB
 
     A1 --> P
     B2 -. drives .-> A2
+    A4 -. reads projects and runs .-> A2
+    A4 -. model, effort, pause .-> D2
     B1 --> C
     A2 --> C
     A3 --> C
@@ -185,7 +197,13 @@ flowchart TB
 | [![Paper workspace](docs/screenshots/01-workspace.png)](docs/screenshots/01-workspace.png)<br/>**Paper workspace**<br/>template and per-step models | [![Research studio](docs/screenshots/02-research-studio-artifacts.png)](docs/screenshots/02-research-studio-artifacts.png)<br/>**Research studio**<br/>SOPs, reader and export | [![Figure review bench](docs/screenshots/03-figure-review-bench.png)](docs/screenshots/03-figure-review-bench.png)<br/>**Figure review bench**<br/>box-select local edits |
 | [![Library and knowledge graph](docs/screenshots/04-library-knowledge-graph.png)](docs/screenshots/04-library-knowledge-graph.png)<br/>**Library and knowledge graph**<br/>reading order and comparison matrix | [![Results and submission tools](docs/screenshots/05-artifacts-audit-usage.png)](docs/screenshots/05-artifacts-audit-usage.png)<br/>**Results and submission tools**<br/>citation audit and check-up | [![Environment and compute](docs/screenshots/06-settings-providers-gpu.png)](docs/screenshots/06-settings-providers-gpu.png)<br/>**Environment and compute**<br/>SSH, GPU and long-term memory |
 
-A worked example for each screen, on the paper *Onset of Subdiffusion in Dephased Quasiperiodic Lattices*, is in the [Chinese README](README.md#实际使用界面与实例说明).
+Live paper workbench (browser; the subscription models page and the overview's AI activity card are new after v1.2.0):
+
+| | |
+| :---: | :---: |
+| [![Live overview](docs/screenshots/07-live-workbench-overview.png)](docs/screenshots/07-live-workbench-overview.png)<br/>**Live overview**<br/>current run, stage progress and what the AI is doing | [![Subscription models](docs/screenshots/08-live-workbench-subscription-models.png)](docs/screenshots/08-live-workbench-subscription-models.png)<br/>**Subscription models**<br/>switch model and effort, see every call |
+
+A worked example for each screen, on the paper *Onset of Subdiffusion in Dephased Quasiperiodic Lattices*, is in the [Chinese README](README.md#实际使用界面与实例说明). The two workbench screenshots show the real page filled with demo data: the call log is sized after a real subscription run on Windows (67 calls for outline, literature and figures), with made-up paths and times; it is not that run's raw record.
 
 ---
 
@@ -228,6 +246,7 @@ python3 plugins/scripts/install.py --platform all      # build each platform's z
 | Muse: routing, `muse exec` arguments and output parsing (offline, fake CLI); headless call format measured on Muse Code 1.4.14 / 1.4.25 | A whole paper on Muse; loading the plugin in the Muse for Mac app |
 | Subscription mode: call arguments, output parsing, key removal and error classes for five CLIs (offline); the whole pipeline end to end with no key through a stand-in CLI; one real backend call each through `claude` 2.1.335 (Linux) and `agy` 1.5.22 (Windows) | A whole paper on a real subscription; signed-in runs of Codex, Qoder and CodeBuddy (flags were only checked against each `--help`) |
 | Open-source toolbox: offline tests of the four new actions (stand-in ChkTeX, local fake GROBID, stubbed network replies) | Real ChkTeX, doi.org, Unpaywall and GROBID |
+| Subscription models page and standalone panel: offline tests that pause and model changes also reach queued calls and that an interrupted call logs its end and returns its slot; the Node and Python sides compared on the CLI table, the settings file and the call statistics; pairing, token and origin checks of the workbench endpoints. In one real `agy` run on Windows, the calls were logged (step, model, time and tokens), and after the model was switched on the subscription models page mid-run, the following calls used the new model | Pausing new calls during a real run (offline tests only so far); how the page looks on macOS |
 
 Smoke test after installing: ask the agent to call `po_check_environment`. If something does not install, please open an issue with the platform and its version.
 
@@ -259,7 +278,7 @@ paper-orchestra-studio/
 ├── paper-orchestra-desktop/    # Tauri (Rust + React/TypeScript) desktop app and packaging scripts
 ├── plugins/                    # Native plugin bundles per platform, shared MCP server / UI / skills,
 │                               #   the Claude Code sidebar pane, the Coder recipe, and sync / verify / package scripts
-├── integrations/               # Qoder plugin, live paper workbench, tool tree and canvas console
+├── integrations/               # Qoder plugin, live paper workbench (live-workbench/, with the subscription models page), tool tree, canvas console
 ├── scripts/                    # One-step backend setup (setup-backend.ps1 / .sh)
 ├── docs/                       # Install guide, subscription mode, open-source toolbox, release notes, screenshots
 ├── LICENSE                     # Apache License 2.0
@@ -294,7 +313,7 @@ paper-orchestra/.venv/bin/python -m unittest discover -s paper-orchestra/tests -
 # Offline end-to-end run of the whole pipeline (including the keyless subscription scenario)
 cd paper-orchestra && .venv/bin/python tests/e2e/run_e2e.py
 
-# Plugin parity across platforms
+# Plugin parity across platforms (includes the Node / Python parity tests of the workbench's subscription models page; needs Node 22+)
 python3 -m unittest discover -s plugins/tests -v
 
 # Front-end type check and Rust unit tests
@@ -311,6 +330,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 | --- | --- |
 | Step-by-step installation | [docs/INSTALL.md](docs/INSTALL.md) (Chinese) |
 | Subscription mode, no API key | [docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md) (Chinese, English summary) |
+| Starting the live workbench and the other integrations | [integrations/README.md](integrations/README.md) |
 | Open-source tools, integrated and suggested | [docs/OPEN_SOURCE_TOOLS.md](docs/OPEN_SOURCE_TOOLS.md) (Chinese) |
 | Plugin manifests and the full tool list | [plugins/README.md](plugins/README.md) |
 | Model platforms, `providers.json`, environment variables | [paper-orchestra/docs/PROVIDERS_zh.md](paper-orchestra/docs/PROVIDERS_zh.md) (Chinese) |

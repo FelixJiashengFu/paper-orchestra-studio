@@ -15,12 +15,12 @@
 ## v1.2.0 之后：订阅模式与开源工具箱
 
 - **不填 Key 也能跑**：`PO_HOST_AGENT` 新增 `claude-code`、`codex`、`antigravity`、`qoder`、`codebuddy` 与 `auto`（原先只有 `muse`）。每一步模型调用改为一次本机官方命令行的无界面运行（`claude -p`、`codex exec`、`agy -p`、`qodercli -p`、`codebuddy -p`），在空目录里、关闭工具后执行，并剔除环境里的按量计费 Key。仅限个人在本机用本人账号。说明见 [`docs/SUBSCRIPTION.md`](../docs/SUBSCRIPTION.md)。
-- **只传文字**：订阅模式下图片不发给模型，「按页面截图检查版式」一步被跳过，其余阶段不变。
+- **只传文字**：订阅模式下图片不发给模型：图表评审和图注依据文字的绘图描述判断，正文写作看不到图本身，「按页面截图检查版式」一步被跳过；图文件和图注照常进论文。
 - **用量报告**：按命令行返回的真实 Token 数记录（Claude Code 的缓存读写计入输入），不估算金额。
 - **MCP 工具**：`po_settings_and_setup` 新增 `subscription_status`、`set_host_agent`；`po_revision_toolkit` 新增 `toolbox_status`、`latex_lint`（ChkTeX / lacheck）、`doi_to_bibtex`、`open_access`（Unpaywall）、`grobid_references`（本机 GROBID）。清单见 [`docs/OPEN_SOURCE_TOOLS.md`](../docs/OPEN_SOURCE_TOOLS.md)。
 - **控制面板** `tools/agent_panel.py`：本机网页，随时为每个命令行切换模型与推理强度（运行中的流水线下一次调用即生效）、暂停新调用、实时查看每次调用的步骤、模型、耗时与 Token。设置与记录在 `~/.paper-orchestra/`，不记录提示词和回答。
-- **并入实时论文工作台**：`integrations/live-workbench` 左侧新增「订阅模型」页（总览页另有一张 AI 工作情况小卡），与独立面板读写同一份设置；`--run-log` 可显示终端运行的日志（自动识别 PowerShell 的 UTF-16）。
-- **更稳的实时控制**：排在并发上限后面的调用也会听暂停、用上新换的模型，耗时从自己开始算；每次调用只读一次设置；模型名只收一个普通词（防止经 `.cmd` 外壳注入命令）；手改坏的设置文件只当没有设置；暂停时运行窗口会打印提示；Ctrl+C 中断的调用也会记下结束；Windows 上写设置遇到文件被占用会重试。
+- **并入实时论文工作台**：`integrations/live-workbench` 左侧新增「订阅模型」页（总览页另有一张 AI 工作情况小卡），与独立面板读写同一份设置；`--run-log` 可显示终端运行的日志（自动识别 PowerShell 的 UTF-16）。窄窗口里统计卡片的大数字改用「万 / 亿」和小号单位，不再溢出；耗时不会再显示成「1 分 60 秒」。
+- **更稳的实时控制**：排在并发上限后面的调用也会听暂停、用上新换的模型，耗时从自己开始算；每次调用只读一次设置；模型名只收一个普通词（防止经 `.cmd` 外壳注入命令）；手改坏的设置文件只当没有设置；暂停时运行窗口会打印提示；Ctrl+C 中断的调用也会记下结束；Windows 上写设置遇到文件被占用会重试；命令行出错时，调用记录里只留它自己的错误输出，不会混进回答的片段。
 - **测试**：新增 `tests/test_subscription_agents.py`、`tests/test_agent_panel.py`、`plugins/tests/test_live_workbench_agents.py`（工作台与流水线两边的设置、记录格式一致，接口守卫）；端到端脚本 `tests/e2e/run_e2e.py` 新增 `subscription` 场景（不配任何 Key 跑完整条流水线），并修正了连通性检查对 `cli` 类平台的格式校验。
 
 ---

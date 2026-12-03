@@ -441,7 +441,8 @@ const $ = id => document.getElementById(id);
 const fmt = n => (n||0).toLocaleString("zh-CN");
 const step = t => t ? (STEP[t] ? `${STEP[t]} <span class="muted">${t}</span>` : t) : '<span class="muted">未标注</span>';
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const dur = s => s >= 60 ? `${Math.floor(s/60)} 分 ${Math.round(s%60)} 秒` : `${(s||0).toFixed(1)} 秒`;
+const dur = v => { const s = Math.max(0, Number(v) || 0), w = Math.round(s);  // 119.6 s is 2 分 0 秒, never 1 分 60 秒
+  return Math.round(s * 10) >= 600 ? `${Math.floor(w/60)} 分 ${w%60} 秒` : `${s.toFixed(1)} 秒`; };
 let last = null, models = {}, built = false, editing = new Set();
 
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),2200); }
