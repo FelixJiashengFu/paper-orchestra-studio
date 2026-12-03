@@ -123,7 +123,7 @@ claude -p --output-format json --no-session-persistence --max-turns 2 \
 | Codex（`codex` 0.173.0） | 参数逐项对照 `codex exec --help`；事件格式按官方文档；**尚未用已登录账号实跑** |
 | Qoder CLI（`qodercli` 1.1.104） | 参数逐项对照 `qodercli --help`，并确认它会读取管道传入的标准输入；**尚未实跑** |
 | CodeBuddy Code（`codebuddy` 2.188.1） | 参数逐项对照 `codebuddy --help`；**尚未实跑**。WorkBuddy 的命令行与它是同一个程序 |
-| Antigravity CLI（`agy`） | 按官方无界面文档编写，**未运行过**。有第三方资料称个人套餐不允许把 `agy` 包进第三方智能体，请先核对 Google 当前条款；在 Antigravity 里更稳妥的是路线 A |
+| Antigravity CLI（`agy`） | 2026-12-03 在 Windows 上用已登录的 `agy` 1.5.22 经 `call_agent_cli` 实跑通过，返回结果与用量都能解析。`agy` 不从管道读提示词，超过约 2 万字符的提示词会写进空目录里的 `prompt.md` 让它自己读，这条路径尚未实跑。每次调用自带约 3.2 万输入 token 的固定开销（大部分走缓存），且会在 `agy conversations` 里留下记录。有第三方资料称个人套餐不允许把 `agy` 包进第三方智能体，请先核对 Google 当前条款；在 Antigravity 里更稳妥的是路线 A |
 | Muse Code（1.4.14 / 1.4.25，macOS） | 见 [plugins/muse/README.md](../plugins/muse/README.md) |
 | 整条流水线 | 离线端到端测试 `tests/e2e/run_e2e.py --scenarios subscription`：不配置任何 Key，用一个替身 `claude` 命令行跑完大纲、文献、绘图、正文、评审、润色到最终 PDF 的全部阶段。**尚未用真实订阅跑完一整篇论文** |
 
@@ -154,4 +154,4 @@ The CLI runs unmodified, in an empty temporary folder, with its tools and MCP se
 
 **Personal use only:** one person, their own machine, their own account. Do not run this on a shared server, a hosted workspace for others, or CI of a public repository, and never share or resell a plan; use API keys there. Vendor terms change and take precedence over this page.
 
-Verified so far: a real `claude -p` call (Claude Code 2.1.335) and an offline end-to-end run of the whole pipeline through a stand-in CLI. Codex, Qoder and CodeBuddy flags were checked against each CLI's `--help` but not run signed in; the Antigravity adapter is written from the docs and has not been run.
+Verified so far: a real `claude -p` call (Claude Code 2.1.335) and an offline end-to-end run of the whole pipeline through a stand-in CLI. Codex, Qoder and CodeBuddy flags were checked against each CLI's `--help` but not run signed in; the Antigravity adapter ran signed in through `call_agent_cli` on agy 1.5.22 (Windows); only its long-prompt file route is untested.

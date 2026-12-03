@@ -64,7 +64,7 @@ if name == "agy":
                       "response": "" if mode == "limit" else answer,
                       "error": "quota exceeded for this plan" if mode == "limit" else None, "num_turns": 1,
                       "usage": {"input_tokens": 700, "output_tokens": 33, "thinking_tokens": 5,
-                                "cache_read_tokens": 0, "total_tokens": 738}}))
+                                "cache_read_tokens": 3000, "total_tokens": 738}}))
     sys.exit(1 if mode == "limit" else 0)
 if mode == "limit":
     print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True,
@@ -264,12 +264,22 @@ class SubscriptionAgentTests(unittest.TestCase):
     def test_antigravity_call_and_long_prompt(self):
         from utils import llm_backend_utils as L
 
+        from utils import usage_tracker
+
         os.environ["GEMINI_API_KEY"] = "AIzaMUSTNOTREACHTHECLI"
+        os.environ["PO_ANTIGRAVITY_REASONING_EFFORT"] = "high"
+        usage_tracker.reset()
         self.use("antigravity")
         self.assertEqual(self.ask()["parsed_response"], {"ok": True})
         call = self.calls()[0]
         args = call["args"]
         self.assertEqual((call["name"], args[0]), ("agy", "-p"))
+        self.assertEqual(args[args.index("--effort") + 1], "high")
+        self.assertIn("--disable-slash-commands", args)
+        for bad in ("--dangerously-skip-permissions", "--mode"):
+            self.assertNotIn(bad, args)
+        # agy reports cached input apart from input_tokens: 700 new + 3000 cached.
+        self.assertIn("3700", json.dumps(usage_tracker.report()))
         self.assertIn("Write the outline.", args[1])
         self.assertIn("Be terse.", args[1])
         self.assertEqual(args[args.index("--output-format") + 1], "json")

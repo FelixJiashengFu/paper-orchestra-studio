@@ -303,6 +303,7 @@ def _enriched_path() -> str:
         "/opt/anaconda3/bin",
         str(home / ".local" / "bin"),
         str(home / ".elan" / "bin"),
+        str(home / ".gemini" / "bin"),  # the Antigravity CLI (`agy`)
         os.environ.get("PATH", ""),
     ]
     seen = set()
