@@ -37,6 +37,9 @@ with open(os.environ["FAKE_CLI_LOG"], "a", encoding="utf-8") as f:
                         "host_agent": os.environ.get("PO_HOST_AGENT", "")}) + "\n")
 mode = os.environ.get("FAKE_CLI_MODE", "ok")
 answer = os.environ.get("FAKE_CLI_ANSWER", '{"ok": true}')
+if os.environ.get("FAKE_CLI_SLEEP"):
+    import time
+    time.sleep(float(os.environ["FAKE_CLI_SLEEP"]))
 if mode == "login":
     sys.stderr.write("Not logged in · Please run /login\n")
     sys.exit(1)
@@ -98,12 +101,13 @@ class SubscriptionAgentTests(unittest.TestCase):
                               "TIMEOUT", "CONCURRENCY")]
         self.iso = IsolatedEnv(extra_names=CLI_ENVS + tunables + [
             "PO_HOST_AGENT", "PO_HOST_AGENT_STRICT", "PO_HOST_PLATFORM", "CLAUDECODE", "FAKE_CLI_LOG",
-            "FAKE_CLI_MODE", "FAKE_CLI_ANSWER", "PO_AUTO_MODEL", "PO_DEFAULT_PROVIDER", "PO_PROVIDERS_FILE",
+            "FAKE_CLI_MODE", "FAKE_CLI_ANSWER", "FAKE_CLI_SLEEP", "PO_AUTO_MODEL", "PO_DEFAULT_PROVIDER", "PO_PROVIDERS_FILE",
             "ANTHROPIC_AUTH_TOKEN", "CODEX_API_KEY", "CODEBUDDY_API_KEY", "CLAUDE_CODE_DEFAULT_MODEL",
             "CODEX_DEFAULT_MODEL", "PATH", "HOME",
         ])
         self.iso.__enter__()
-        for name in tunables + ["FAKE_CLI_MODE", "FAKE_CLI_ANSWER", "PO_HOST_AGENT_STRICT", "PO_HOST_PLATFORM",
+        for name in tunables + ["FAKE_CLI_MODE", "FAKE_CLI_ANSWER", "FAKE_CLI_SLEEP", "PO_HOST_AGENT_STRICT",
+                                "PO_HOST_PLATFORM",
                                 "CLAUDECODE"] + CLI_ENVS:
             os.environ.pop(name, None)
         # Only the fake CLIs are on PATH, and HOME holds no real install either.
@@ -114,8 +118,10 @@ class SubscriptionAgentTests(unittest.TestCase):
 
     def reset(self):
         import utils.providers as P
+        from utils import agent_cli_utils
 
         P._auto_cache.clear()
+        agent_cli_utils._semaphores.clear()  # PO_<P>_CONCURRENCY is read when a CLI's slot is first made
         reset_provider_caches()
 
     def tearDown(self):
@@ -291,6 +297,172 @@ class SubscriptionAgentTests(unittest.TestCase):
         self.assertIn("prompt.md", call["args"][1])
         self.assertLess(len(call["args"][1]), 500)
         self.assertIn("x" * 120_000, call["files"]["prompt.md"])
+
+    # ---- the agent panel ----------------------------------------------------
+    def test_panel_settings_apply_to_the_next_call_and_calls_are_logged(self):
+        from utils import agent_control, usage_tracker
+        from utils import llm_backend_utils as L
+
+        self.use("antigravity")
+        usage_tracker.reset()
+        L.resolve_task_model("auto", "outline")  # the step this thread works on
+        self.ask()
+        args = self.calls()[-1]["args"]
+        self.assertNotIn("--model", args)
+        self.assertNotIn("--effort", args)
+        # The panel switches model and effort while the "run" goes on.
+        agent_control.write_control({"agents": {"antigravity": {"model": "gemini-4-neon-high", "effort": "xhigh"}}})
+        L.resolve_task_model("auto", "peer_review")
+        self.ask()
+        args = self.calls()[-1]["args"]
+        self.assertEqual(args[args.index("--model") + 1], "gemini-4-neon-high")
+        self.assertEqual(args[args.index("--effort") + 1], "xhigh")
+        self.assertIn("gemini-4-neon-high", json.dumps(usage_tracker.report()))
+        # Another CLI's setting does not leak into this one; clearing restores the defaults.
+        agent_control.write_control({"agents": {"codex": {"model": "gpt-6.2-sol"}}})
+        self.ask()
+        self.assertNotIn("--model", self.calls()[-1]["args"])
+        # Every call is in the activity log with its step, model, time and tokens; no prompt text.
+        with open(agent_control.activity_path(), encoding="utf-8") as f:
+            raw = f.read()
+        self.assertNotIn("Write the outline.", raw)
+        summary = agent_control.summarize(agent_control.read_events())
+        self.assertEqual(summary["totals"]["calls"], 3)
+        self.assertEqual(summary["running"], [])
+        self.assertEqual([c["task"] for c in summary["recent"]], ["peer_review", "peer_review", "outline"])
+        self.assertEqual(summary["recent"][1]["model"], "gemini-4-neon-high")
+        self.assertEqual(summary["recent"][1]["effort"], "xhigh")
+        self.assertEqual(summary["by_task"]["outline"]["input_tokens"], 3700)
+
+    def test_panel_effort_outside_the_cli_levels_is_ignored_and_errors_are_logged(self):
+        from utils import agent_control
+
+        self.use("antigravity")
+        agent_control.write_control({"agents": {"antigravity": {"effort": "ultra"}}})  # agy has no "ultra"
+        self.ask()
+        self.assertNotIn("--effort", self.calls()[-1]["args"])
+        os.environ["PO_ANTIGRAVITY_REASONING_EFFORT"] = "low"  # ...so the configured effort still applies
+        self.ask()
+        args = self.calls()[-1]["args"]
+        self.assertEqual(args[args.index("--effort") + 1], "low")
+        os.environ["FAKE_CLI_MODE"] = "limit"
+        with self.assertRaises(Exception):
+            self.ask()
+        last = agent_control.summarize(agent_control.read_events())["recent"][0]
+        self.assertEqual(last["status"], "error")
+        self.assertIn("quota", last["error"])
+
+    def test_pause_holds_new_calls_until_resumed(self):
+        import contextlib
+        import io
+        import threading
+        import time as _time
+        from utils import agent_control
+
+        self.use("antigravity")
+        agent_control.PAUSE_POLL_SECONDS, saved = 0.05, agent_control.PAUSE_POLL_SECONDS
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                agent_control.write_control({"paused": True})
+                done = threading.Event()
+                threading.Thread(target=lambda: (self.ask(), done.set()), daemon=True).start()
+                _time.sleep(0.5)
+                self.assertFalse(done.is_set())
+                self.assertEqual(self.calls(), [])
+                summary = agent_control.summarize(agent_control.read_events())
+                self.assertEqual(len(summary["paused_waiting"]), 1)
+                agent_control.write_control({"paused": False})
+                self.assertTrue(done.wait(20))
+            self.assertEqual(len(self.calls()), 1)
+            # A pause is never silent: the console says where it comes from and how to lift it.
+            self.assertIn(agent_control.control_path(), err.getvalue())
+            self.assertIn("已继续", err.getvalue())
+        finally:
+            agent_control.PAUSE_POLL_SECONDS = saved
+
+    def test_queued_calls_obey_a_pause_and_take_the_new_model(self):
+        import threading
+        import time as _time
+        from utils import agent_control
+
+        self.use("antigravity")
+        os.environ.update({"PO_ANTIGRAVITY_CONCURRENCY": "1", "FAKE_CLI_SLEEP": "1.0"})
+        self.reset()
+        agent_control.PAUSE_POLL_SECONDS, saved = 0.05, agent_control.PAUSE_POLL_SECONDS
+        try:
+            first, second = threading.Event(), threading.Event()
+            threading.Thread(target=lambda: (self.ask(), first.set()), daemon=True).start()
+            _time.sleep(0.4)
+            threading.Thread(target=lambda: (self.ask(), second.set()), daemon=True).start()
+            _time.sleep(0.2)  # the second call now waits for the CLI's only slot
+            agent_control.write_control({"paused": True, "agents": {"antigravity": {"model": "gemini-4-neon-low"}}})
+            self.assertTrue(first.wait(20))
+            _time.sleep(0.6)
+            self.assertEqual(len(self.calls()), 1)  # the queued call did not start after the pause
+            self.assertEqual(len(agent_control.summarize(agent_control.read_events())["running"]), 0)
+            os.environ["FAKE_CLI_SLEEP"] = "0"
+            agent_control.write_control({"paused": False, "agents": {"antigravity": {"model": "gemini-4-neon-low"}}})
+            self.assertTrue(second.wait(20))
+            args = self.calls()[-1]["args"]
+            self.assertEqual(args[args.index("--model") + 1], "gemini-4-neon-low")
+            recent = agent_control.summarize(agent_control.read_events())["recent"]
+            self.assertLess(recent[0]["secs"], 1.0)  # timed from its own start, not from the queue
+        finally:
+            agent_control.PAUSE_POLL_SECONDS = saved
+
+    def test_interrupted_call_still_logs_its_end(self):
+        from unittest import mock
+        from utils import agent_cli_utils, agent_control
+
+        self.use("antigravity")
+        with mock.patch.object(agent_cli_utils, "_run_prepared", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                agent_cli_utils.run_once("antigravity", "", "hi")
+        summary = agent_control.summarize(agent_control.read_events())
+        self.assertEqual(summary["running"], [])
+        self.assertIn("KeyboardInterrupt", summary["recent"][0]["error"])
+        self.assertTrue(agent_cli_utils._slot("antigravity").acquire(blocking=False))  # the slot was given back
+
+    def test_hand_edited_control_file_never_breaks_a_call(self):
+        from utils import agent_control
+
+        self.use("antigravity")
+        for content in ({"agents": ["antigravity"]}, {"agents": "antigravity"}, {"paused": "false"},
+                        {"agents": {"antigravity": {"model": "gemini&calc.exe", "effort": 3}}}):
+            with open(agent_control.control_path(), "w", encoding="utf-8") as f:
+                json.dump(content, f)
+            self.ask()
+            args = self.calls()[-1]["args"]
+            self.assertNotIn("--model", args, content)
+            self.assertNotIn("--effort", args, content)
+
+    def test_panel_setting_in_force_is_printed_once(self):
+        import contextlib
+        import io
+        from utils import agent_control
+
+        self.use("antigravity")
+        agent_control.write_control({"agents": {"antigravity": {"model": "gemini-4-neon-high", "effort": "low"}}})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.ask()
+            self.ask()
+        lines = [x for x in out.getvalue().splitlines() if x.startswith("[agent panel]")]
+        self.assertEqual(len(lines), 1, out.getvalue())
+        self.assertIn("gemini-4-neon-high", lines[0])
+
+    def test_sub_steps_keep_their_own_label(self):
+        from utils import agent_control
+        from utils import llm_backend_utils as L
+
+        self.use("antigravity")
+        os.environ["PO_HOST_AGENT_STRICT"] = "0"
+        for task in ("relevance_screen", "plot_style", "plot_caption"):
+            L.resolve_task_model("auto", task)
+            self.assertEqual(agent_control.current_task(), task)
+        L.describe_auto_routing()
+        self.assertEqual(agent_control.current_task(), "plot_caption")
 
     def test_qoder_and_codebuddy_calls(self):
         os.environ["PO_AGENT_MAX_STEPS"] = "3"  # the shared fallback of PO_<P>_MAX_STEPS

@@ -470,6 +470,7 @@ def run_pipeline(label: str, scenario: Scenario, repo: Path, code_under_test: st
         "TMPDIR": str(run_root / "tmp"), "TEMP": str(run_root / "tmp"), "TMP": str(run_root / "tmp"),
         "MPLCONFIGDIR": str(run_root / "mplconfig"), "MPLBACKEND": "Agg",
         "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost",
+        "PO_AGENT_STATE_DIR": str(run_root / "agent_state"),  # the agent panel's files, not in HOME
     })
     env.update(scenario.env(server.url_for(label), run_root))
 
@@ -793,6 +794,22 @@ def verify_core(res: RunResult, run_dir: Path, output: str, entries, scholar_ent
             str(bad[:1]))
         add("subscription: no provider API key reached the CLI", bool(calls) and not any(c["keys"] for c in calls),
             str(sorted({k for c in calls for k in c["keys"]})))
+        # The agent panel's activity log (utils/agent_control.py) saw every call start and end,
+        # labelled with its pipeline step, and kept no prompt text.
+        act = next((p / "agent_state" / "agent_activity.jsonl" for p in list(run_dir.parents)[:4]
+                    if (p / "agent_state" / "agent_activity.jsonl").is_file()), None)
+        events = [json.loads(ln) for ln in act.read_text(encoding="utf-8").splitlines() if ln.strip()] if act else []
+        starts = [e for e in events if e.get("event") == "start"]
+        ends = [e for e in events if e.get("event") == "end"]
+        labelled = sum(1 for e in starts if e.get("task"))
+        add("subscription: the agent panel logged every call (start and end), most with their step",
+            len(starts) == len(ends) == len(calls) and labelled >= len(starts) * 0.6,
+            f"{len(starts)} starts, {len(ends)} ends, {len(calls)} CLI runs, {labelled} with a step: "
+            + ", ".join(sorted({e.get('task') or '?' for e in starts})))
+        prompt_bits = [c["stdin"][-200:] for c in calls[:3] if c.get("stdin")]
+        add("subscription: the activity log holds no prompt text",
+            bool(events) and not any(bit and bit in (act.read_text(encoding="utf-8") if act else "")
+                                     for bit in prompt_bits), "")
 
     # --- what the desktop app makes of the output (runner.rs detect_stage) ---
     rules = desktop_stage_rules()
