@@ -363,6 +363,8 @@ class SubscriptionAgentTests(unittest.TestCase):
         import time as _time
         from utils import agent_control
 
+        from utils import llm_backend_utils  # noqa: F401  (a cold import can outlast the wait below)
+
         self.use("antigravity")
         agent_control.PAUSE_POLL_SECONDS, saved = 0.05, agent_control.PAUSE_POLL_SECONDS
         err = io.StringIO()
@@ -371,7 +373,11 @@ class SubscriptionAgentTests(unittest.TestCase):
                 agent_control.write_control({"paused": True})
                 done = threading.Event()
                 threading.Thread(target=lambda: (self.ask(), done.set()), daemon=True).start()
-                _time.sleep(0.5)
+                deadline = _time.time() + 15  # wait for the call to reach the pause, however slow the start
+                while (_time.time() < deadline
+                       and not agent_control.summarize(agent_control.read_events())["paused_waiting"]):
+                    _time.sleep(0.05)
+                _time.sleep(0.3)  # paused: it must stay put
                 self.assertFalse(done.is_set())
                 self.assertEqual(self.calls(), [])
                 summary = agent_control.summarize(agent_control.read_events())
