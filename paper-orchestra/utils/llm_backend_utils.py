@@ -36,6 +36,7 @@ from utils.openai_utils import (
     parse_openai_json_results,
 )
 from utils import usage_tracker
+from utils.agent_control import set_current_task
 from utils.image_fit import fit_with_limits
 from utils.pdf_utils import load_paper
 from utils.agent_cli_utils import call_agent_cli, env_prefix as _cli_env_prefix, find_cli
@@ -135,6 +136,10 @@ def resolve_task_model(requested_model: str, task: str) -> str:
     Resolves 'auto' to the optimal model per pipeline subtask based on configured API keys.
     Explicit model names are returned unchanged.
     """
+    # Remembered per thread so subscription-mode calls can be labelled with their
+    # step in the agent panel's activity view (best effort: a call handed to
+    # another thread is shown without a step).
+    set_current_task(task)
     cleaned = (requested_model or "").strip()
     if cleaned and cleaned.lower() != "auto":
         return cleaned

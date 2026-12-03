@@ -116,10 +116,12 @@ PO_HOST_AGENT=auto        # this platform's own CLI first; or name one: claude-c
 
 **How it stays safe and within the rules:**
 
-- It runs the official CLI you installed and signed in to, unmodified. The project **never reads, copies or forwards** its credentials and opens no port.
+- It runs the official CLI you installed and signed in to, unmodified. The project **never reads, copies or forwards** its credentials, and the pipeline itself opens no port.
 - Each call runs in an empty temporary folder that is deleted afterwards, with the CLI's tools and MCP servers switched off and no permission-bypass flag.
 - Pay-as-you-go keys in the environment are removed from the child process, so a run **cannot silently switch from your plan to per-token billing**.
 - **Personal use only: one person, their own machine, their own account.** On a shared server, a hosted workspace, CI for a public repository, or anything that serves other people's requests, use API keys. No vendor allows sharing or reselling a personal plan.
+
+**Switch model and effort at any time:** `python paper-orchestra/tools/agent_panel.py` opens a control panel reachable only from this machine. Pick the model and reasoning effort (the Antigravity list comes straight from `agy models`) and a run that is already going uses them from its next call; you can also pause new calls and watch each call's step, model, time and tokens.
 
 Short pieces (one section, an abstract, a reviewer reply) do not even need the switch: let the agent in the conversation write, while the `po_*` tools search, compile and check. Both routes, the tunables and the FAQ are in **[docs/SUBSCRIPTION.md](docs/SUBSCRIPTION.md)** (Chinese, with an English summary).
 

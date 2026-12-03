@@ -18,7 +18,8 @@
 - **只传文字**：订阅模式下图片不发给模型，「按页面截图检查版式」一步被跳过，其余阶段不变。
 - **用量报告**：按命令行返回的真实 Token 数记录（Claude Code 的缓存读写计入输入），不估算金额。
 - **MCP 工具**：`po_settings_and_setup` 新增 `subscription_status`、`set_host_agent`；`po_revision_toolkit` 新增 `toolbox_status`、`latex_lint`（ChkTeX / lacheck）、`doi_to_bibtex`、`open_access`（Unpaywall）、`grobid_references`（本机 GROBID）。清单见 [`docs/OPEN_SOURCE_TOOLS.md`](../docs/OPEN_SOURCE_TOOLS.md)。
-- **测试**：新增 `tests/test_subscription_agents.py`；端到端脚本 `tests/e2e/run_e2e.py` 新增 `subscription` 场景（不配任何 Key 跑完整条流水线），并修正了连通性检查对 `cli` 类平台的格式校验。
+- **控制面板** `tools/agent_panel.py`：本机网页，随时为每个命令行切换模型与推理强度（运行中的流水线下一次调用即生效）、暂停新调用、实时查看每次调用的步骤、模型、耗时与 Token。设置与记录在 `~/.paper-orchestra/`，不记录提示词和回答。
+- **测试**：新增 `tests/test_subscription_agents.py`、`tests/test_agent_panel.py`；端到端脚本 `tests/e2e/run_e2e.py` 新增 `subscription` 场景（不配任何 Key 跑完整条流水线），并修正了连通性检查对 `cli` 类平台的格式校验。
 
 ---
 

@@ -292,6 +292,78 @@ class SubscriptionAgentTests(unittest.TestCase):
         self.assertLess(len(call["args"][1]), 500)
         self.assertIn("x" * 120_000, call["files"]["prompt.md"])
 
+    # ---- the agent panel ----------------------------------------------------
+    def test_panel_settings_apply_to_the_next_call_and_calls_are_logged(self):
+        from utils import agent_control, usage_tracker
+        from utils import llm_backend_utils as L
+
+        self.use("antigravity")
+        usage_tracker.reset()
+        L.resolve_task_model("auto", "outline")  # the step this thread works on
+        self.ask()
+        args = self.calls()[-1]["args"]
+        self.assertNotIn("--model", args)
+        self.assertNotIn("--effort", args)
+        # The panel switches model and effort while the "run" goes on.
+        agent_control.write_control({"agents": {"antigravity": {"model": "gemini-4-neon-high", "effort": "xhigh"}}})
+        L.resolve_task_model("auto", "peer_review")
+        self.ask()
+        args = self.calls()[-1]["args"]
+        self.assertEqual(args[args.index("--model") + 1], "gemini-4-neon-high")
+        self.assertEqual(args[args.index("--effort") + 1], "xhigh")
+        self.assertIn("gemini-4-neon-high", json.dumps(usage_tracker.report()))
+        # Another CLI's setting does not leak into this one; clearing restores the defaults.
+        agent_control.write_control({"agents": {"codex": {"model": "gpt-6.2-sol"}}})
+        self.ask()
+        self.assertNotIn("--model", self.calls()[-1]["args"])
+        # Every call is in the activity log with its step, model, time and tokens; no prompt text.
+        with open(agent_control.activity_path(), encoding="utf-8") as f:
+            raw = f.read()
+        self.assertNotIn("Write the outline.", raw)
+        summary = agent_control.summarize(agent_control.read_events())
+        self.assertEqual(summary["totals"]["calls"], 3)
+        self.assertEqual(summary["running"], [])
+        self.assertEqual([c["task"] for c in summary["recent"]], ["peer_review", "peer_review", "outline"])
+        self.assertEqual(summary["recent"][1]["model"], "gemini-4-neon-high")
+        self.assertEqual(summary["recent"][1]["effort"], "xhigh")
+        self.assertEqual(summary["by_task"]["outline"]["input_tokens"], 3700)
+
+    def test_panel_effort_outside_the_cli_levels_is_ignored_and_errors_are_logged(self):
+        from utils import agent_control
+
+        self.use("antigravity")
+        agent_control.write_control({"agents": {"antigravity": {"effort": "ultra"}}})  # agy has no "ultra"
+        self.ask()
+        self.assertNotIn("--effort", self.calls()[-1]["args"])
+        os.environ["FAKE_CLI_MODE"] = "limit"
+        with self.assertRaises(Exception):
+            self.ask()
+        last = agent_control.summarize(agent_control.read_events())["recent"][0]
+        self.assertEqual(last["status"], "error")
+        self.assertIn("quota", last["error"])
+
+    def test_pause_holds_new_calls_until_resumed(self):
+        import threading
+        import time as _time
+        from utils import agent_control
+
+        self.use("antigravity")
+        agent_control.PAUSE_POLL_SECONDS, saved = 0.05, agent_control.PAUSE_POLL_SECONDS
+        try:
+            agent_control.write_control({"paused": True})
+            done = threading.Event()
+            threading.Thread(target=lambda: (self.ask(), done.set()), daemon=True).start()
+            _time.sleep(0.5)
+            self.assertFalse(done.is_set())
+            self.assertEqual(self.calls(), [])
+            summary = agent_control.summarize(agent_control.read_events())
+            self.assertEqual(len(summary["paused_waiting"]), 1)
+            agent_control.write_control({"paused": False})
+            self.assertTrue(done.wait(20))
+            self.assertEqual(len(self.calls()), 1)
+        finally:
+            agent_control.PAUSE_POLL_SECONDS = saved
+
     def test_qoder_and_codebuddy_calls(self):
         os.environ["PO_AGENT_MAX_STEPS"] = "3"  # the shared fallback of PO_<P>_MAX_STEPS
         for agent, binary, out_flag in (("qoder", "qodercli", "-o"), ("codebuddy", "codebuddy", "--output-format")):

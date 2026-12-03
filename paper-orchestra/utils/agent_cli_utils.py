@@ -47,6 +47,12 @@ back to PO_AGENT_X)
     PO_<P>_EXTRA_ARGS      extra arguments for the CLI (shell-split).
     PO_<P>_ALLOW_API_KEY   1 = leave the vendor's API key in the child's
                            environment (the call may then be billed per token).
+
+Live control (utils.agent_control, tools/agent_panel.py)
+    Before every call the model and effort set in the agent panel are read
+    (they win over <P>_DEFAULT_MODEL / PO_<P>_REASONING_EFFORT), a pause there
+    holds new calls, and each call's start and end (step, model, time, tokens;
+    no prompt text) go to the panel's activity log.
 """
 
 from __future__ import annotations
@@ -63,7 +69,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from utils import usage_tracker
+from utils import agent_control, usage_tracker
 
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
@@ -313,7 +319,8 @@ def _arg_prompt_limit() -> int:
 
 
 def _effort(cli: AgentCli) -> str:
-    effort = _opt(cli.name, "REASONING_EFFORT").lower()
+    # The agent panel's setting (utils.agent_control) wins over PO_<P>_REASONING_EFFORT.
+    effort = (agent_control.agent_override(cli.name)["effort"] or _opt(cli.name, "REASONING_EFFORT")).lower()
     return effort if effort in cli.efforts else ""
 
 
@@ -635,6 +642,30 @@ def run_once(spec_name: str, model: str, prompt: str, system_prompt: Optional[st
         raise AgentCliError(_not_installed(cli.name), fatal=True)
     binary = cli.binaries[0]
     limit = float(timeout or _int_opt(cli.name, "TIMEOUT", 1800, 30, 6 * 3600))
+    # The agent panel (tools/agent_panel.py) can pause new calls and change the
+    # model or effort of a run that is already going; read just before the call.
+    task = agent_control.current_task()
+    agent_control.wait_while_paused(cli.name, task)
+    model = agent_control.agent_override(cli.name)["model"] or model
+    call_id = agent_control.call_started(cli.name, model, _effort(cli), task, len(prompt) + len(system_prompt or ""))
+    started = time.time()
+    usage: Dict[str, int] = {}
+    try:
+        answer = _run_prepared(cli, cli_path, binary, limit, model, prompt, system_prompt, usage)
+    except AgentCliError as e:
+        agent_control.call_finished(call_id, False, time.time() - started, usage, str(e))
+        raise
+    except Exception as e:
+        agent_control.call_finished(call_id, False, time.time() - started, usage, f"{type(e).__name__}: {e}")
+        raise
+    agent_control.call_finished(call_id, True, time.time() - started, usage)
+    if usage_out is not None:
+        usage_out.update(usage)
+    return answer
+
+
+def _run_prepared(cli: AgentCli, cli_path: str, binary: str, limit: float, model: str, prompt: str,
+                  system_prompt: Optional[str], usage_out: Dict[str, int]) -> str:
     workspace = tempfile.mkdtemp(prefix=f"po-{cli.name}-")
     try:
         call = prepare(cli, cli_path, workspace, model, prompt, system_prompt)
@@ -654,8 +685,7 @@ def run_once(spec_name: str, model: str, prompt: str, system_prompt: Optional[st
 
     parsed = parse_output(proc.stdout, call.parser)
     answer = parsed["text"]
-    if usage_out is not None:
-        usage_out.update(parsed["usage"])
+    usage_out.update(parsed["usage"])
     err = (proc.stderr or "").strip()
     if proc.returncode != 0 or (parsed["error"] and not answer):
         tail = " ".join(x for x in (parsed["error"], err[-600:] or answer[-600:]) if x)
@@ -684,7 +714,10 @@ def call_agent_cli(
     system_prompt: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Same contract as the SDK callers: {"raw_response", "parsed_response"}."""
-    label = model_name or "default"
+    try:  # the model the agent panel switched to, when it did
+        label = agent_control.agent_override(get_cli(spec_name).name)["model"] or model_name or "default"
+    except Exception:
+        label = model_name or "default"
     raw_response = None
     parsed_response = None
     for attempt in range(max_retries):

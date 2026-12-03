@@ -184,9 +184,14 @@ class IsolatedEnv:
     def __enter__(self):
         import os
 
-        self.saved = {k: os.environ.get(k) for k in self.names}
+        import tempfile
+
+        self.saved = {k: os.environ.get(k) for k in self.names + ["PO_AGENT_STATE_DIR"]}
         for k in self.names:
             os.environ[k] = ""
+        # The agent panel's settings and activity log stay out of the real home folder.
+        self._state = tempfile.TemporaryDirectory(prefix="po-agent-state-")
+        os.environ["PO_AGENT_STATE_DIR"] = self._state.name
         reset_provider_caches()
         return self
 
@@ -198,6 +203,7 @@ class IsolatedEnv:
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+        self._state.cleanup()
         reset_provider_caches()
         return False
 
