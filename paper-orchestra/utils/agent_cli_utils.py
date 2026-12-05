@@ -752,7 +752,7 @@ def _run_prepared(cli: AgentCli, cli_path: str, binary: str, limit: float, model
         fatal = not limited and ((cli.style == "muse" and proc.returncode == 2) or any(k in low for k in _LOGIN_WORDS))
         hint = ""
         if limited:
-            hint = f"（{cli.label} 的订阅额度已用完或被限速：等额度恢复后重试，或升级套餐。）"
+            hint = f"（{cli.label} 的订阅额度已用完或被限速：等额度恢复后重试或升级套餐，可用 po_projects(resume_run) 从已完成阶段续跑。）"
         elif fatal and not (cli.style == "muse" and proc.returncode == 2):
             hint = f"（请在终端运行一次 `{binary}` 完成登录。）"
         # The activity log keeps no answer text: only the CLI's own error output.

@@ -532,6 +532,7 @@ class SubscriptionAgentTests(unittest.TestCase):
             with self.assertRaises(AgentCliError) as ctx:
                 run_once(agent, "", "hi")
             self.assertIn("额度", str(ctx.exception), agent)
+            self.assertIn("resume_run", str(ctx.exception), agent)
             self.assertFalse(ctx.exception.fatal, agent)
             os.environ["FAKE_CLI_MODE"] = "login"
             with self.assertRaises(AgentCliError) as ctx:

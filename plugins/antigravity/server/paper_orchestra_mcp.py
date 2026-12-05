@@ -79,6 +79,33 @@ _SECRET_TOKEN_RES = (
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
 )
 
+
+def _reject_secret_path(path: Path) -> None:
+    """Refuse to read local credential/secret files via user-supplied file paths."""
+    resolved = path.resolve(strict=False)
+    name = resolved.name.lower()
+    suffix = resolved.suffix.lower()
+    parts_low = [p.lower() for p in resolved.parts]
+    if name in {".env.example", ".env.sample", ".env.template", "providers.example.json"} or name.endswith(
+        (".example", ".example.json", ".sample")
+    ):
+        return
+    parent_parts = parts_low[:-1]
+    in_ssh = ".ssh" in parent_parts
+    in_agent_auth = name.endswith("auth.json") and (
+        any(p in {".codex", ".claude", ".gemini"} for p in parent_parts)
+        or any(parent_parts[i : i + 2] == [".config", "muse"] for i in range(max(0, len(parent_parts) - 1)))
+    )
+    if (
+        name == ".env"
+        or name.startswith(".env.")
+        or name in {"providers.json", "auth.json", ".netrc", "credentials.json", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"}
+        or suffix in {".pem", ".key", ".p12", ".pfx"}
+        or in_ssh
+        or in_agent_auth
+    ):
+        raise RuntimeError(f"Refused to read sensitive credential/secret file: {path.name}")
+
 _DB_SCHEMA_SQL = """
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -1532,7 +1559,10 @@ def tool_list_templates(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, 
 
 
 def tool_parse_intake_form(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
-    fp = os.path.abspath(os.path.expanduser(str(args.get("file_path") or "")))
+    raw_fp = str(args.get("file_path") or "").strip()
+    fp = os.path.abspath(os.path.expanduser(raw_fp)) if raw_fp else ""
+    if fp:
+        _reject_secret_path(Path(fp))
     if not fp or not os.path.isfile(fp):
         raise RuntimeError(f"Intake form file not found: {fp}")
     return ctx.run_json_tool("tools/parse_intake_form.py", [fp], timeout=60)
@@ -1633,7 +1663,11 @@ def tool_projects(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
                 raise RuntimeError("`project_id` is required for action='update'")
             cur = _fetch_project(conn, pid)
             expected_upd = str(args.get("expected_updated_at") or "").strip()
-            if expected_upd and cur["updated_at"] != expected_upd:
+            if not expected_upd:
+                raise RuntimeError(
+                    "Read the project first (`action='get'` or `'list'`) and pass `expected_updated_at` for conflict protection."
+                )
+            if cur["updated_at"] != expected_upd:
                 raise RuntimeError(
                     "Conflict: project changed since last read (`expected_updated_at` mismatch). "
                     "Re-read the project via action='get' before updating."
@@ -2059,6 +2093,7 @@ def tool_inspect_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any
         target = (run_dir / rel).resolve()
         if not (target == run_dir or run_dir in target.parents):
             raise RuntimeError("Refused path outside run_dir")
+        _reject_secret_path(target)
         if not target.is_file():
             raise RuntimeError(f"Artifact not found: {rel}")
         raw = target.read_text(encoding="utf-8", errors="replace")
@@ -2141,7 +2176,10 @@ def tool_inspect_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any
 
 def tool_data_analysis(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "profile").strip().lower()
-    data_file = os.path.abspath(os.path.expanduser(str(args.get("file_path") or "")))
+    raw_df = str(args.get("file_path") or "").strip()
+    data_file = os.path.abspath(os.path.expanduser(raw_df)) if raw_df else ""
+    if data_file:
+        _reject_secret_path(Path(data_file))
     if not data_file or not os.path.isfile(data_file):
         raise RuntimeError(f"Data file not found: {data_file}")
 
@@ -2181,6 +2219,8 @@ def tool_run_sop(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
             _, _, prefs_md = _build_preferences_markdown(conn)
 
     files = [os.path.abspath(os.path.expanduser(str(f))) for f in (args.get("files") or []) if str(f).strip()]
+    for f in files:
+        _reject_secret_path(Path(f))
     payload = {
         "topic": str(args.get("topic") or ""),
         "question": str(args.get("question") or args.get("topic") or ""),
@@ -2363,7 +2403,11 @@ def tool_custom_skills(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
         return {"ok": True, "skill_id": sid, "path": str(target), "skill": _parse_skill_frontmatter(sid, body, _now_iso(), str(target))}
 
     if action == "import_file":
-        fp = Path(os.path.expanduser(str(args.get("file_path") or ""))).resolve()
+        raw_fp = str(args.get("file_path") or "").strip()
+        if not raw_fp:
+            raise RuntimeError("`file_path` is required for action='import_file'")
+        fp = Path(os.path.expanduser(raw_fp)).resolve()
+        _reject_secret_path(fp)
         if not fp.is_file():
             raise RuntimeError(f"Skill file not found: {fp}")
         if fp.stat().st_size > 1024 * 1024:
@@ -2413,6 +2457,7 @@ def tool_custom_skills(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
         skill_path: Optional[Path] = None
         if skill_file_arg:
             skill_path = Path(os.path.expanduser(skill_file_arg)).resolve()
+            _reject_secret_path(skill_path)
         elif skill_id_arg:
             matched = next((s for s in _collect_all_skills(ctx) if s["id"] == skill_id_arg or s["id"] == _sanitize_slug(skill_id_arg, "")), None)
             if matched is None:
@@ -2438,6 +2483,8 @@ def tool_custom_skills(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
             str(args.get("model") or "auto"),
         ]
         files = [os.path.abspath(os.path.expanduser(str(f))) for f in (args.get("files") or []) if str(f).strip()]
+        for f in files:
+            _reject_secret_path(Path(f))
         if files:
             fj = out_dir / "files.json"
             fj.write_text(json.dumps(files, ensure_ascii=False), encoding="utf-8")
@@ -2734,7 +2781,10 @@ def tool_literature_library(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
 def tool_latex_copilot(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "trace_citations").strip().lower()
     if action == "edit":
-        fp = os.path.abspath(os.path.expanduser(str(args.get("file_path") or "")))
+        raw_fp = str(args.get("file_path") or "").strip()
+        fp = os.path.abspath(os.path.expanduser(raw_fp)) if raw_fp else ""
+        if fp:
+            _reject_secret_path(Path(fp))
         inst = str(args.get("instruction") or "").strip()
         if not fp or not inst:
             raise RuntimeError("`file_path` and `instruction` are required for action='edit'")
@@ -2753,6 +2803,7 @@ def tool_latex_copilot(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
             raise RuntimeError("`run_dir` is required")
         cli = ["trace-citations", "--run-dir", rd]
         if args.get("tex_file"):
+            _reject_secret_path(Path(os.path.expanduser(str(args["tex_file"]))))
             cli.extend(["--tex-file", str(args["tex_file"])])
         return ctx.run_json_tool("tools/latex_copilot.py", cli, timeout=60)
 
@@ -2764,7 +2815,9 @@ def tool_latex_copilot(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
         if args.get("intro_text"):
             cli.extend(["--intro-text", str(args["intro_text"])])
         if args.get("file_path"):
-            cli.extend(["--file", os.path.abspath(os.path.expanduser(str(args["file_path"])))])
+            fp_abs = os.path.abspath(os.path.expanduser(str(args["file_path"])))
+            _reject_secret_path(Path(fp_abs))
+            cli.extend(["--file", fp_abs])
         if args.get("run_dir"):
             cli.extend(["--run-dir", os.path.abspath(os.path.expanduser(str(args["run_dir"])))])
         return ctx.run_json_tool("tools/latex_copilot.py", cli, timeout=180)
@@ -3624,6 +3677,11 @@ _ANON_RES: List[Tuple[str, "re.Pattern[str]"]] = [
     ("grant or funding number", re.compile(r"\b(?:grant|award)\s+(?:no\.?|number)\s*[\w-]+", re.IGNORECASE)),
     ("e-mail address", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
 ]
+_LAYOUT_CHEAT_RES: List[Tuple[str, "re.Pattern[str]"]] = [
+    ("negative \\vspace hack", re.compile(r"\\vspace\*?\s*\{\s*-")),
+    ("negative \\addtolength margin/spacing shrink", re.compile(r"\\addtolength\s*\{[^}]*\}\s*\{\s*-")),
+    ("line-spacing shrink (\\baselinestretch / \\linespread)", re.compile(r"\\renewcommand\s*\{\s*\\baselinestretch\s*\}|\\linespread\s*\{\s*0\.")),
+]
 
 
 def _line_hits(files: Dict[str, str], pattern: "re.Pattern[str]", limit: int = 8) -> List[Dict[str, Any]]:
@@ -3686,6 +3744,50 @@ def _preflight(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
             blocking.append({"check": f"placeholder: {label}", "hits": hits})
     if not any(b["check"].startswith("placeholder") for b in blocking):
         passed.append("no draft placeholders")
+
+    cheat_found = False
+    for label, pat in _LAYOUT_CHEAT_RES:
+        hits = _line_hits(files, pat)
+        if hits:
+            cheat_found = True
+            blocking.append({"check": f"layout cheat: {label}", "hits": hits})
+    if not cheat_found:
+        passed.append("no layout spacing cheats")
+
+    forbidden = args.get("forbidden_packages")
+    if isinstance(forbidden, str):
+        forbidden = [x.strip() for x in forbidden.split(",") if x.strip()]
+    forbidden_set = {str(x).strip().lower() for x in (forbidden or []) if str(x).strip()}
+    if forbidden_set:
+        pkg_hits: Dict[str, List[Dict[str, Any]]] = {}
+        pkg_re = re.compile(r"\\usepackage(?:\[[^\]]*\])?\{([^}]+)\}")
+        for path, text in files.items():
+            for no, line in enumerate(text.split("\n"), start=1):
+                code = re.sub(r"(?<!\\)%.*", "", line)
+                if not code.strip():
+                    continue
+                for m in pkg_re.finditer(code):
+                    for raw_pkg in m.group(1).split(","):
+                        pkg = raw_pkg.strip()
+                        if pkg.lower() in forbidden_set:
+                            pkg_hits.setdefault(pkg.lower(), []).append(
+                                {"file": os.path.basename(path), "line": no, "text": line.strip()[:160]}
+                            )
+        if pkg_hits:
+            for pkg_low, hits in sorted(pkg_hits.items()):
+                blocking.append({"check": f"forbidden package: {pkg_low}", "hits": hits[:8]})
+        else:
+            passed.append("no forbidden packages loaded")
+
+    if bool(args.get("forbid_abstract_citations")) and abstract:
+        abs_code = re.sub(r"(?<!\\)%.*", "", abstract.group(1))
+        if re.search(r"\\cite[a-z]*\s*(?:\[[^\]]*\])*\s*\{", abs_code):
+            blocking.append({
+                "check": "abstract contains citations",
+                "detail": "Remove \\cite commands from the abstract.",
+            })
+        else:
+            passed.append("no citations in abstract")
 
     log_path = Path(page_src) if page_src.endswith(".log") else None
     if log_path and log_path.is_file():
@@ -3985,6 +4087,7 @@ def tool_revision_toolkit(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str
         sources: List[str] = []
         if args.get("reviews_file"):
             p = Path(os.path.expanduser(str(args["reviews_file"]))).resolve()
+            _reject_secret_path(p)
             if not p.is_file():
                 raise RuntimeError(f"Reviews file not found: {p}")
             text += "\n" + p.read_text(encoding="utf-8", errors="replace")
@@ -4335,6 +4438,7 @@ def _grobid_references(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
     import xml.etree.ElementTree as ET
 
     pdf = Path(os.path.expanduser(str(args.get("pdf_path") or ""))).resolve()
+    _reject_secret_path(pdf)
     if not pdf.is_file() or pdf.suffix.lower() != ".pdf":
         raise RuntimeError(f"`pdf_path` must be an existing PDF: {pdf}")
     if pdf.stat().st_size > 80 * 1024 * 1024:
@@ -4795,6 +4899,7 @@ def tool_export_document(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
     tmp_md: Optional[Path] = None
     if in_md_arg:
         in_md = Path(os.path.expanduser(in_md_arg)).resolve()
+        _reject_secret_path(in_md)
         if not in_md.is_file():
             raise RuntimeError(f"Markdown input file not found: {in_md}")
         md_text = in_md.read_text(encoding="utf-8", errors="replace")
@@ -6078,7 +6183,7 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
     ),
     (
         "po_projects",
-        "Manage PaperOrchestra projects & runs in the shared SQLite workspace (`create`/`list`/`get`/`update` with optional `expected_updated_at` conflict guard, `delete`, `import_cvpr_example`, `add_figure`/`update_figure_caption`/`delete_figure`, `list_runs`, `get_run_logs`, `resume_run`, `delete_run`).",
+        "Manage PaperOrchestra projects & runs in the shared SQLite workspace (`create`/`list`/`get`/`update` with required `expected_updated_at` conflict guard, `delete`, `import_cvpr_example`, `add_figure`/`update_figure_caption`/`delete_figure`, `list_runs`, `get_run_logs`, `resume_run`, `delete_run`).",
         _schema({
             "action": {
                 "type": "string",
@@ -6089,7 +6194,7 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
                 ],
             },
             "project_id": {"type": "string"},
-            "expected_updated_at": {"type": "string", "description": "Optimistic lock timestamp from get/list before update"},
+            "expected_updated_at": {"type": "string", "description": "Required optimistic lock timestamp from get/list before update"},
             "title": {"type": "string"},
             "template_name": {"type": "string"},
             "writer_model": {"type": "string"},
@@ -6353,6 +6458,8 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
             "max_abstract_words": {"type": "integer"},
             "anonymous": {"type": "boolean", "description": "Check double-blind leaks"},
             "required_statements": {"type": "array", "items": {"type": "string"}, "description": "Any of data_availability, code_availability, ethics, competing_interests, ai_use_disclosure, funding, limitations, author_contributions, broader_impact"},
+            "forbidden_packages": {"type": "array", "items": {"type": "string"}, "description": "LaTeX package names forbidden by the venue style"},
+            "forbid_abstract_citations": {"type": "boolean", "description": "Flag \\cite commands inside the abstract environment"},
             "dois": {"type": "array", "items": {"type": "string"}},
             "max_dois": {"type": "integer"},
             "timeout_sec": {"type": "number"},
