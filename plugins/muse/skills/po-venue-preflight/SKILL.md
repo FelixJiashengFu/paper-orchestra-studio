@@ -10,37 +10,19 @@ description: >
 
 # PaperOrchestra Venue Selection, Preflight & Camera-Ready
 
-Shortlist venues, check a manuscript against the target venue's hard requirements before submission, fit the page budget, and assemble the final deliverables, using `paper-orchestra-studio` MCP tools.
-
-## Instructions
-
 1. **Shortlist venues**:
-   - Call `po_list_templates` to see the 19 bundled templates and each `venue.json` (structure rules, style rules, deadline month).
-   - Ask the user for the official call for papers or author guidelines (URL or file) when requirements are not in `venue.json`; treat page limits, deadlines and policies you cannot read from a source as `【不可核实】`.
-   - Rank at most five candidates by scope fit, contribution type, and evidence strength. State the reason for each rank in one line.
+   - Call `po_list_templates` to inspect bundled templates and `venue.json` editorial rules where present. Ask the user for the official call for papers (URL or file) for limits, deadlines, or policies not in `venue.json`; tag unreadable requirements `【不可核实】`.
+   - Rank at most five candidates by scope fit, contribution type, and evidence strength, with a one-line rationale each.
 
-2. **Build a requirements card** for the chosen venue: page or word limit (and what is excluded from it), anonymity policy, reference style, required statements (data and code availability, ethics, competing interests, AI-use disclosure), supplementary rules, file format.
+2. **Requirements card & deterministic preflight**:
+   - Record page/word limits (and exclusions), anonymity policy, reference style, forbidden packages, required statements, and supplementary rules.
+   - Run `po_revision_toolkit(action='preflight')` passing `max_pages`, `max_words`, `max_abstract_words`, `anonymous`, `required_statements`, `forbidden_packages`, and `forbid_abstract_citations` (also detects negative `\vspace`, margin shrinks, and line-spacing cheats automatically), plus `retraction_check`.
+   - Run `po_submission_audit` (`manuscript-audit`, `blind` if double-blind, `cite-online`, `diagnose`, `author-report`) after `po_latex_workbench(action='compile')`.
 
-3. **Run the deterministic preflight** on the run directory:
-   - `po_revision_toolkit(action='preflight', run_dir=..., max_pages=..., max_words=..., max_abstract_words=..., anonymous=true|false, required_statements=[...])` with the limits from the requirements card: page, word and abstract limits, draft placeholders, undefined references, double-blind leaks, required statements.
-   - `po_revision_toolkit(action='retraction_check', run_dir=...)` to make sure no cited DOI carries a retraction or expression-of-concern notice.
-   - `po_submission_audit(action='manuscript-audit')` for word counts, placeholders, figure and caption checks, required statements.
-   - `po_submission_audit(action='blind')` when the venue is double-blind (author leaks, acknowledgements, font embedding).
-   - `po_submission_audit(action='cite-online')` for reference existence and metadata.
-   - `po_latex_workbench(action='compile')` then `po_submission_audit(action='diagnose')` for a clean log.
-   - `po_submission_audit(action='author-report')` to produce `report.md`.
+3. **Fit page budget without altering claims**:
+   - Trim in priority order: redundant restatements, over-long related work, oversized floats/whitespace, appendix-eligible derivations. Never introduce negative `\vspace` or margin/font hacks. Edit explicit line ranges with `po_latex_copilot(action='edit')`, recompile, and recount.
 
-4. **Fit the page limit** without changing claims:
-   - Compare the compiled page count with the card. Cut in this order: redundant restatements, over-long related work, figure whitespace and oversized floats, appendix-eligible derivations. Never use negative `\vspace` hacks or font or margin changes that violate the style file.
-   - Edit with `po_latex_copilot(action='edit')` on explicit line ranges, recompile, and re-count after every round.
+4. **Retarget & camera-ready**:
+   - Retarget by updating `template_name` on `po_projects` (keep prior runs untouched). For camera-ready, de-anonymize using only user-supplied acknowledgements/funding, re-audit, package via `arxiv` / `export_overleaf` / `copy_pdf`, and draft a one-page factual cover letter.
 
-5. **Retarget to another venue**: create or update the project with the new `template_name` through `po_projects` (pass `expected_updated_at`), then start a new run or port the source, and repeat step 3. Keep the previous run untouched.
-
-6. **Camera-ready and delivery**:
-   - De-anonymize, add acknowledgements and funding only from user-supplied text, and re-run `manuscript-audit`.
-   - Package with `po_submission_audit(action='arxiv')` and `po_latex_workbench(action='export_overleaf')`; copy the PDF with `po_inspect_run(action='copy_pdf')`.
-   - Cover letter: one page stating the contribution, fit to the venue, and required declarations, written only from the manuscript and user-supplied facts; export via `po_export_document`.
-
-## Output
-
-Report as **Blocking (desk-reject risk)**, **Warnings**, and **Ready**, each item with file, line, and the requirement it was checked against.
+Report findings as **Blocking (desk-reject risk)**, **Warnings**, and **Ready** with file, line, and requirement checked.

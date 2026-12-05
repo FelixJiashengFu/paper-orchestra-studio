@@ -50,24 +50,17 @@ SERVER_NAME = "paper-orchestra-studio"
 SERVER_VERSION = "1.3.0"
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
-# Sent in the MCP `initialize` result so that every host (including those whose
-# plugin format cannot ship always-on rules) receives the same guardrails.
+# Sent in the MCP `initialize` result so every host receives the same guardrails once.
 SERVER_INSTRUCTIONS = (
     "PaperOrchestra Studio guardrails for all `po_*` tools:\n"
-    "1. Provenance: keep the tags \u3010\u539f\u6587\u3011 (direct evidence with page/section/figure), "
-    "\u3010\u5ba1\u8bfb\u63a8\u5bfc\u3011 (your own derivation or check) and \u3010\u4e0d\u53ef\u6838\u5b9e\u3011 "
-    "(missing or unreadable evidence). Never invent DOIs, citations, metrics, grant numbers or results.\n"
-    "2. Secrets: never print or request raw `.env` / `providers.json` key values; inspect readiness with "
-    "`po_check_environment`, `po_check_providers` and `po_settings_and_setup`.\n"
-    "3. Conflict-safe edits: pass `expected_updated_at` to `po_projects(update)` and `expected_mtime_ms` to "
-    "`po_latex_workbench(save)` after an `open`/`read`.\n"
-    "4. Long runs are asynchronous: return the `job_id` / `run_dir` and poll with `po_job_manage` instead of blocking.\n"
-    "5. Never overwrite user files unexpectedly; honour `PO_DEFAULT_PDF_DIR` / `PO_DEFAULT_HTML_DIR` and explicit paths.\n"
-    "6. When the user wants a visual interface, offer `po_open_workbench` or `po_open_tool_tree`; hosts without "
-    "MCP Apps support still receive a text summary.\n"
-    "7. No API key is needed when the user has an agent subscription: `po_settings_and_setup` "
-    "(`subscription_status`, then `set_host_agent`) runs every backend LLM step on the signed-in agent CLI. "
-    "Offer that before asking for provider keys, and never ask the user to paste a login token."
+    "1. Provenance: tag claims with \u3010\u539f\u6587\u3011 (direct evidence + page/section/figure), "
+    "\u3010\u5ba1\u8bfb\u63a8\u5bfc\u3011 (own derivation), or \u3010\u4e0d\u53ef\u6838\u5b9e\u3011 (missing/unreadable). "
+    "Never invent DOIs, citations, metrics, grant numbers, or results.\n"
+    "2. Secrets: never ask the user to paste raw API keys or login tokens in chat; "
+    "inspect readiness with `po_check_environment`, `po_check_providers`, and `po_settings_and_setup`.\n"
+    "3. Async runs: long tools return `job_id` / `run_dir`; report them immediately and poll with `po_job_manage` instead of blocking.\n"
+    "4. Subscription mode: if the user has a signed-in agent CLI and no API key, offer "
+    "`po_settings_and_setup(action='subscription_status' | 'set_host_agent')` before asking for provider keys."
 )
 
 _SECRET_KEY_RE = re.compile(r"(KEY|SECRET|TOKEN|PASSWORD)", re.IGNORECASE)
@@ -354,11 +347,8 @@ def _clean_env(name: str) -> str:
 
 
 _HOST_AGENT_NOTE = (
-    "\n8. Host-agent mode is ON (PO_HOST_AGENT={name}): every LLM step of the backend (paper runs, SOPs, data "
-    "analysis, figures, LaTeX copilot) is sent to the signed-in `{name}` CLI and to no other LLM API, whatever "
-    "keys `.env` holds. Do not ask the user for provider API keys, and do not pass other providers' model names; "
-    "leave model fields on `auto`. Each backend LLM call spends the user's own {name} allowance, so say so before "
-    "starting a full paper run, and prefer writing short pieces yourself in this conversation."
+    "\n5. Host-agent mode is ON (PO_HOST_AGENT={name}): backend LLM calls run on the user's {name} CLI allowance. "
+    "Leave model fields on `auto`, confirm before starting a full paper run, and write short pieces directly in this conversation."
 )
 
 

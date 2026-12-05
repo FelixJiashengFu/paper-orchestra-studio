@@ -36,7 +36,7 @@ NEXT_STEPS = {
     "codex": [
         f"codex plugin marketplace add {REPO_SLUG}         # or: codex plugin marketplace add {{repo}}",
         "Then enable `paper-orchestra-studio` in the Codex / ChatGPT desktop Plugins view.",
-        "Optional always-on rules: append {root}/AGENTS.md to ~/.codex/AGENTS.md.",
+        "Guardrails are delivered automatically at MCP initialize (`SERVER_INSTRUCTIONS`).",
     ],
     "qoder": [
         "qoder plugins install {root}                      # or install {zip} as a local plugin in Qoder Desktop",

@@ -27,16 +27,8 @@ UI_FILES = ("workbench.html", "tool-tree.html")
 BRIDGE_SRC_DIR = REPO_ROOT / "integrations" / "qoder-plugin" / "mcp"
 BRIDGE_FILES = ("server.mjs", "studio.mjs", "tools.mjs")
 
-# Antigravity ships hand-tuned wording for the original six skills (its MCP
-# server is namespaced differently); those are kept as they are.
-ANTIGRAVITY_TUNED_SKILLS = (
-    "po-compute-memory",
-    "po-figure-studio",
-    "po-literature-graph",
-    "po-paper-pipeline",
-    "po-research-studio",
-    "po-submission-latex",
-)
+# Antigravity shares the canonical skill bodies so sync_platforms manages all 13 uniformly.
+ANTIGRAVITY_TUNED_SKILLS: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

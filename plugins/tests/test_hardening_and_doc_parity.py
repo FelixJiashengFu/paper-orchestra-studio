@@ -6,11 +6,15 @@
 import importlib.util
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-SERVER = Path(__file__).resolve().parents[1] / "shared" / "mcp_server" / "paper_orchestra_mcp.py"
+PLUGINS_DIR = Path(__file__).resolve().parents[1]
+SERVER = PLUGINS_DIR / "shared" / "mcp_server" / "paper_orchestra_mcp.py"
+sys.path.insert(0, str(PLUGINS_DIR / "scripts"))
+import platforms as P  # noqa: E402
 
 
 def load_server(data_dir: str):
@@ -179,6 +183,36 @@ Clean body text.
         self.assertIn("no layout spacing cheats", clean_out["passed"])
         self.assertIn("no forbidden packages loaded", clean_out["passed"])
         self.assertIn("no citations in abstract", clean_out["passed"])
+
+
+class DocCodeParityTest(unittest.TestCase):
+    def test_plugins_readme_matches_six_platforms_and_real_skill_count(self):
+        readme = (PLUGINS_DIR / "README.md").read_text(encoding="utf-8")
+        for stale in ("Five agent platforms", "Five-Platform Parity", "ship it five times", "all five", "6 po-* Skills", "v1.1.0"):
+            self.assertNotIn(stale, readme)
+        for key in P.PLATFORMS:
+            self.assertIn(key, readme, f"missing platform key {key!r} in plugins/README.md")
+        shared_count = len(P.shared_skill_names())
+        self.assertIn(f"{shared_count} shared", readme)
+
+    def test_no_nonexistent_deadline_month_in_shared_skills(self):
+        for name in P.shared_skill_names():
+            text = (P.SHARED_SKILLS_DIR / name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertNotIn("deadline month", text, name)
+
+    def test_no_duplicate_platform_agents_md_files(self):
+        for rel in (
+            PLUGINS_DIR / "antigravity" / "rules" / "AGENTS.md",
+            PLUGINS_DIR / "codex" / "AGENTS.md",
+            PLUGINS_DIR / "muse" / "AGENTS.md",
+        ):
+            self.assertFalse(rel.exists(), f"duplicate AGENTS.md should stay deleted: {rel}")
+
+    def test_server_instructions_are_concise_and_non_empty(self):
+        mod, _ = load_server(str(Path(tempfile.gettempdir()) / "po-doc-parity-check"))
+        inst = mod.SERVER_INSTRUCTIONS
+        self.assertTrue(inst.strip())
+        self.assertLessEqual(len(inst), 1200)
 
 
 if __name__ == "__main__":

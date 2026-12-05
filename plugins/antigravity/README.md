@@ -1,6 +1,6 @@
 # PaperOrchestra Studio — Antigravity Plugin
 
-Native Antigravity plugin (v1.3.0) bundling PaperOrchestra Studio's full local AI scientific workstation over one shared zero-dependency MCP server (`paper_orchestra_mcp.py`, **24 model tools + 1 app-only snapshot / 6 resources / 5 prompts**) with **2 native interactive Antigravity MCP Apps** (`workbench.html` + `tool-tree.html` for `aux_pane` & `global` sidebar views), **6 workflow skills**, and **always-on provenance & security rules**.
+Native Antigravity plugin (v1.3.0) bundling PaperOrchestra Studio's full local AI scientific workstation over one shared zero-dependency MCP server (`paper_orchestra_mcp.py`, **24 model tools + 1 app-only snapshot / 6 resources / 5 prompts**) with **2 native interactive Antigravity MCP Apps** (`workbench.html` + `tool-tree.html` for `aux_pane` & `global` sidebar views) and **13 workflow skills** (guardrails are delivered via MCP `initialize` instructions).
 
 - **Side-by-Side LaTeX/PDF Split View & Bidirectional SyncTeX**: `LaTeX 协同` features an Overleaf-style side-by-side split view (toggleable to stacked), built-in paginated PDF rendering (`render_pdf_page` via PyMuPDF with exact point dimensions), forward `tex -> PDF` multi-line highlight (`sync_view`, including optional auto-follow on cursor/selection), inverse `PDF -> tex` click-to-jump (`sync_edit`), OS default viewer fallback (`open_file_external`), plus award-paper `polish_abstract` diagnosis/change-table and `author-report` (`report.md`) generation.
 
@@ -13,15 +13,8 @@ paper-orchestra-studio/
 ├── assets/
 │   ├── logo.svg               # Studio icon
 │   └── ui/                    # Bundled single-file SEP-1865 MCP App HTMLs (workbench & tool-tree)
-├── rules/AGENTS.md            # Provenance tags, secret protection & conflict-safe edit guardrails
 ├── server/paper_orchestra_mcp.py
-└── skills/
-    ├── po-paper-pipeline/SKILL.md
-    ├── po-research-studio/SKILL.md
-    ├── po-figure-studio/SKILL.md
-    ├── po-literature-graph/SKILL.md
-    ├── po-submission-latex/SKILL.md
-    └── po-compute-memory/SKILL.md
+└── skills/<13 skills>/SKILL.md
 ```
 
 ## Installation in Antigravity

@@ -1,6 +1,6 @@
 # PaperOrchestra Studio — OpenAI Codex Plugin
 
-Codex plugin (v1.3.0) with the same feature set as the Claude Code, Antigravity, Qoder and WorkBuddy bundles: the shared zero-dependency Python MCP server (**24 model tools + 1 app-only snapshot / 6 resources / 5 prompts**), the Studio desktop bridge server (71 tools, Node), and **12 workflow skills**.
+Codex plugin (v1.3.0) with the same feature set as the Claude Code, Antigravity, Qoder and WorkBuddy bundles: the shared zero-dependency Python MCP server (**24 model tools + 1 app-only snapshot / 6 resources / 5 prompts**), the Studio desktop bridge server (71 tools, Node), and **13 workflow skills**.
 
 ## Layout
 
@@ -8,7 +8,6 @@ Codex plugin (v1.3.0) with the same feature set as the Claude Code, Antigravity,
 plugins/codex/
 ├── .codex-plugin/plugin.json   # manifest (skills + mcpServers + interface)
 ├── .mcp.json                   # two stdio servers, paths relative to the plugin root
-├── AGENTS.md                   # optional always-on rules (the server also sends them at MCP initialize)
 ├── server/paper_orchestra_mcp.py
 ├── mcp/{server,studio,tools}.mjs
 ├── assets/ui/{workbench,tool-tree}.html

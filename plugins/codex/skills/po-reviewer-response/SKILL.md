@@ -9,35 +9,10 @@ description: >
 
 # PaperOrchestra Reviewer Response & Revision
 
-Turn raw reviews (real ones pasted by the user, or the simulated ones in a run's `peer_reviews/`) into a response plan, a point-by-point response letter, and a revised manuscript with a `latexdiff` PDF, using `paper-orchestra-studio` MCP tools.
+1. **Gather reviews & open source**: Use real pasted/file reviews or simulated `peer_reviews/` via `po_inspect_run`, and open/read the manuscript via `po_latex_workbench` (keep `mtimeMs` for conflict-safe saves).
+2. **Triage atomically**: Start from `po_revision_toolkit(action='review_matrix')` so every atomic reviewer point gets its own row (`ID`, short quote, type, severity, action `accept` / `partially accept` / `respectfully decline`, evidence needed, target location). Never merge distinct points. Tag rows requiring unsupplied results as `【不可核实】 needs author input` and ask the user before drafting.
+3. **Ground before writing**: Verify literature points via `po_latex_copilot(action='trace_citations')`, `po_literature_library`, and `cite-online`; recompute data claims via `po_data_analysis`.
+4. **Revise & diff**: Edit via `po_latex_copilot` or `po_latex_workbench`, recompile cleanly, and generate tracked changes via `po_submission_audit(action='diff', only_changed_pages=true)` against the `.edit_backup/` baseline.
+5. **Draft response letter**: Open with thanks and a 3–5 line summary of main changes. Per comment: quote -> **Response** (direct answer first; declines state reason and clarification) -> **Changes** (exact section/line and quoted post-compile text). Respect venue length caps and export via `po_export_document`.
 
-## Instructions
-
-1. **Collect the reviews and the manuscript**:
-   - Real reviews: take the text or file the user provides verbatim. Simulated reviews: `po_inspect_run(action='summary')`, then `po_inspect_run(action='read_artifact', relative_path='peer_reviews/...')`.
-   - Open the source with `po_latex_workbench(action='open')` and `read`; keep the returned `mtimeMs` for later saves.
-
-2. **Triage into a response matrix** (one row per atomic comment, never merged). Start from `po_revision_toolkit(action='review_matrix', reviews_text=...|reviews_file=...|run_dir=...)`, which splits the reviews deterministically into IDs with a first-pass type and severity, then correct and complete each row:
-   - Columns: `ID` (R1.1, R1.2, ...), `Reviewer quote` (verbatim, short), `Type` (factual error / missing experiment / missing citation / clarity / scope / presentation), `Severity` (blocking / major / minor), `Action` (accept and change / partially accept / respectfully decline), `Evidence needed`, `Manuscript location`.
-   - Mark every row whose answer needs a result the user has not supplied as `【不可核实】 needs author input`. Stop and ask for those before drafting the letter.
-
-3. **Ground each answer before writing it**:
-   - Claims about the literature: `po_latex_copilot(action='trace_citations')` and `po_literature_library` (`search_online`, `import_doi`, `import_pdf`); verify new references with `po_submission_audit(action='cite-online')`.
-   - Claims about the data: `po_data_analysis` on the user's own files. New numbers enter the letter only when they come from a tool result or from the user.
-
-4. **Revise the manuscript conflict-safely**:
-   - Record the pre-revision source path first (the `.edit_backup/` copy that `save` preserves is the "old" version).
-   - Apply edits with `po_latex_copilot(action='edit')` or `po_latex_workbench(action='save', expected_mtime_ms=...)`, then `compile` and resolve reported issues.
-   - Produce the tracked-changes PDF with `po_submission_audit(action='diff', old_tex=..., new_tex=..., only_changed_pages=true)`.
-
-5. **Write the response letter** (Markdown, then export):
-   - Opening paragraph: thanks, and a three-to-five line summary of the main changes.
-   - Per comment: the reviewer quote, **Response** (direct answer first), **Changes** (section, page, line of the revision, quoting the new text). Declines state the reason and what was clarified instead.
-   - Respect venue limits when the user names them (character or page caps for conference rebuttals).
-   - Export with `po_export_document(action='export', format='docx'|'pdf'|'html')`.
-
-## Non-negotiable rules
-
-- Never invent experiments, numbers, citations, or reviewer statements. Unknowns stay tagged `【不可核实】`.
-- Every "we changed X" sentence must point at text that exists in the revised source after compile.
-- Keep the tone factual and courteous; do not argue with a reviewer's motives.
+Keep tone factual and courteous; never argue with a reviewer's motives, and ensure every claimed change exists in the compiled revision.
