@@ -32,14 +32,16 @@ from utils.common_utils import (
     create_log_folder,
 )
 from utils.pipeline_state import (
-    add_issue,
-    checkpoint_ready_literature,
-    checkpoint_ready_outline,
+    OUTLINE_CHECKPOINT,
     checkpoint_ready_plotting,
-    checkpoint_ready_writing,
     effective_idea_path,
     init_pipeline_state,
+    input_fingerprint,
     mark_node,
+    outline_checkpoint_path,
+    record_stage_failure,
+    stage_completed,
+    valid_pdf,
 )
 from utils.run_reports import with_run_reports
 from utils.venue_profile import load_venue_profile
@@ -62,15 +64,15 @@ def write_single_paper(
     resume: bool = False,
 ):
     latex_writeup_dir = osp.join(base_dir, "latex_writeup")
-    pdf_file = osp.join(base_dir, "final_paper.pdf")
+    final_pdf_path = osp.join(base_dir, "final_paper.pdf")
 
     time_log = {}
     time_log["Start_Time_Absolute"] = time.time()
 
     if (not resume) and osp.exists(latex_writeup_dir):
         shutil.rmtree(latex_writeup_dir)
-    if (not resume) and osp.exists(pdf_file):
-        os.remove(pdf_file)
+    if (not resume) and osp.exists(final_pdf_path):
+        os.remove(final_pdf_path)
 
     materials_dir = osp.join(base_dir, "raw_materials")
 
@@ -81,6 +83,9 @@ def write_single_paper(
         base_dir,
         use_plotting=True,
         resume=resume,
+        input_digest=input_fingerprint(
+            materials_dir, latex_template_dir, idea_filename, experimental_log_filename, research_cutoff
+        ),
         models={
             "writer": writer_model_name,
             "reflection": reflection_model_name,
@@ -89,26 +94,15 @@ def write_single_paper(
     )
 
     max_n_tries = 3
-    cur_try = 0
-    succeed = False
 
-    while (not succeed) and (cur_try < max_n_tries):
+    for attempt in range(1, max_n_tries + 1):
         active_stage = "outline"
         try:
             assert osp.exists(
                 materials_dir
             ), f"Please make sure '{materials_dir}' exists!"
 
-            if resume:
-                for fname in os.listdir(latex_template_dir):
-                    src_f = osp.join(latex_template_dir, fname)
-                    dst_f = osp.join(latex_writeup_dir, fname)
-                    if osp.isdir(src_f):
-                        shutil.copytree(src_f, dst_f, dirs_exist_ok=True)
-                    elif not osp.exists(dst_f):
-                        shutil.copy2(src_f, dst_f)
-            else:
-                shutil.copytree(latex_template_dir, latex_writeup_dir, dirs_exist_ok=True)
+            shutil.copytree(latex_template_dir, latex_writeup_dir, dirs_exist_ok=True)
 
             guidelines_path = osp.join(latex_writeup_dir, "guidelines.md")
             latex_template_path = osp.join(latex_writeup_dir, "template.tex")
@@ -137,15 +131,8 @@ def write_single_paper(
             # Step 1: Call outline agent
             _t0 = time.time()
             outline_file_path = osp.join(base_dir, "outline.json")
-            if resume and checkpoint_ready_outline(base_dir):
+            if stage_completed(state, "outline"):
                 print(" >> [Loop Resume] Skipping OutlineAgent (reusing outline.json checkpoint)")
-                mark_node(
-                    base_dir,
-                    state,
-                    "outline",
-                    "completed",
-                    note="从断点 outline.json 恢复",
-                )
             else:
                 mark_node(base_dir, state, "outline", "running")
                 outline_agent = OutlineAgent(
@@ -158,24 +145,19 @@ def write_single_paper(
                     conference_guidelines_file=guidelines_path,
                     output_filepath=outline_file_path,
                 )
+                shutil.copyfile(outline_file_path, osp.join(base_dir, OUTLINE_CHECKPOINT))
                 mark_node(base_dir, state, "outline", "completed")
+            agent_outline_path = outline_checkpoint_path(base_dir)
             time_log["OutlineAgent"] = time.time() - _t0
 
             ###############################################################################################
             # Step 2: Call HybridLiteratureAgent and PlottingAgent in parallel
-            active_stage = "literature/plotting"
+            active_stage = "parallel"
             literature_agent_output_dir = osp.join(base_dir, "literature_agent_output")
 
             def run_literature_agent():
-                if resume and checkpoint_ready_literature(base_dir):
+                if stage_completed(state, "literature"):
                     print(" >> [Loop Resume] Skipping HybridLiteratureAgent (reusing citation_map.json checkpoint)")
-                    mark_node(
-                        base_dir,
-                        state,
-                        "literature",
-                        "completed",
-                        note="从断点 citation_map.json 恢复",
-                    )
                     return True
                 mark_node(base_dir, state, "literature", "running")
                 print("[DEBUG] Starting run_literature_agent")
@@ -189,7 +171,7 @@ def write_single_paper(
                     max_workers=3,
                 )
                 literature_agent.run(
-                    outline_path=outline_file_path,
+                    outline_path=agent_outline_path,
                     cutoff_date=research_cutoff,
                 )
                 print("[DEBUG] Finished run_literature_agent")
@@ -198,17 +180,10 @@ def write_single_paper(
 
             def run_plotting_agent():
                 plotting_results_path = osp.join(base_dir, "plotting_results.json")
-                if resume:
+                if stage_completed(state, "plotting"):
                     ok_plot, cached_plots = checkpoint_ready_plotting(base_dir)
                     if ok_plot and cached_plots is not None:
                         print(" >> [Loop Resume] Skipping PlottingAgent (reusing plotting_results.json checkpoint)")
-                        mark_node(
-                            base_dir,
-                            state,
-                            "plotting",
-                            "completed",
-                            note="从断点 plotting_results.json 恢复",
-                        )
                         return cached_plots
                 mark_node(base_dir, state, "plotting", "running")
                 print("[DEBUG] Starting run_plotting_agent")
@@ -232,7 +207,7 @@ def write_single_paper(
                     venue_figure_style=venue_figure_style,
                 )
                 res = plotting_agent.run(
-                    outline_json_path=outline_file_path,
+                    outline_json_path=agent_outline_path,
                     raw_materials_dir=materials_dir,
                     output_filepath=plotting_results_path,
                 )
@@ -242,11 +217,22 @@ def write_single_paper(
 
             _t1 = time.time()
             with ThreadPoolExecutor(max_workers=2) as executor:
-                future_lit = executor.submit(run_literature_agent)
-                future_plot = executor.submit(run_plotting_agent)
-
-                future_lit.result()
-                plot_results = future_plot.result()
+                futures = {
+                    "literature": executor.submit(run_literature_agent),
+                    "plotting": executor.submit(run_plotting_agent),
+                }
+            parallel_error = None
+            results = {}
+            for stage, future in futures.items():
+                try:
+                    results[stage] = future.result()
+                except Exception as exc:
+                    record_stage_failure(base_dir, state, stage, exc, attempt, max_n_tries)
+                    parallel_error = exc
+            if parallel_error is not None:
+                raise parallel_error
+            plot_results = results["plotting"]
+            active_stage = "plotting"
             time_log["Parallel_Lit_and_Plot"] = time.time() - _t1
 
             figures_info = []
@@ -265,6 +251,7 @@ def write_single_paper(
             with open(osp.join(figures_dir, "info.json"), "w") as f:
                 json.dump(figures_info, f, indent=4)
 
+            active_stage = "literature"
             # Copy literature agent outputs
             shutil.copy(
                 osp.join(literature_agent_output_dir, "outline_v1.json"),
@@ -287,15 +274,8 @@ def write_single_paper(
             )
             _t2 = time.time()
             raw_draft_tex_path = osp.join(latex_writeup_dir, "raw_draft_paper.tex")
-            if resume and checkpoint_ready_writing(base_dir):
+            if stage_completed(state, "writing"):
                 print(" >> [Loop Resume] Skipping SectionWritingAgent (reusing raw_draft_paper.tex checkpoint)")
-                mark_node(
-                    base_dir,
-                    state,
-                    "writing",
-                    "completed",
-                    note="从断点 raw_draft_paper.tex 恢复",
-                )
             else:
                 mark_node(base_dir, state, "writing", "running")
                 section_writing_agent = SectionWritingAgent(
@@ -315,65 +295,61 @@ def write_single_paper(
             ###############################################################################################
             # Step 4: Content Reflection
             active_stage = "refinement"
-            mark_node(base_dir, state, "refinement", "running")
-            content_refinement_workdir = os.path.join(
-                base_dir, "content_refinement_workdir"
-            )
-            if os.path.exists(content_refinement_workdir):
-                shutil.rmtree(content_refinement_workdir)
-            os.makedirs(content_refinement_workdir, exist_ok=True)
+            if stage_completed(state, "refinement"):
+                refined_pdf_path = osp.join(base_dir, "content_refinement_workdir", "final_refined_paper.pdf")
+                print(" >> [Loop Resume] Skipping ContentRefinementAgent (reusing refined manuscript)")
+            else:
+                mark_node(base_dir, state, "refinement", "running")
+                content_refinement_workdir = os.path.join(
+                    base_dir, "content_refinement_workdir"
+                )
+                if os.path.exists(content_refinement_workdir):
+                    shutil.rmtree(content_refinement_workdir)
+                os.makedirs(content_refinement_workdir, exist_ok=True)
 
-            shutil.copytree(
-                latex_writeup_dir,
-                content_refinement_workdir,
-                dirs_exist_ok=True,
-            )
+                shutil.copytree(
+                    latex_writeup_dir,
+                    content_refinement_workdir,
+                    dirs_exist_ok=True,
+                )
 
-            _t3 = time.time()
-            content_refinement_agent = ContentRefinementAgent(
-                experimental_log_path=experimental_log_file_path,
-                citation_map_path=citation_map_path,
-                guidelines_path=guidelines_path,
-                model_name=reflection_model_name,
-                max_reflections=3,
-                work_dir=content_refinement_workdir,
-            )
-            content_refinment_agent_output_pdf_path = content_refinement_agent.run(
-                texfile_path=raw_draft_tex_path
-            )
-            mark_node(base_dir, state, "refinement", "completed")
-            time_log["ContentRefinementAgent"] = time.time() - _t3
+                _t3 = time.time()
+                content_refinement_agent = ContentRefinementAgent(
+                    experimental_log_path=experimental_log_file_path,
+                    citation_map_path=citation_map_path,
+                    guidelines_path=guidelines_path,
+                    model_name=reflection_model_name,
+                    max_reflections=3,
+                    work_dir=content_refinement_workdir,
+                )
+                refined_pdf_path = content_refinement_agent.run(
+                    texfile_path=raw_draft_tex_path
+                )
+                if not valid_pdf(refined_pdf_path):
+                    raise RuntimeError(f"Content refinement failed to produce a PDF: {refined_pdf_path}")
+                mark_node(base_dir, state, "refinement", "completed")
+                time_log["ContentRefinementAgent"] = time.time() - _t3
             time_log["Total_Time_Span"] = time.time() - time_log["Start_Time_Absolute"]
 
             with open(osp.join(base_dir, "time_breakdown.json"), "w") as f:
                 json.dump(time_log, f, indent=4)
 
             active_stage = "compile"
-            mark_node(base_dir, state, "compile", "running")
-            assert osp.exists(
-                content_refinment_agent_output_pdf_path
-            ), f"Content Refinement Agent failed to produce final PDF at {content_refinment_agent_output_pdf_path}!"
-
-            final_pdf_path = osp.join(base_dir, "final_paper.pdf")
-            print(
-                f" >> Copying final PDF from  {content_refinment_agent_output_pdf_path} to {final_pdf_path}...\n"
-            )
-            shutil.copy(content_refinment_agent_output_pdf_path, final_pdf_path)
+            if not stage_completed(state, "compile"):
+                mark_node(base_dir, state, "compile", "running")
+                staging_path = final_pdf_path + ".tmp"
+                shutil.copyfile(refined_pdf_path, staging_path)
+                os.replace(staging_path, final_pdf_path)
+                mark_node(base_dir, state, "compile", "completed")
             print(" >> Final PDF saved to:\n", final_pdf_path)
-            mark_node(base_dir, state, "compile", "completed")
-
-            succeed = True
             return True
 
         except Exception as exc:
-            print(f"[Try {cur_try+1}/{max_n_tries}] EXCEPTION in perform_writeup:")
-            tb_text = traceback.format_exc()
-            print(tb_text)
-            add_issue(base_dir, state, active_stage, f"Try {cur_try + 1}/{max_n_tries}: {type(exc).__name__}: {exc}")
-            for node_id in active_stage.split("/"):
-                mark_node(base_dir, state, node_id, "failed", error=f"{type(exc).__name__}: {exc}")
-            cur_try += 1
-            if cur_try < max_n_tries:
+            print(f"[Try {attempt}/{max_n_tries}] EXCEPTION in perform_writeup:")
+            print(traceback.format_exc())
+            if active_stage != "parallel":
+                record_stage_failure(base_dir, state, active_stage, exc, attempt, max_n_tries)
+            if attempt < max_n_tries:
                 print("Try again now...")
 
     print(f"Writeup failed after {max_n_tries}! Stop here.")

@@ -53,6 +53,8 @@ class FakePlottingAgent:
         pass
 
     def run(self, outline_json_path, raw_materials_dir, output_filepath):
+        with open(output_filepath, "w", encoding="utf-8") as f:
+            json.dump([], f)
         return []
 
 
@@ -62,7 +64,7 @@ class FakeSectionWritingAgent:
 
     def run(self, output_path):
         with open(output_path, "w") as f:
-            f.write("draft")
+            f.write(r"\begin{document}draft\end{document}")
 
 
 class FakeContentRefinementAgent:
@@ -103,8 +105,9 @@ class PipelineReportsTests(unittest.TestCase):
         U.reset()
         self.tmp.cleanup()
 
-    def run_writer(self, module):
-        candidates = [{"title": t, "year": r["year"], "reason": "why"} for t, r in RECORDS.items()]
+    def run_writer(self, module, candidates=None, **kwargs):
+        if candidates is None:
+            candidates = [{"title": t, "year": r["year"], "reason": "why"} for t, r in RECORDS.items()]
         patches = [
             mock.patch.object(module, "OutlineAgent", FakeOutlineAgent),
             mock.patch.object(module, "SectionWritingAgent", FakeSectionWritingAgent),
@@ -123,7 +126,7 @@ class PipelineReportsTests(unittest.TestCase):
             return module.write_single_paper(
                 base_dir=self.run_dir, latex_template_dir=self.template, idea_filename="idea_sparse.md",
                 experimental_log_filename="experimental_log.md", writer_model_name="fake:writer",
-                reflection_model_name="fake:reflect", research_cutoff="2025-01",
+                reflection_model_name="fake:reflect", research_cutoff="2025-01", **kwargs,
             )
         finally:
             for p in reversed(patches):
@@ -179,6 +182,75 @@ class PipelineReportsTests(unittest.TestCase):
             self.assertIs(paper_writer.write_single_paper(base_dir=self.run_dir,
                                                           latex_template_dir=self.template), False)
         self.assertFalse(os.path.exists(os.path.join(self.run_dir, "citation_audit.json")))
+        with open(os.path.join(self.run_dir, "usage_report.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["totals"]["calls"], 0)
+
+    def test_resume_republishes_existing_refined_pdf(self):
+        from methods import paper_writer, paper_writer_with_plotting
+
+        for module in (paper_writer, paper_writer_with_plotting):
+            with self.subTest(module=module.__name__):
+                self.assertTrue(self.run_writer(module))
+                published = os.path.join(self.run_dir, "final_paper.pdf")
+                os.remove(published)
+                self.assertTrue(self.run_writer(module, resume=True))
+                self.assertTrue(os.path.isfile(published))
+                with open(os.path.join(self.run_dir, "usage_report.json"), encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["totals"]["calls"], 0)
+
+    def test_resume_rebuilds_invalid_checkpoint_and_its_dependents(self):
+        from methods import paper_writer
+
+        self.assertTrue(self.run_writer(paper_writer))
+        provenance = os.path.join(self.run_dir, "literature_agent_output", "outline_v1.json")
+        with open(provenance, "w", encoding="utf-8") as f:
+            f.write("{")
+        with mock.patch.object(FakeSectionWritingAgent, "run", autospec=True,
+                               side_effect=FakeSectionWritingAgent.run) as rewrite:
+            self.assertTrue(self.run_writer(paper_writer, resume=True))
+            rewrite.assert_called_once()
+        with open(provenance, encoding="utf-8") as f:
+            self.assertIn("section_plan", json.load(f))
+        with open(os.path.join(self.run_dir, "usage_report.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["totals"]["calls"], 3)
+
+    def test_plot_retry_keeps_completed_literature_and_redacts_failure(self):
+        from methods import paper_writer_with_plotting
+
+        original_run = FakePlottingAgent.run
+        attempts = []
+
+        def flaky_plot(self, *args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise RuntimeError("Temporary provider failure: Authorization: Bearer secret-value")
+            return original_run(self, *args, **kwargs)
+
+        with mock.patch.object(FakePlottingAgent, "run", flaky_plot):
+            self.assertTrue(self.run_writer(paper_writer_with_plotting))
+        self.assertEqual(len(attempts), 2)
+        self.check_run()  # outline, literature and refinement each ran once
+        with open(os.path.join(self.run_dir, "pipeline_state.json"), encoding="utf-8") as f:
+            state_text = f.read()
+        self.assertNotIn("secret-value", state_text)
+        self.assertEqual([issue["stage"] for issue in json.loads(state_text)["issues"]], ["plotting"])
+
+    def test_new_inputs_invalidate_old_checkpoints(self):
+        from methods import paper_writer
+
+        self.assertTrue(self.run_writer(paper_writer))
+        with open(os.path.join(self.run_dir, "raw_materials", "idea_sparse.md"), "a", encoding="utf-8") as f:
+            f.write("\nNew experiment.")
+        self.assertTrue(self.run_writer(paper_writer, resume=True))
+        self.check_run()
+
+    def test_empty_bibliography_is_a_valid_checkpoint(self):
+        from methods import paper_writer
+
+        self.assertTrue(self.run_writer(paper_writer, candidates=[]))
+        bibliography = os.path.join(self.run_dir, "literature_agent_output", "references.bib")
+        self.assertEqual(os.path.getsize(bibliography), 0)
+        self.assertTrue(self.run_writer(paper_writer, resume=True))
         with open(os.path.join(self.run_dir, "usage_report.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["totals"]["calls"], 0)
 

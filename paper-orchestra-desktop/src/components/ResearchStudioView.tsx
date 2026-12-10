@@ -249,6 +249,8 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
     setHandoffBusy(true);
     try {
       await onApplyHandoff(h);
+    } catch (error) {
+      onToast(`导入课题失败：${error}`, true);
     } finally {
       setHandoffBusy(false);
     }

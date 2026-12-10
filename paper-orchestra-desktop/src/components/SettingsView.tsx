@@ -22,6 +22,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import materialIconsLicense from "@material-design-icons/svg/LICENSE?raw";
 import { api, formatBytes } from "../api";
 import {
   OFFICIAL_PROVIDERS,
@@ -2000,6 +2001,12 @@ export function SettingsView({ onEnvUpdated, onToast }: SettingsViewProps) {
           >
             <SshComputeHostsSection onToast={onToast} />
           </Section>
+
+          <details className="card studio-design-license">
+            <summary>开源界面资源</summary>
+            <p>导航图标来自 Google Material Design Icons（Apache 2.0）。面板布局参考 Apple Swift‑DocC Render 和 Human Interface Guidelines。</p>
+            <pre tabIndex={0} aria-label="Google Material Design Icons 的 Apache 2.0 许可证">{materialIconsLicense}</pre>
+          </details>
 
           {/* ---------------- save bar ---------------- */}
           <div

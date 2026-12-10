@@ -1,13 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -49,6 +49,72 @@ impl ActiveRunsState {
 struct FigureInfoEntry<'a> {
     name: &'a str,
     caption: &'a str,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct RunOptions {
+    writer_model: String,
+    reflection_model: String,
+    use_plotting: bool,
+    plotting_model: String,
+    image_model: String,
+    plotting_max_critic_rounds: i64,
+    research_cutoff: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    latex_template_dir: Option<PathBuf>,
+    #[serde(default = "default_idea_filename")]
+    idea_filename: String,
+    #[serde(default = "default_experiment_filename")]
+    experimental_log_filename: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    step_model_overrides: BTreeMap<String, String>,
+}
+
+fn default_idea_filename() -> String {
+    "idea_sparse.md".to_string()
+}
+
+fn default_experiment_filename() -> String {
+    "experimental_log.md".to_string()
+}
+
+impl RunOptions {
+    fn from_project(project: &crate::models::Project) -> Self {
+        Self {
+            writer_model: project.writer_model.clone(),
+            reflection_model: project.reflection_model.clone(),
+            use_plotting: project.use_plotting,
+            plotting_model: project.plotting_model.clone(),
+            image_model: project.image_model.clone(),
+            plotting_max_critic_rounds: project.plotting_max_critic_rounds,
+            research_cutoff: if project.research_cutoff.trim().is_empty() {
+                current_research_cutoff()
+            } else {
+                project.research_cutoff.trim().to_string()
+            },
+            latex_template_dir: None,
+            idea_filename: default_idea_filename(),
+            experimental_log_filename: default_experiment_filename(),
+            step_model_overrides: BTreeMap::new(),
+        }
+    }
+
+    fn save(&self, run_dir: &Path) -> Result<(), String> {
+        let json = serde_json::to_vec_pretty(self)
+            .map_err(|error| format!("Failed to encode run settings: {error}"))?;
+        fs::write(run_dir.join("desktop_run_options.json"), json)
+            .map_err(|error| format!("Failed to save run settings: {error}"))
+    }
+
+    fn load(run_dir: &Path) -> Result<Option<Self>, String> {
+        match fs::read(run_dir.join("desktop_run_options.json")) {
+            Ok(json) => serde_json::from_slice(&json)
+                .map(Some)
+                .map_err(|error| format!("Could not read saved run settings: {error}")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("Could not open saved run settings: {error}")),
+        }
+    }
 }
 
 fn sanitize_slug(input: &str) -> String {
@@ -122,7 +188,7 @@ fn build_cli_command(
     raw_materials_dir: &Path,
     run_dir: &Path,
     template_dir: &Path,
-    project: &crate::models::Project,
+    options: &RunOptions,
     resume: bool,
 ) -> Command {
     let mut cmd = Command::new(python_path);
@@ -135,30 +201,39 @@ fn build_cli_command(
         .arg("--latex_template_dir")
         .arg(template_dir)
         .arg("--idea_filename")
-        .arg("idea_sparse.md")
+        .arg(&options.idea_filename)
         .arg("--experimental_log_filename")
-        .arg("experimental_log.md")
+        .arg(&options.experimental_log_filename)
         .arg("--writer_model_name")
-        .arg(&project.writer_model)
+        .arg(&options.writer_model)
         .arg("--reflection_model_name")
-        .arg(&project.reflection_model)
+        .arg(&options.reflection_model)
         .arg("--use_plotting")
-        .arg(if project.use_plotting { "true" } else { "false" })
+        .arg(if options.use_plotting { "true" } else { "false" })
         .arg("--research_cutoff")
-        .arg(current_research_cutoff());
+        .arg(&options.research_cutoff);
 
-    if project.use_plotting {
+    if options.use_plotting {
         cmd.arg("--plotting_model_name")
-            .arg(&project.plotting_model)
+            .arg(&options.plotting_model)
             .arg("--image_model_name")
-            .arg(&project.image_model)
+            .arg(&options.image_model)
             .arg("--plotting_max_critic_rounds")
-            .arg(project.plotting_max_critic_rounds.to_string());
+            .arg(options.plotting_max_critic_rounds.to_string());
     }
     if resume {
         cmd.arg("--resume");
     }
 
+    for (key, value) in &options.step_model_overrides {
+        if let Some(task) = key.strip_prefix("PO_TASK_MODEL_") {
+            if task.starts_with(|ch: char| ch.is_ascii_uppercase())
+                && task.bytes().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == b'_')
+            {
+                cmd.env(key, value);
+            }
+        }
+    }
     cmd.current_dir(repo_dir)
         .env("PATH", enriched_path_env())
         .env("PYTHONUTF8", "1")
@@ -431,6 +506,7 @@ pub async fn start_run(app: AppHandle, project_id: String) -> Result<RunRecord, 
         ));
     }
 
+    let options = RunOptions::from_project(&project);
     let run_id = Uuid::new_v4().to_string();
     let short_id = &run_id[..8];
     let stamp = Utc::now().format("%Y%m%d_%H%M%S");
@@ -443,13 +519,13 @@ pub async fn start_run(app: AppHandle, project_id: String) -> Result<RunRecord, 
         .map_err(|e| format!("Failed to create run directory '{}': {e}", figures_dir.display()))?;
 
     fs::write(
-        raw_materials_dir.join("idea_sparse.md"),
+        raw_materials_dir.join(&options.idea_filename),
         project.idea_markdown.as_bytes(),
     )
     .map_err(|e| format!("Failed to write idea_sparse.md: {e}"))?;
 
     fs::write(
-        raw_materials_dir.join("experimental_log.md"),
+        raw_materials_dir.join(&options.experimental_log_filename),
         project.experimental_log_markdown.as_bytes(),
     )
     .map_err(|e| format!("Failed to write experimental_log.md: {e}"))?;
@@ -480,6 +556,7 @@ pub async fn start_run(app: AppHandle, project_id: String) -> Result<RunRecord, 
             .map_err(|e| format!("Failed to write figures/info.json: {e}"))?;
     }
 
+    options.save(&run_dir)?;
     let run_dir_str = run_dir.to_string_lossy().to_string();
     let run_record = RunRecord {
         id: run_id.clone(),
@@ -511,7 +588,7 @@ pub async fn start_run(app: AppHandle, project_id: String) -> Result<RunRecord, 
         &raw_materials_dir,
         &run_dir,
         &template_dir,
-        &project,
+        &options,
         false,
     );
     let log_secrets = secret_values(&settings.paper_orchestra_dir);
@@ -527,14 +604,12 @@ pub async fn resume_run(app: AppHandle, run_id: String) -> Result<RunRecord, Str
         }
     }
 
-    let (settings, existing, project, prefs_md) = {
+    let (settings, existing) = {
         let db = app.state::<DbState>();
         let conn = db.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
         let settings = get_settings(&conn, &db.db_path)?;
         let existing = get_run(&conn, &run_id)?;
-        let project = get_project(&conn, &existing.project_id)?;
-        let prefs_md = build_research_preferences_markdown(&conn).unwrap_or_default();
-        (settings, existing, project, prefs_md)
+        (settings, existing)
     };
 
     if existing.status == "running" {
@@ -559,20 +634,32 @@ pub async fn resume_run(app: AppHandle, run_id: String) -> Result<RunRecord, Str
         ));
     }
 
-    let template_dir = repo_dir.join("templates").join(&existing.template_name);
+    let options = match RunOptions::load(run_dir)? {
+        Some(saved) => saved,
+        None => {
+            // Older runs only recorded these three options outside the project.
+            let db = app.state::<DbState>();
+            let conn = db.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+            let project = get_project(&conn, &existing.project_id)?;
+            RunOptions {
+                writer_model: existing.writer_model.clone(),
+                reflection_model: existing.reflection_model.clone(),
+                use_plotting: existing.use_plotting,
+                ..RunOptions::from_project(&project)
+            }
+        }
+    };
+    let template_dir = options.latex_template_dir.clone()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| repo_dir.join("templates").join(&existing.template_name));
     if !template_dir.is_dir() {
-        return Err(format!(
-            "找不到模板目录：{}",
-            template_dir.display()
-        ));
+        return Err(format!("找不到模板目录：{}", template_dir.display()));
     }
-
-    write_preferences_file(&raw_materials_dir, &prefs_md)?;
 
     let resumed_run = {
         let db = app.state::<DbState>();
         let conn = db.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
-        resume_run_record(&conn, &run_id)?
+        resume_run_record(&conn, &existing)?
     };
 
     let cmd = build_cli_command(
@@ -582,7 +669,7 @@ pub async fn resume_run(app: AppHandle, run_id: String) -> Result<RunRecord, Str
         &raw_materials_dir,
         run_dir,
         &template_dir,
-        &project,
+        &options,
         true,
     );
     let log_secrets = secret_values(&settings.paper_orchestra_dir);
@@ -657,6 +744,37 @@ fn cutoff_after(year: i32, month: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_settings_round_trip_and_reject_corrupt_snapshots() {
+        let dir = std::env::temp_dir().join(format!("po-run-options-{}", Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let missing = RunOptions::load(&dir).unwrap();
+        let options = RunOptions {
+            writer_model: "writer".to_string(),
+            reflection_model: "reviewer".to_string(),
+            use_plotting: true,
+            plotting_model: "plotter".to_string(),
+            image_model: "vision".to_string(),
+            plotting_max_critic_rounds: 5,
+            research_cutoff: "2026-12".to_string(),
+            latex_template_dir: Some(PathBuf::from("custom-template")),
+            idea_filename: "idea.md".to_string(),
+            experimental_log_filename: default_experiment_filename(),
+            step_model_overrides: BTreeMap::from([(
+                "PO_TASK_MODEL_OUTLINE".to_string(),
+                "outline-model".to_string(),
+            )]),
+        };
+        options.save(&dir).unwrap();
+        let saved = RunOptions::load(&dir).unwrap();
+        fs::write(dir.join("desktop_run_options.json"), b"{").unwrap();
+        let corrupt = RunOptions::load(&dir);
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(missing, None);
+        assert_eq!(saved, Some(options));
+        assert!(corrupt.is_err());
+    }
 
     #[test]
     fn cutoff_includes_the_current_month() {

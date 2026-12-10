@@ -3,31 +3,66 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="PaperOrchestra Studio 本地实时工作台：监控运行、查看日志与产物，并安全地干预论文、文献、图稿、LaTeX 和导出流程。">
   <link rel="icon" href="data:,">
   <title>PaperOrchestra · 实时论文工作台</title>
   <style>
+    /* Material Color Utilities 0.3.0, Tonal Spot from the Studio blue #245a86.
+       https://github.com/material-foundation/material-color-utilities
+       Sidebar hierarchy and system typography follow Apple's HIG and the open Swift-DocC renderer.
+       https://developer.apple.com/design/human-interface-guidelines/sidebars
+       https://github.com/swiftlang/swift-docc-render */
     :root {
-      --bg: #f2f3ee;
-      --surface: #fffefa;
-      --surface-2: #f7f8f3;
-      --ink: #1d2b25;
-      --muted: #58635c;
-      --line: #d7ddd5;
-      --green: #2f6b57;
-      --green-dark: #203e33;
-      --green-soft: #e7f0ea;
-      --amber: #8a5917;
-      --amber-soft: #faf0dc;
-      --red: #9b3f34;
-      --red-soft: #f8e8e4;
-      --blue: #356b85;
-      --blue-soft: #e6f0f5;
-      --shadow: 0 10px 30px rgba(29, 43, 37, .07);
-      --radius: 12px;
-      --sans: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-      --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      color-scheme: light dark;
+      --bg: #f7f9ff;
+      --surface: #ffffff;
+      --surface-2: #f2f3f9;
+      --surface-3: #eceef4;
+      --ink: #181c20;
+      --muted: #42474e;
+      --line: #c2c7cf;
+      --primary: #31628d;
+      --on-primary: #ffffff;
+      --primary-container: #cfe5ff;
+      --on-primary-container: #114a73;
+      --green: #266148;
+      --green-soft: #e4f2e9;
+      --amber: #7a4c10;
+      --amber-soft: #fdf0d8;
+      --red: #93000a;
+      --red-soft: #ffdad6;
+      --blue: var(--on-primary-container);
+      --blue-soft: var(--primary-container);
+      --hero: #16344d;
+      --hero-text: #eff7ff;
+      --hero-muted: #bbd3e8;
+      --shadow: 0 2px 8px rgb(9 26 46 / .06);
+      --radius: 16px;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101418;
+        --surface: #181c20;
+        --surface-2: #1c2024;
+        --surface-3: #272a2f;
+        --ink: #e0e2e8;
+        --muted: #c2c7cf;
+        --line: #42474e;
+        --primary: #9ccbfb;
+        --on-primary: #003354;
+        --primary-container: #114a73;
+        --on-primary-container: #cfe5ff;
+        --green: #a8d7bc;
+        --green-soft: #183a29;
+        --amber: #f2c37d;
+        --amber-soft: #472e10;
+        --red: #ffdad6;
+        --red-soft: #93000a;
+        --hero: #102b47;
+      }
     }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
@@ -35,49 +70,51 @@
     button, input, textarea, select { font: inherit; }
     button { cursor: pointer; }
     button:disabled { cursor: not-allowed; opacity: .55; }
-    a { color: var(--green); }
+    a { color: var(--primary); }
     [hidden] { display: none !important; }
-    :focus-visible { outline: 3px solid rgba(47, 107, 87, .28); outline-offset: 2px; }
-    .app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
-    .sidebar { position: sticky; top: 0; height: 100vh; min-width: 0; display: flex; flex-direction: column; padding: 22px 14px; color: #f4f7f3; background: var(--green-dark); }
+    :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .app { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100dvh; }
+    .sidebar { position: sticky; top: 0; height: 100dvh; min-width: 0; overflow: auto; display: flex; flex-direction: column; padding: 23px 14px; color: var(--ink); background: var(--surface-2); border-right: 1px solid var(--line); }
     .brand { display: flex; align-items: center; gap: 11px; padding: 0 10px 22px; }
-    .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid rgba(255,255,255,.22); border-radius: 10px; background: rgba(255,255,255,.08); font-family: var(--mono); font-weight: 800; }
+    .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 auto; border-radius: 12px; color: var(--on-primary); background: var(--primary); font-family: var(--mono); font-size: 12px; font-weight: 800; }
     .brand strong { display: block; font-size: 14px; letter-spacing: -.01em; }
-    .brand span { display: block; color: #b8c9bf; font-size: 12px; }
-    .nav { display: grid; gap: 5px; min-width: 0; max-width: 100%; }
-    .nav-button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 9px 12px; color: #d7e2db; background: transparent; border: 0; border-radius: 8px; text-align: left; }
-    .nav-button:hover { color: #fff; background: rgba(255,255,255,.07); }
-    .nav-button.active { color: #fff; background: rgba(255,255,255,.13); box-shadow: inset 3px 0 #9fc7b2; }
-    .nav-icon { display: grid; place-items: center; width: 20px; height: 20px; color: #a9c2b4; }
+    .brand span { display: block; color: var(--muted); font-size: 12px; }
+    .nav { display: grid; gap: 12px; min-width: 0; max-width: 100%; }
+    .nav-group { display: grid; gap: 3px; min-width: 0; }
+    .nav-label { padding: 4px 12px; color: var(--muted); font-size: 12px; font-weight: 650; }
+    .nav-button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 9px 12px; color: var(--muted); background: transparent; border: 0; border-radius: 999px; text-align: left; }
+    .nav-button:hover { color: var(--ink); background: var(--surface-3); }
+    .nav-button.active { color: var(--on-primary-container); background: var(--primary-container); font-weight: 700; }
+    .nav-icon { display: grid; place-items: center; width: 20px; height: 20px; color: currentColor; }
     .nav-icon svg { width: 18px; height: 18px; }
-    .nav-count { margin-left: auto; min-width: 22px; padding: 1px 6px; color: #c8d8ce; background: rgba(255,255,255,.09); border-radius: 999px; font-size: 12px; text-align: center; }
-    .sidebar-foot { margin-top: auto; padding: 16px 10px 4px; color: #a9bdb2; font-size: 12px; }
-    .sidebar-foot strong { display: block; margin-bottom: 4px; color: #d7e2db; font-weight: 650; }
+    .nav-count { margin-left: auto; min-width: 22px; padding: 1px 6px; color: currentColor; background: var(--surface); border-radius: 999px; font-size: 12px; text-align: center; }
+    .sidebar-foot { margin-top: auto; padding: 20px 10px 4px; color: var(--muted); font-size: 12px; }
+    .sidebar-foot strong { display: block; margin-bottom: 4px; color: var(--ink); font-weight: 650; }
     .main { min-width: 0; }
-    .topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; min-height: 66px; padding: 12px 26px; background: rgba(242,243,238,.94); border-bottom: 1px solid var(--line); backdrop-filter: blur(12px); }
+    .topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; min-height: 66px; padding: 12px 26px; background: color-mix(in srgb, var(--bg) 94%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(12px); }
     .topbar-title { min-width: 0; }
     .topbar-title strong { display: block; overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
     .topbar-title span { display: block; color: var(--muted); font-size: 12px; }
     .topbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; }
-    .connection { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; color: var(--green); background: var(--green-soft); border: 1px solid #c7dbcf; border-radius: 999px; font-size: 12px; font-weight: 700; }
-    .connection.offline { color: var(--red); background: var(--red-soft); border-color: #e7c6bf; }
+    .connection { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; color: var(--green); background: var(--green-soft); border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .connection.offline { color: var(--red); background: var(--red-soft); border-color: var(--red); }
     .connection-dot { width: 7px; height: 7px; background: currentColor; border-radius: 50%; }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 7px 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; font-size: 12px; font-weight: 650; text-decoration: none; }
-    .btn:hover { background: var(--surface-2); border-color: #bfc8c0; }
-    .btn.primary { color: #fff; background: var(--green); border-color: var(--green); }
-    .btn.primary:hover { background: #265b49; }
-    .btn.danger { color: var(--red); background: var(--red-soft); border-color: #e7c6bf; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 7px 15px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; font-weight: 650; text-decoration: none; }
+    .btn:hover { background: var(--surface-2); border-color: var(--muted); }
+    .btn.primary { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+    .btn.primary:hover { background: color-mix(in srgb, var(--primary) 92%, var(--on-primary)); }
+    .btn.danger { color: var(--red); background: var(--red-soft); border-color: var(--red); }
     .btn.ghost { background: transparent; }
-    .btn.small { min-height: 30px; padding: 4px 9px; font-size: 12px; }
+    .btn.small { min-height: 34px; padding: 4px 11px; font-size: 12px; }
     .content { width: min(1500px, 100%); min-width: 0; padding: 26px; }
     .view { display: grid; gap: 20px; min-width: 0; }
     .view > * { min-width: 0; }
     .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; min-width: 0; }
     .page-heading > * { min-width: 0; }
-    .page-heading h1 { margin: 0; font-size: 25px; letter-spacing: -.03em; }
+    .page-heading h1 { margin: 0; font-size: clamp(25px, 3vw, 38px); line-height: 1.18; letter-spacing: -.035em; }
     .page-heading h2 { margin: 0; font-size: 21px; letter-spacing: -.025em; }
     .page-heading p { max-width: 760px; margin: 6px 0 0; color: var(--muted); font-size: 13px; }
-    .eyebrow { margin-bottom: 5px; color: var(--green); font-family: var(--mono); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    .eyebrow { margin-bottom: 5px; color: var(--primary); font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
     .grid { display: grid; gap: 16px; }
     .grid > * { min-width: 0; }
     .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -101,43 +138,43 @@
     .pill.info { color: var(--blue); background: var(--blue-soft); }
     .pill.warning { color: var(--amber); background: var(--amber-soft); }
     .pill.danger { color: var(--red); background: var(--red-soft); }
-    .pill.neutral { color: var(--muted); background: #eef0eb; }
-    .callout { display: flex; gap: 12px; min-width: 0; padding: 14px 16px; border: 1px solid #c7dbcf; border-radius: 9px; background: var(--green-soft); }
+    .pill.neutral { color: var(--muted); background: var(--surface-3); }
+    .callout { display: flex; gap: 12px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--green-soft); }
     .callout > div { min-width: 0; }
-    .callout.warning { background: var(--amber-soft); border-color: #ead4aa; }
-    .callout.danger { background: var(--red-soft); border-color: #e7c6bf; }
-    .callout-mark { flex: 0 0 auto; display: grid; place-items: center; width: 24px; height: 24px; color: var(--green); background: rgba(255,255,255,.6); border-radius: 50%; font-weight: 800; }
+    .callout.warning { background: var(--amber-soft); border-color: var(--amber); }
+    .callout.danger { background: var(--red-soft); border-color: var(--red); }
+    .callout-mark { flex: 0 0 auto; display: grid; place-items: center; width: 24px; height: 24px; color: var(--green); background: var(--surface); border-radius: 50%; font-weight: 800; }
     .callout.warning .callout-mark { color: var(--amber); }
     .callout.danger .callout-mark { color: var(--red); }
     .callout strong { display: block; margin-bottom: 2px; font-size: 12px; }
     .callout p { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-    .run-hero { position: relative; overflow: hidden; padding: 24px; color: #f5f8f4; background: var(--green-dark); border-radius: var(--radius); }
-    .run-hero::after { content: ""; position: absolute; top: -80px; right: -60px; width: 240px; height: 240px; border: 1px solid rgba(255,255,255,.09); border-radius: 50%; }
-    .run-hero .eyebrow { position: relative; z-index: 1; color: #a8c8b7; }
+    .run-hero { position: relative; overflow: hidden; padding: 26px; color: var(--hero-text); background: radial-gradient(ellipse at 95% 0%, #2b5680 0%, var(--hero) 63%); border-radius: var(--radius); }
+    .run-hero::after { content: ""; position: absolute; top: -174px; right: -68px; width: 380px; height: 380px; box-shadow: 0 0 0 28px rgb(255 255 255 / .035), 0 0 0 57px rgb(255 255 255 / .025); border: 1px solid rgba(255,255,255,.09); border-radius: 50%; }
+    .run-hero .eyebrow { position: relative; z-index: 1; color: var(--hero-muted); }
     .run-hero h2 { position: relative; z-index: 1; max-width: 900px; margin: 5px 0 8px; font-size: 23px; line-height: 1.35; letter-spacing: -.02em; }
-    .run-hero p { position: relative; z-index: 1; max-width: 850px; margin: 0; color: #c4d4ca; font-size: 12px; overflow-wrap: anywhere; }
+    .run-hero p { position: relative; z-index: 1; max-width: 850px; margin: 0; color: var(--hero-muted); font-size: 12px; overflow-wrap: anywhere; }
     .run-meta { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-    .run-meta .pill { max-width: 100%; color: #e7f0ea; background: rgba(255,255,255,.1); }
+    .run-meta .pill { max-width: 100%; color: var(--hero-text); background: rgba(255,255,255,.1); }
     .run-meta .pill.mono { white-space: normal; overflow-wrap: anywhere; }
-    .stage-track { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin-top: 22px; }
-    .stage { position: relative; padding-top: 15px; color: #91aa9b; font-size: 12px; text-align: center; }
+    .stage-track { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 22px; }
+    .stage { position: relative; padding-top: 15px; color: var(--hero-muted); font-size: 12px; text-align: center; }
     .stage::before { content: ""; position: absolute; top: 4px; left: 0; right: 0; height: 3px; background: rgba(255,255,255,.13); border-radius: 999px; }
-    .stage.done::before, .stage.current::before { background: #9fc7b2; }
+    .stage.done::before, .stage.current::before { background: #a9d5ff; }
     .stage.current { color: #fff; font-weight: 750; }
-    .stage.current::after { content: ""; position: absolute; top: 1px; left: calc(50% - 5px); width: 9px; height: 9px; background: #fff; border: 2px solid #9fc7b2; border-radius: 50%; }
+    .stage.current::after { content: ""; position: absolute; top: 1px; left: calc(50% - 5px); width: 9px; height: 9px; background: #fff; border: 2px solid #a9d5ff; border-radius: 50%; }
     .intervention-bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
     .intervention-bar .label { display: flex; align-items: center; margin-right: auto; color: var(--muted); font-size: 12px; font-weight: 700; }
     .log-list { display: grid; max-height: 440px; overflow: auto; }
-    .log-row { display: grid; grid-template-columns: 78px 92px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-bottom: 1px solid #ecefe8; font-size: 12px; }
+    .log-row { display: grid; grid-template-columns: 78px 92px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
     .log-row:last-child { border-bottom: 0; }
     .log-time { color: var(--muted); font-family: var(--mono); font-size: 12px; }
-    .log-stage { color: var(--green); font-family: var(--mono); font-size: 12px; }
+    .log-stage { color: var(--primary); font-family: var(--mono); font-size: 12px; }
     .log-line { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
     .log-row.warning .log-line { color: var(--amber); }
     .log-row.error .log-line { color: var(--red); }
     .table-wrap { overflow: auto; }
     table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 11px 12px; border-bottom: 1px solid #e7ebe4; text-align: left; vertical-align: top; }
+    th, td { padding: 11px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     th { color: var(--muted); background: var(--surface-2); font-size: 12px; font-weight: 750; letter-spacing: .03em; white-space: nowrap; }
     td { font-size: 12px; }
     tr:last-child td { border-bottom: 0; }
@@ -149,7 +186,7 @@
     .field label { color: var(--muted); font-size: 12px; font-weight: 700; }
     .input, .textarea, .select { width: 100%; min-height: 38px; padding: 8px 10px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; }
     .textarea { min-height: 110px; resize: vertical; font-family: var(--mono); font-size: 12px; line-height: 1.55; }
-    .input:focus, .textarea:focus, .select:focus { border-color: var(--green); outline: none; box-shadow: 0 0 0 3px rgba(47,107,87,.12); }
+    .input:focus, .textarea:focus, .select:focus { border-color: var(--primary); outline: 1px solid var(--primary); }
     .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .form-grid .span-2 { grid-column: 1 / -1; }
     .empty { display: grid; place-items: center; min-height: 150px; padding: 24px; color: var(--muted); text-align: center; }
@@ -162,7 +199,7 @@
     .file-list { display: grid; align-content: start; gap: 5px; padding: 12px; background: var(--surface-2); border-right: 1px solid var(--line); }
     .file-button { width: 100%; padding: 8px 10px; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 6px; font-family: var(--mono); font-size: 12px; text-align: left; overflow-wrap: anywhere; }
     .file-button:hover { background: var(--surface); }
-    .file-button.active { color: var(--green); background: var(--surface); border-color: #c7dbcf; }
+    .file-button.active { color: var(--green); background: var(--surface); border-color: var(--primary); }
     .editor { display: grid; grid-template-rows: auto minmax(360px, 1fr) auto; min-width: 0; }
     .editor-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
     .editor textarea { width: 100%; min-height: 420px; padding: 16px; color: var(--ink); background: var(--surface); border: 0; outline: none; font-family: var(--mono); font-size: 12px; line-height: 1.6; resize: vertical; }
@@ -186,13 +223,13 @@
     .dialog-foot { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--line); }
     .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 7px; font-size: 18px; }
     .toast-stack { position: fixed; right: 20px; bottom: 20px; z-index: 100; display: grid; gap: 8px; width: min(380px, calc(100vw - 40px)); }
-    .toast { padding: 12px 14px; color: #f5f8f4; background: var(--green-dark); border: 1px solid rgba(255,255,255,.12); border-radius: 9px; box-shadow: var(--shadow); font-size: 12px; overflow-wrap: anywhere; }
-    .toast.error { background: var(--red); }
+    .toast { padding: 12px 14px; color: var(--hero-text); background: var(--hero); border: 1px solid rgba(255,255,255,.12); border-radius: 9px; box-shadow: var(--shadow); font-size: 12px; overflow-wrap: anywhere; }
+    .toast.error { color: var(--red); background: var(--red-soft); border-color: var(--red); }
     .agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .agent-actions .select { width: auto; min-height: 36px; }
     .agent-forms { display: grid; gap: 12px; }
     .agent-form { display: grid; gap: 10px; min-width: 0; padding: 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
-    .agent-form.current { border-color: #c7dbcf; box-shadow: inset 3px 0 var(--green); }
+    .agent-form.current { border-color: var(--primary); box-shadow: inset 3px 0 var(--primary); }
     .agent-form-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
     .agent-form-head strong { font-size: 13px; }
     .agent-model-row { display: flex; gap: 6px; min-width: 0; }
@@ -200,8 +237,8 @@
     .agent-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .agent-note { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .call-list { display: grid; gap: 8px; }
-    .call-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 11px 13px; background: var(--blue-soft); border: 1px solid #cfe0ea; border-radius: 9px; }
-    .call-item.waiting { background: var(--amber-soft); border-color: #ead4aa; }
+    .call-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 11px 13px; background: var(--blue-soft); border: 1px solid var(--line); border-radius: 9px; }
+    .call-item.waiting { background: var(--amber-soft); border-color: var(--amber); }
     .call-item > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .call-item strong { font-size: 13px; }
     .call-item span { overflow-wrap: anywhere; }
@@ -209,7 +246,7 @@
     .live-dot { flex: 0 0 auto; width: 8px; height: 8px; background: var(--blue); border-radius: 50%; animation: live-pulse 1.2s ease-in-out infinite; }
     .call-item.waiting .live-dot { background: var(--amber); animation: none; }
     @keyframes live-pulse { 50% { opacity: .3; } }
-    @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .live-dot { animation: none; } }
     th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .calls-table { min-width: 720px; }
     .calls-table .nowrap { white-space: nowrap; overflow-wrap: normal; }
@@ -219,17 +256,27 @@
     .pairing-card h1 { margin: 0 0 8px; font-size: 24px; }
     .pairing-card p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
     .pairing-card code { padding: 2px 5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .btn[aria-pressed="true"] { color: var(--on-primary-container); background: var(--primary-container); border-color: var(--primary); }
+    .skip-link { position: fixed; top: 8px; left: 8px; z-index: 100; padding: 8px 14px; color: var(--on-primary); background: var(--primary); border-radius: 10px; }
+    .skip-link:not(:focus) { transform: translateY(-160%); }
+    .run-toolbar { padding: 14px 18px; border-bottom: 1px solid var(--line); }
+    .card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .table-wrap:focus-visible, .log-list:focus-visible { outline-offset: -2px; }
+    tr[data-selected] { background: var(--surface-2); }
     @media (max-width: 1100px) {
       .grid.main-side { grid-template-columns: 1fr; }
       .agents-side { order: -1; }
       .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .stage-track { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 14px; }
+      .stage-track { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 14px; }
     }
     @media (max-width: 860px) {
       .app { grid-template-columns: minmax(0, 1fr); }
-      .sidebar { position: static; height: auto; overflow: hidden; padding: 12px; }
+      .sidebar { position: static; height: auto; overflow: hidden; padding: 12px; border-right: 0; border-bottom: 1px solid var(--line); }
       .brand { padding: 2px 8px 12px; }
-      .nav { display: flex; overflow: auto; padding-bottom: 2px; }
+      .nav { display: flex; overflow: auto; gap: 3px; padding-bottom: 4px; scrollbar-width: thin; }
+      .nav-group { display: contents; }
+      .nav-label { display: none; }
       .nav-button { flex: 0 0 auto; width: auto; min-height: 36px; padding: 7px 10px; }
       .nav-count { display: none; }
       .sidebar-foot { display: none; }
@@ -268,11 +315,11 @@
     <div class="pairing-card">
       <div class="eyebrow">LOCAL SECURE PAIRING</div>
       <h1>连接实时论文工作台</h1>
-      <p>请通过 <code>start-panel.cmd</code> 打开带密钥的地址。如果浏览器没有自动配对，可以把启动窗口里 <code>#key=</code> 后面的密钥粘贴到这里。</p>
+      <p>请通过 <code>start-panel.command</code>（macOS）或 <code>start-panel.cmd</code>（Windows）打开工作台。也可以粘贴启动窗口里 <code>#key=</code> 后面的密钥。</p>
       <form id="pair-form">
         <div class="field" style="margin-bottom:14px">
           <label for="pair-key">面板配对密钥</label>
-          <input class="input mono" id="pair-key" type="text" autocomplete="off" spellcheck="false" required>
+          <input class="input mono" id="pair-key" type="password" autocomplete="off" spellcheck="false" pattern="[0-9a-f]{48}" required>
         </div>
         <button class="btn primary" type="submit">安全配对</button>
       </form>
@@ -281,36 +328,46 @@
   </section>
 
   <div class="app" id="app" hidden>
+    <a class="skip-link" href="#content">跳到主要内容</a>
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">PO</div>
         <div><strong>PaperOrchestra</strong><span>实时论文工作台</span></div>
       </div>
       <nav class="nav" aria-label="工作台导航">
-        <button class="nav-button active" data-tab="overview"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6M3 15v6M17 17h2"/></svg></span>总览</button>
-        <button class="nav-button" data-tab="projects"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h7l2 2h9v11H3zM3 7V4h7l2 3"/></svg></span>项目<span class="nav-count" id="nav-projects">0</span></button>
-        <button class="nav-button" data-tab="runs"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v14H4zM8 9h8M8 13h5"/></svg></span>运行<span class="nav-count" id="nav-runs">0</span></button>
-        <button class="nav-button" data-tab="agents"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>订阅模型<span class="nav-count" id="nav-agents">0</span></button>
-        <button class="nav-button" data-tab="library"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h6v16H4zM14 4h6v16h-6zM6 8h2M6 12h2M16 8h2M16 12h2"/></svg></span>文献</button>
-        <button class="nav-button" data-tab="figures"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7"/></svg></span>图稿</button>
-        <button class="nav-button" data-tab="latex"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg></span>LaTeX</button>
-        <button class="nav-button" data-tab="exports"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 16v5h16v-5"/></svg></span>导出</button>
-        <button class="nav-button" data-tab="skills"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.5 5.5L20 10l-4 4 .8 6-4.8-2.7L7.2 20 8 14 4 10l5.5-1.5z"/></svg></span>技能与偏好</button>
-        <button class="nav-button" data-tab="tools"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 6a4 4 0 1 0-4 4L4 16a3 3 0 0 0 4 4l6-6a4 4 0 0 0 4-4z"/></svg></span>71 工具控制台</button>
+        <div class="nav-group" role="group" aria-label="工作台">
+          <span class="nav-label" aria-hidden="true">工作台</span>
+          <button class="nav-button active" data-tab="overview" aria-current="page"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6M3 15v6M17 17h2"/></svg></span>总览</button>
+          <button class="nav-button" data-tab="projects"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h7l2 2h9v11H3zM3 7V4h7l2 3"/></svg></span>项目<span class="nav-count" id="nav-projects">0</span></button>
+          <button class="nav-button" data-tab="runs"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v14H4zM8 9h8M8 13h5"/></svg></span>运行<span class="nav-count" id="nav-runs">0</span></button>
+          <button class="nav-button" data-tab="agents"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>订阅模型<span class="nav-count" id="nav-agents">0</span></button>
+        </div>
+        <div class="nav-group" role="group" aria-label="稿件工具">
+          <span class="nav-label" aria-hidden="true">稿件工具</span>
+          <button class="nav-button" data-tab="library"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h6v16H4zM14 4h6v16h-6zM6 8h2M6 12h2M16 8h2M16 12h2"/></svg></span>文献</button>
+          <button class="nav-button" data-tab="figures"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7"/></svg></span>图稿</button>
+          <button class="nav-button" data-tab="latex"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg></span>LaTeX</button>
+          <button class="nav-button" data-tab="exports"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 16v5h16v-5"/></svg></span>导出</button>
+        </div>
+        <div class="nav-group" role="group" aria-label="设置">
+          <span class="nav-label" aria-hidden="true">设置</span>
+          <button class="nav-button" data-tab="skills"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.5 5.5L20 10l-4 4 .8 6-4.8-2.7L7.2 20 8 14 4 10l5.5-1.5z"/></svg></span>技能与偏好</button>
+          <button class="nav-button" data-tab="tools"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 6a4 4 0 1 0-4 4L4 16a3 3 0 0 0 4 4l6-6a4 4 0 0 0 4-4z"/></svg></span>工具控制台</button>
+        </div>
       </nav>
-      <div class="sidebar-foot"><strong>安全边界</strong>密钥留在 Studio。本面板只监听本机；Studio 写操作需要确认，订阅模型设置点“应用”才会保存。</div>
+      <div class="sidebar-foot">本机连接 · 127.0.0.1</div>
     </aside>
 
     <main class="main">
       <header class="topbar">
         <div class="topbar-title"><strong id="topbar-title">实时总览</strong><span id="last-updated">等待 Studio 数据…</span></div>
         <div class="topbar-actions">
-          <span class="connection" id="connection"><span class="connection-dot"></span><span id="connection-text">连接中</span></span>
+          <span class="connection" id="connection" role="status"><span class="connection-dot"></span><span id="connection-text">连接中</span></span>
           <button class="btn small" id="refresh-button" type="button">刷新</button>
           <button class="btn small primary" id="open-studio-button" type="button">打开 Studio</button>
         </div>
       </header>
-      <div class="content" id="content"></div>
+      <div class="content" id="content" tabindex="-1"></div>
     </main>
   </div>
 
@@ -360,11 +417,16 @@
       token: sessionStorage.getItem("po_panel_token") || "",
       snapshot: null,
       tab: "overview",
-      selectedProjectId: null,
+      projectRequest: null,
       selectedRunId: null,
       projectDetail: null,
       runDetail: null,
-      library: { items: [], total: 0 },
+      runRequest: null,
+      runQuery: "",
+      runStatus: "",
+      logQuery: "",
+      logWarningsOnly: false,
+      library: null,
       libraryResults: [],
       doiResult: null,
       figures: null,
@@ -374,6 +436,8 @@
       latexFile: null,
       latexContent: "",
       latexMtime: 0,
+      latexDrafts: new Map(),
+      latexRequest: 0,
       catalogue: [],
       toolQuery: "",
       pendingAction: null,
@@ -384,12 +448,13 @@
       agentError: "",
       agentSince: 21600,
       agentModels: {},
-      agentTimer: null
+      agentTimer: null,
+      agentRequest: 0
     };
 
     const tabTitles = {
       overview: "实时总览", projects: "项目与研究材料", runs: "写作运行", library: "文献库与引用",
-      figures: "科学图稿", latex: "LaTeX 协同编辑", exports: "文档导出", skills: "技能与研究偏好", tools: "71 工具控制台",
+      figures: "科学图稿", latex: "LaTeX 协同编辑", exports: "文档导出", skills: "技能与研究偏好", tools: "工具控制台",
       agents: "订阅模型与 AI 工作情况"
     };
 
@@ -421,7 +486,7 @@
     }
 
     function stageLabel(stage) {
-      const map = { outline: "提纲", literature: "文献", writing: "写作", review: "审阅", reflection: "反思", refinement: "精修", format: "格式", compile: "编译", completed: "完成", submission: "投稿" };
+      const map = { outline: "提纲", literature: "文献", plotting: "图稿", writing: "写作", review: "审阅", reflection: "反思", refinement: "精修", format: "格式", compile: "编译", completed: "完成", submission: "投稿" };
       return map[stage] || stage || "待开始";
     }
 
@@ -455,13 +520,14 @@
       if (!result.ok) throw new Error("配对失败");
       state.token = token;
       sessionStorage.setItem("po_panel_token", token);
+      const url = new URL(location.href);
+      url.hash = "";
+      history.replaceState(history.state, "", url);
+      $("#pair-key").value = "";
       $("#pairing").hidden = true;
       $("#app").hidden = false;
       connectEvents();
-      await refreshSnapshot();
-      state.selectedRunId = state.snapshot.selectedRun?.id || null;
-      await loadCatalogue();
-      render();
+      await Promise.all([refreshSnapshot(), loadCatalogue()]);
       startAgentPolling();
     }
 
@@ -469,41 +535,48 @@
       state.eventSource?.close();
       const events = new EventSource("/api/events");
       state.eventSource = events;
-      events.addEventListener("snapshot", event => {
-        state.snapshot = JSON.parse(event.data);
-        if (!state.selectedRunId && state.snapshot.selectedRun) state.selectedRunId = state.snapshot.selectedRun.id;
-        const liveRun = state.snapshot.selectedRun;
-        if (state.runDetail && liveRun && state.runDetail.id === liveRun.id) {
-          state.runDetail = { ...state.runDetail, ...liveRun, logs: state.snapshot.logs || [], artifacts: state.snapshot.artifacts };
-        }
-        updateChrome();
-        if (["overview", "runs"].includes(state.tab)) render();
-      });
-      events.addEventListener("open", () => { $("#connection-text").textContent = state.snapshot?.status?.connected ? "Studio 已连接 · 实时" : "实时更新已连接"; });
-      events.addEventListener("error", () => { $("#connection-text").textContent = "Studio 状态未知 · 实时更新中断"; });
+      events.addEventListener("snapshot", event => applySnapshot(JSON.parse(event.data)));
+      events.addEventListener("open", updateChrome);
+      events.addEventListener("error", updateChrome);
     }
 
     async function refreshSnapshot() {
       try {
-        state.snapshot = await api("/api/snapshot");
-        updateChrome();
-        render();
+        applySnapshot(await api("/api/snapshot"));
+        if (state.tab === "runs") void refreshRunDetails(currentRun(), { force: true });
       } catch (error) {
         toast(error.message, true);
       }
     }
 
+    function applySnapshot(snapshot) {
+      if (!snapshot || (state.snapshot?.generatedAt > snapshot.generatedAt)) return;
+      state.snapshot = snapshot;
+      updateChrome();
+      if (!$("#content .view") || state.tab === "overview") render();
+      else if (state.tab === "runs") updateRuns();
+      else if (state.tab === "projects") updateProjects();
+    }
+
     async function loadCatalogue() {
       if (state.catalogue.length) return;
-      state.catalogue = await api("/api/catalogue");
+      try {
+        state.catalogue = await api("/api/catalogue");
+        if (state.tab === "tools") render();
+      } catch (error) {
+        toast(error.message, true);
+      }
     }
 
     function updateChrome() {
       const snapshot = state.snapshot;
       if (!snapshot) return;
       const connected = snapshot.status?.connected;
-      $("#connection").classList.toggle("offline", !connected);
-      $("#connection-text").textContent = connected ? "Studio 已连接" : "Studio 未连接";
+      const live = state.eventSource?.readyState === EventSource.OPEN;
+      const reconnecting = connected && state.eventSource && !live;
+      $("#connection").classList.toggle("offline", !connected || reconnecting);
+      const status = reconnecting ? "实时更新重连中" : connected ? "Studio 已连接" : "Studio 未连接";
+      if ($("#connection-text").textContent !== status) $("#connection-text").textContent = status;
       $("#last-updated").textContent = `更新于 ${formatDate(snapshot.generatedAt)}`;
       $("#nav-projects").textContent = snapshot.projects?.length || 0;
       $("#nav-runs").textContent = snapshot.runs?.filter(run => run.status === "running").length || 0;
@@ -511,12 +584,19 @@
     }
 
     function setTab(tab) {
+      if (!Object.hasOwn(tabTitles, tab)) return;
       state.tab = tab;
-      $$(".nav-button").forEach(button => button.classList.toggle("active", button.dataset.tab === tab));
+      $$(".nav-button").forEach(button => {
+        const selected = button.dataset.tab === tab;
+        button.classList.toggle("active", selected);
+        if (selected) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      });
       $("#topbar-title").textContent = tabTitles[tab];
       updateChrome();
       render();
-      if (tab === "library" && !state.library.items) void loadLibrary();
+      if (tab === "runs") void refreshRunDetails(currentRun());
+      if (tab === "library" && !state.library) void loadLibrary();
       if (tab === "figures" && !state.figures) void loadFigures();
       if (tab === "skills" && !state.skills.length) void loadSkillsAndPreferences();
     }
@@ -528,8 +608,10 @@
         figures: renderFigures, latex: renderLatex, exports: renderExports, skills: renderSkills, tools: renderTools,
         agents: renderAgents
       };
-      $("#content").innerHTML = `<section class="view">${renderers[state.tab]()}</section>`;
+      updateRegion("#content", `<section class="view">${renderers[state.tab]()}</section>`);
       bindViewEvents();
+      if (state.tab === "runs") updateRuns();
+      if (state.tab === "projects") updateProjects();
       if (state.tab === "tools") filterTools();
       if (state.tab === "agents") afterAgentsRender();
     }
@@ -540,21 +622,29 @@
       const running = snapshot.runs?.filter(item => item.status === "running").length || 0;
       const warnings = snapshot.warningLines?.length || 0;
       const recentLogs = (snapshot.logs || []).slice(-14).reverse();
-      const stageOrder = ["outline", "literature", "writing", "review", "refinement", "format", "compile", "completed"];
-      const currentIndex = Math.max(0, stageOrder.indexOf(run?.currentStage));
+      const agents = renderAgentsMini();
+      const stages = [
+        { label: "提纲", keys: ["outline"] },
+        { label: run?.usePlotting ? "文献与图稿" : "文献", keys: ["literature", "plotting"] },
+        { label: "写作", keys: ["writing"] },
+        { label: "审阅与精修", keys: ["review", "reflection", "refinement", "format"] },
+        { label: "编译", keys: ["compile"] },
+        { label: "完成", keys: ["completed"] }
+      ];
+      const currentIndex = stages.findIndex(stage => stage.keys.includes(run?.currentStage));
       return `
         <div class="page-heading">
-          <div><div class="eyebrow">LIVE ORCHESTRATION</div><h1>把论文流程变成可干预的控制台</h1><p>实时读取 Studio 的项目、运行和作业状态。哪里不满意，就从哪里停下、检查、修改或重做。</p></div>
+          <div><h1>论文运行总览</h1><p>查看 Studio 中的运行进度、日志与后台作业。</p></div>
           <button class="btn" id="print-button" type="button">打印 / PDF</button>
         </div>
         ${snapshot.notices?.length ? `<div class="callout warning"><span class="callout-mark">!</span><div><strong>需要注意</strong><p>${snapshot.notices.map(escapeHtml).join("<br>")}</p></div></div>` : ""}
         ${run ? `
           <article class="run-hero">
-            <div class="eyebrow">CURRENT RUN · ${escapeHtml(run.id.slice(0, 8))}</div>
+            <div class="eyebrow">${run.status === "running" ? "当前运行" : "最近运行"} · ${escapeHtml(run.id.slice(0, 8))}</div>
             <h2>${escapeHtml(projectTitle(run.projectId))}</h2>
             <p>${statusPill(run.status)} &nbsp; 当前阶段：${escapeHtml(stageLabel(run.currentStage))} &nbsp; 开始于 ${formatDate(run.startedAt)}</p>
             <div class="run-meta"><span class="pill">${escapeHtml(run.templateName || "未指定模板")}</span><span class="pill">写作模型 ${escapeHtml(run.writerModel || "auto")}</span><span class="pill">${run.usePlotting ? "启用绘图" : "未启用绘图"}</span><span class="pill mono">${escapeHtml(run.runDir || "")}</span></div>
-            <div class="stage-track">${stageOrder.map((stage, index) => `<div class="stage ${index < currentIndex ? "done" : index === currentIndex ? "current" : ""}">${escapeHtml(stageLabel(stage))}</div>`).join("")}</div>
+            <div class="stage-track">${stages.map((stage, index) => `<div class="stage ${index < currentIndex ? "done" : index === currentIndex ? "current" : ""}" ${index === currentIndex ? 'aria-current="step"' : ""}>${stage.label}</div>`).join("")}</div>
           </article>
           <div class="intervention-bar">
             <span class="label">对这个环节不满意？</span>
@@ -563,8 +653,8 @@
             <button class="btn small" data-action="redo" type="button">生成重做指令</button>
             ${run.status === "running" ? `<button class="btn small danger" data-action="stop-run" type="button">停止运行</button>` : ""}
           </div>
-        ` : `<div class="card pad empty"><div><strong>当前没有运行</strong>选择一个项目开始新的论文运行。</div></div>`}
-        <div id="overview-agents">${renderAgentsMini()}</div>
+        ` : `<div class="card pad empty"><div><strong>当前没有运行</strong>${snapshot.status?.connected ? '<button class="btn" type="button" data-tab-link="projects">打开项目</button>' : "打开桌面应用后，项目与运行会自动显示。可以先查看订阅模型。"}</div></div>`}
+        <div id="overview-agents" ${agents ? "" : "hidden"}>${agents}</div>
         <div class="grid cols-4">
           <div class="stat"><span class="stat-label">项目</span><strong class="stat-value">${snapshot.projects?.length || 0}</strong><span class="stat-note">Studio 中已保存</span></div>
           <div class="stat"><span class="stat-label">运行中</span><strong class="stat-value">${running}</strong><span class="stat-note">论文流水线</span></div>
@@ -637,11 +727,15 @@
     }
 
     async function pollAgents() {
+      const request = ++state.agentRequest;
       const since = state.agentSince ? Date.now() / 1000 - state.agentSince : 0;
       try {
-        state.agents = await api(`/api/agents?since=${since.toFixed(0)}`);
+        const agents = await api(`/api/agents?since=${since.toFixed(0)}`);
+        if (request !== state.agentRequest) return;
+        state.agents = agents;
         state.agentError = "";
       } catch (error) {
+        if (request !== state.agentRequest) return;
         state.agentError = error.message;
       }
       updateAgentChrome();
@@ -650,7 +744,11 @@
         else render();
       } else if (state.tab === "overview") {
         const box = $("#overview-agents");
-        if (box) box.innerHTML = renderAgentsMini();
+        if (box) {
+          const summary = renderAgentsMini();
+          box.hidden = !summary;
+          updateRegion("#overview-agents", summary);
+        }
       }
     }
 
@@ -908,12 +1006,12 @@
     function isWarningLine(line) {
       const text = String(line || "");
       if (/token usage:.*\b0 failed\b/i.test(text)) return false;
-      return /warning|\berror\b|\bfailed\b|\bexception\b|no figures/i.test(text);
+      return /warning|\berror\b|\bfailed\b|\bexception\b|traceback|no figures|警告|错误|失败/i.test(text);
     }
 
-    function renderLogList(logs) {
-      if (!logs?.length) return `<div class="empty">暂无日志</div>`;
-      return `<div class="log-list">${logs.map(entry => {
+    function renderLogList(logs, message = "暂无日志") {
+      if (!logs?.length) return `<div class="empty">${message}</div>`;
+      return `<div class="log-list" tabindex="0" role="region" aria-label="运行日志">${logs.map(entry => {
         const warning = isWarningLine(entry.line);
         const error = /\berror\b|\bexception\b|traceback|writeup failed|pdf generation failed/i.test(entry.line || "");
         return `<div class="log-row ${error ? "error" : warning ? "warning" : ""}"><span class="log-time">${formatTime(entry.createdAt)}</span><span class="log-stage">${escapeHtml(entry.stage || "—")}</span><span class="log-line">${escapeHtml(entry.line || "")}</span></div>`;
@@ -921,15 +1019,48 @@
     }
 
     function renderProjects() {
-      const projects = state.snapshot.projects || [];
       const detail = state.projectDetail;
       return `
-        <div class="page-heading"><div><div class="eyebrow">PROJECTS & INPUTS</div><h1>项目与研究材料</h1><p>修改输入比在错误材料上继续跑完更可靠。更新项目前会读取当前版本，避免覆盖冲突。</p></div><button class="btn primary" id="new-project-button" type="button">新建项目</button></div>
+        <div class="page-heading"><div><h1>项目与研究材料</h1><p>整理研究想法、实验记录与写作配置。</p></div><button class="btn primary" id="new-project-button" type="button">新建项目</button></div>
         <section class="card">
-          <div class="card-head"><div><h3>全部项目</h3><p>${projects.length} 个项目</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>项目</th><th>模板</th><th>运行</th><th>最近状态</th><th>更新</th><th></th></tr></thead><tbody>${projects.map(project => `<tr><td><span class="row-title">${escapeHtml(project.title)}</span><span class="row-sub">${escapeHtml(project.id)}</span></td><td class="mono">${escapeHtml(project.templateName)}</td><td>${project.runCount}</td><td>${statusPill(project.lastRunStatus)}</td><td>${formatDate(project.updatedAt)}</td><td><button class="btn small" data-project="${escapeHtml(project.id)}" type="button">打开</button></td></tr>`).join("")}</tbody></table></div>
+          <div class="card-head"><div><h3>全部项目</h3><p id="project-count"></p></div></div>
+          <div class="table-wrap" role="region" aria-label="项目列表" tabindex="0"><table><thead><tr><th>项目</th><th>模板</th><th>运行</th><th>最近状态</th><th>更新</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="project-list"></tbody></table></div>
         </section>
         ${detail ? renderProjectDetail(detail) : ""}`;
+    }
+
+    const renderedRegions = new WeakMap();
+
+    function updateRegion(selector, markup) {
+      const element = $(selector);
+      if (!element) return;
+      const previous = document.activeElement;
+      const focused = previous && element.contains(previous);
+      const key = focused ? previous.id : "";
+      const row = focused ? previous.dataset.run || previous.dataset.project : "";
+      const action = focused ? previous.dataset.action || previous.dataset.tabLink : "";
+      const selection = focused && key && typeof previous.selectionStart === "number"
+        ? [previous.selectionStart, previous.selectionEnd] : null;
+      const scrollTop = $(".log-list", element)?.scrollTop || 0;
+      if (selector !== "#content" && renderedRegions.get(element) === markup) return;
+      element.innerHTML = markup;
+      if (selector !== "#content") renderedRegions.set(element, markup);
+      const next = key ? document.getElementById(key)
+        : row ? $$("[data-run], [data-project]", element).find(button => (button.dataset.run || button.dataset.project) === row)
+        : action ? $$("[data-action], [data-tab-link]", element).find(button => (button.dataset.action || button.dataset.tabLink) === action)
+        : null;
+      next?.focus({ preventScroll: true });
+      if (next && selection) next.setSelectionRange(...selection);
+      const logs = $(".log-list", element);
+      if (logs) logs.scrollTop = scrollTop;
+    }
+
+    function updateProjects() {
+      const projects = state.snapshot.projects || [];
+      $("#project-count").textContent = `${projects.length} 个项目`;
+      updateRegion("#project-list", projects.map(project =>
+        `<tr><td><span class="row-title">${escapeHtml(project.title)}</span><span class="row-sub">${escapeHtml(project.id)}</span></td><td class="mono">${escapeHtml(project.templateName)}</td><td>${project.runCount}</td><td>${statusPill(project.lastRunStatus)}</td><td>${formatDate(project.updatedAt)}</td><td><button class="btn small" data-project="${escapeHtml(project.id)}" type="button">打开</button></td></tr>`
+      ).join("") || '<tr><td colspan="6"><div class="empty">暂无项目</div></td></tr>');
     }
 
     function renderProjectDetail(project) {
@@ -950,29 +1081,72 @@
         </section>`;
     }
 
+    const runStatusOptions = [
+      ["", "全部状态"], ["running", "运行中"], ["completed", "已完成"], ["failed", "失败"], ["stopped", "已停止或取消"]
+    ];
+
+    function currentRun() {
+      return state.snapshot?.runs?.find(run => run.id === state.selectedRunId) || state.snapshot?.selectedRun;
+    }
+
     function renderRuns() {
-      const runs = state.snapshot.runs || [];
-      const selected = state.runDetail || runs.find(run => run.id === state.selectedRunId) || state.snapshot.selectedRun;
       return `
-        <div class="page-heading"><div><div class="eyebrow">PIPELINE RUNS</div><h1>写作运行与产物</h1><p>论文运行使用 runId 持久化。停止、恢复和导出都针对具体运行，不会影响其他项目。</p></div></div>
+        <div class="page-heading"><div><h1>写作运行与产物</h1><p>查找历史运行、查看日志或打开写作产物。</p></div></div>
         <section class="card">
-          <div class="card-head"><div><h3>运行历史</h3><p>${runs.length} 个运行</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>项目</th><th>状态</th><th>阶段</th><th>开始时间</th><th>运行目录</th><th></th></tr></thead><tbody>${runs.map(run => `<tr><td><span class="row-title">${escapeHtml(projectTitle(run.projectId))}</span><span class="row-sub">${escapeHtml(run.id)}</span></td><td>${statusPill(run.status)}</td><td>${escapeHtml(stageLabel(run.currentStage))}</td><td>${formatDate(run.startedAt)}</td><td class="mono small">${escapeHtml(run.runDir)}</td><td><button class="btn small" data-run="${escapeHtml(run.id)}" type="button">查看</button></td></tr>`).join("")}</tbody></table></div>
+          <div class="card-head"><div><h3>运行历史</h3><p id="run-count"></p></div></div>
+          <div class="toolbar run-toolbar">
+            <div class="field grow"><label for="run-query">搜索运行</label><input class="input" id="run-query" type="search" value="${escapeHtml(state.runQuery)}" placeholder="项目名、运行 ID 或目录"></div>
+            <div class="field"><label for="run-status">状态</label><select class="select" id="run-status">${runStatusOptions.map(([value, label]) => `<option value="${value}" ${value === state.runStatus ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+          </div>
+          <div class="table-wrap" role="region" aria-label="运行历史" tabindex="0"><table><thead><tr><th>项目</th><th>状态</th><th>阶段</th><th>开始时间</th><th>运行目录</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="run-list"></tbody></table></div>
         </section>
-        ${selected ? renderRunDetail(selected) : ""}`;
+        <div id="run-detail"></div>`;
+    }
+
+    function updateRuns() {
+      const runs = state.snapshot.runs || [];
+      const selected = currentRun();
+      const query = state.runQuery.trim().toLocaleLowerCase();
+      const filtered = runs.filter(run => {
+        const comparable = { succeeded: "completed", cancelled: "stopped" }[run.status] || run.status;
+        return (!state.runStatus || state.runStatus === comparable)
+          && [projectTitle(run.projectId), run.id, run.runDir].some(value => String(value ?? "").toLocaleLowerCase().includes(query));
+      });
+      $("#run-count").textContent = `显示 ${filtered.length} / ${runs.length} 个运行`;
+      updateRegion("#run-list", filtered.map(run => `
+        <tr ${run.id === selected?.id ? "data-selected" : ""}>
+          <td><span class="row-title">${escapeHtml(projectTitle(run.projectId))}</span><span class="row-sub">${escapeHtml(run.id)}</span></td>
+          <td>${statusPill(run.status)}</td><td>${escapeHtml(stageLabel(run.currentStage))}</td><td>${formatDate(run.startedAt)}</td><td class="mono small">${escapeHtml(run.runDir)}</td>
+          <td><button class="btn small" data-run="${escapeHtml(run.id)}" type="button" aria-pressed="${run.id === selected?.id}">查看</button></td>
+        </tr>`).join("") || '<tr><td colspan="6"><div class="empty">没有符合条件的运行</div></td></tr>');
+      updateRegion("#run-detail", selected ? renderRunDetail(selected) : "");
+      updateRunLogs();
+    }
+
+    function getRunDetails(run) {
+      if (!run) return null;
+      if (run.id === state.snapshot?.selectedRun?.id) return state.snapshot;
+      return state.runDetail?.id === run.id ? state.runDetail : null;
     }
 
     function renderRunDetail(run) {
-      const logs = state.runDetail?.logs || state.snapshot.logs || [];
-      const artifacts = state.runDetail?.artifacts || state.snapshot.artifacts;
+      const details = getRunDetails(run);
+      const artifacts = details?.artifacts;
       return `
         <div class="grid main-side">
           <section class="card">
-            <div class="card-head"><div><h3>${escapeHtml(projectTitle(run.projectId))}</h3><p>${statusPill(run.status)} · ${escapeHtml(stageLabel(run.currentStage))} · ${formatDate(run.startedAt)}</p></div><div><button class="btn small" data-action="resume-run" type="button">从检查点恢复</button> ${run.status === "running" ? `<button class="btn small danger" data-action="stop-run" type="button">停止</button>` : ""}</div></div>
+            <div class="card-head"><div><h3>${escapeHtml(projectTitle(run.projectId))}</h3><p>${statusPill(run.status)} · ${escapeHtml(stageLabel(run.currentStage))} · ${formatDate(run.startedAt)}</p></div><div class="card-actions">${run.status === "running" ? '<button class="btn small danger" data-action="stop-run" type="button">停止</button>' : '<button class="btn small" data-action="resume-run" type="button">从检查点恢复</button>'}</div></div>
             <div class="card-body">
               ${run.errorMessage ? `<div class="callout danger" style="margin-bottom:14px"><span class="callout-mark">!</span><p>${escapeHtml(run.errorMessage)}</p></div>` : ""}
-              <div class="field" style="margin-bottom:12px"><label for="run-directory">运行目录</label><input class="input mono" id="run-directory" value="${escapeHtml(run.runDir)}" readonly></div>
-              ${renderLogList(logs.slice(-80).reverse())}
+              ${details?.notices?.length ? `<div class="callout warning" style="margin-bottom:14px"><span class="callout-mark">!</span><p>${details.notices.map(escapeHtml).join("<br>")}</p></div>` : ""}
+              <div class="toolbar" style="margin-bottom:14px"><div class="field grow"><label for="run-directory">运行目录</label><input class="input mono" id="run-directory" value="${escapeHtml(run.runDir)}" readonly></div>${run.runDir ? '<button class="btn" data-action="copy-run-path" type="button">复制路径</button>' : ""}</div>
+              <div class="toolbar">
+                <div class="field grow"><label for="log-query">筛选最近 100 条日志</label><input class="input" id="log-query" type="search" placeholder="日志内容或阶段"></div>
+                <button class="btn" id="log-warnings" type="button" aria-pressed="false">仅警告和错误</button>
+                <button class="btn" id="log-download" type="button">下载可见日志</button>
+              </div>
+              <p class="small muted" id="log-count"></p>
+              <div id="run-log-list"></div>
             </div>
           </section>
           <section class="card">
@@ -981,12 +1155,45 @@
               ${renderArtifacts(artifacts)}
               <div class="grid" style="margin-top:14px">
                 ${run.pdfPath ? `<button class="btn" data-action="copy-pdf" type="button">复制最终 PDF</button>` : ""}
-                <button class="btn" data-action="export-latex" type="button">导出 Overleaf ZIP</button>
+                ${run.runDir ? '<button class="btn" data-action="open-latex" type="button">打开 LaTeX 编辑器</button><button class="btn" data-action="export-latex" type="button">导出 Overleaf ZIP</button>' : ""}
                 <button class="btn" data-action="open-artifacts" type="button">在 Studio 中查看产物</button>
               </div>
             </div>
           </section>
         </div>`;
+    }
+
+    function filteredRunLogs(run) {
+      const logs = getRunDetails(run)?.logs || [];
+      const query = state.logQuery.trim().toLocaleLowerCase();
+      return logs.filter(entry => (!state.logWarningsOnly || isWarningLine(entry.line))
+        && [entry.stage, entry.line].some(value => String(value ?? "").toLocaleLowerCase().includes(query)));
+    }
+
+    function updateRunLogs() {
+      const query = $("#log-query");
+      if (!query) return;
+      if (query.value !== state.logQuery) query.value = state.logQuery;
+      $("#log-warnings").setAttribute("aria-pressed", String(state.logWarningsOnly));
+      const run = currentRun();
+      const details = getRunDetails(run);
+      const logs = filteredRunLogs(run);
+      $("#log-count").textContent = details ? `显示 ${logs.length} / ${details.logs.length} 条日志` : "正在读取日志…";
+      $("#log-download").disabled = logs.length === 0;
+      updateRegion("#run-log-list", renderLogList([...logs].reverse(), details ? "没有符合条件的日志" : "正在读取日志…"));
+    }
+
+    function downloadRunLogs() {
+      const run = currentRun();
+      if (!run) return;
+      const lines = filteredRunLogs(run).map(entry => `${entry.createdAt || ""} [${entry.stage || "—"}] ${entry.line || ""}`);
+      if (!lines.length) return;
+      const url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `paperorchestra-${run.id}.log`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function renderArtifacts(artifacts) {
@@ -999,7 +1206,7 @@
 
     function renderLibrary() {
       return `
-        <div class="page-heading"><div><div class="eyebrow">LITERATURE & CITATIONS</div><h1>文献库与引用</h1><p>检索、导入和整理文献。在线检索会消耗 Studio 配置的模型或文献服务额度。</p></div><button class="btn" id="library-refresh" type="button">刷新已保存文献</button></div>
+        <div class="page-heading"><div><h1>文献库与引用</h1><p>检索、导入和整理文献。在线检索会消耗 Studio 配置的模型或文献服务额度。</p></div><button class="btn" id="library-refresh" type="button">刷新已保存文献</button></div>
         <div class="grid cols-2">
           <section class="card pad">
             <h3 style="margin-top:0">在线检索</h3>
@@ -1013,15 +1220,15 @@
           </section>
         </div>
         <section class="card">
-          <div class="card-head"><div><h3>已保存文献</h3><p>${state.library.total ?? state.library.items?.length ?? 0} 条</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>标题</th><th>作者 / 年份</th><th>期刊 / 会议</th><th>DOI</th><th>阅读状态</th></tr></thead><tbody>${(state.library.items || []).map(item => `<tr><td><span class="row-title">${escapeHtml(item.title)}</span><span class="row-sub">${escapeHtml(item.id)}</span></td><td>${escapeHtml(item.authors || "")}<br><span class="muted">${escapeHtml(item.year || "")}</span></td><td>${escapeHtml(item.venue || "")}</td><td class="mono small">${escapeHtml(item.doi || "")}</td><td>${escapeHtml(item.readStatus || "")}</td></tr>`).join("") || `<tr><td colspan="5"><div class="empty">文献库为空</div></td></tr>`}</tbody></table></div>
+          <div class="card-head"><div><h3>已保存文献</h3><p>${state.library?.total ?? state.library?.items?.length ?? 0} 条</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>标题</th><th>作者 / 年份</th><th>期刊 / 会议</th><th>DOI</th><th>阅读状态</th></tr></thead><tbody>${(state.library?.items || []).map(item => `<tr><td><span class="row-title">${escapeHtml(item.title)}</span><span class="row-sub">${escapeHtml(item.id)}</span></td><td>${escapeHtml(item.authors || "")}<br><span class="muted">${escapeHtml(item.year || "")}</span></td><td>${escapeHtml(item.venue || "")}</td><td class="mono small">${escapeHtml(item.doi || "")}</td><td>${escapeHtml(item.readStatus || "")}</td></tr>`).join("") || `<tr><td colspan="5"><div class="empty">文献库为空</div></td></tr>`}</tbody></table></div>
         </section>`;
     }
 
     function renderFigures() {
       const bundles = state.figures?.bundles || [];
       return `
-        <div class="page-heading"><div><div class="eyebrow">FIGURE BENCH</div><h1>科学图稿工作台</h1><p>图稿修改会生成新版本。局部修改使用归一化的左上角坐标，范围均在 0–1 之间。</p></div><button class="btn" id="figures-refresh" type="button">刷新图稿</button></div>
+        <div class="page-heading"><div><h1>科学图稿工作台</h1><p>图稿修改会生成新版本。局部修改使用归一化的左上角坐标，范围均在 0–1 之间。</p></div><button class="btn" id="figures-refresh" type="button">刷新图稿</button></div>
         <div class="grid cols-2">
           <section class="card pad"><h3 style="margin-top:0">生成新图稿</h3><form id="figure-create-form"><div class="form-grid"><div class="field"><label for="figure-mode">类型</label><select class="select" id="figure-mode"><option value="data_code">数据图 / Python</option><option value="schematic_svg">SVG 示意图</option><option value="concept_image">概念图</option></select></div><div class="field"><label for="figure-outdir">输出目录</label><input class="input mono" id="figure-outdir" placeholder="留空使用 Studio 默认目录"></div><div class="field span-2"><label for="figure-prompt">绘图要求</label><textarea class="textarea" id="figure-prompt" required placeholder="描述数据、风格、坐标轴、图注…"></textarea></div></div><button class="btn primary" type="submit" style="margin-top:12px">生成图稿</button></form></section>
           <section class="card pad"><h3 style="margin-top:0">修改已有图稿</h3><form id="figure-revise-form"><div class="field"><label for="figure-bundle">图稿包目录</label><input class="input mono" id="figure-bundle" required placeholder="bundle 目录"></div><div class="field" style="margin-top:10px"><label for="figure-instruction">修改要求</label><textarea class="textarea" id="figure-instruction" required placeholder="例如：放大右侧图例，统一字体…"></textarea></div><details style="margin-top:10px"><summary class="small muted">局部区域（可选）</summary><div class="form-grid" style="margin-top:10px"><div class="field"><label for="bbox-x">x</label><input class="input" id="bbox-x" type="number" min="0" max="1" step="0.01"></div><div class="field"><label for="bbox-y">y</label><input class="input" id="bbox-y" type="number" min="0" max="1" step="0.01"></div><div class="field"><label for="bbox-w">宽度</label><input class="input" id="bbox-w" type="number" min="0" max="1" step="0.01"></div><div class="field"><label for="bbox-h">高度</label><input class="input" id="bbox-h" type="number" min="0" max="1" step="0.01"></div></div></details><button class="btn primary" type="submit" style="margin-top:12px">生成新版本</button></form></section>
@@ -1030,30 +1237,30 @@
     }
 
     function renderLatex() {
-      const run = state.snapshot.selectedRun;
+      const run = currentRun();
       return `
-        <div class="page-heading"><div><div class="eyebrow">LATEX CO-EDITING</div><h1>LaTeX 协同编辑</h1><p>直接编辑已注册运行的 TeX/BibTeX。保存带冲突检测和 Studio 备份，编译错误会原样返回。</p></div></div>
-        <section class="card pad"><div class="toolbar"><div class="field grow"><label for="latex-rundir">运行目录</label><input class="input mono" id="latex-rundir" value="${escapeHtml(state.latex?.runDir || run?.runDir || "")}" placeholder="D:\\…\\paper_…"></div><button class="btn primary" id="latex-open" type="button">打开可编辑文件</button></div></section>
+        <div class="page-heading"><div><h1>LaTeX 协同编辑</h1><p>直接编辑已注册运行的 TeX/BibTeX。保存带冲突检测和 Studio 备份，编译错误会原样返回。</p></div></div>
+        <section class="card pad"><div class="toolbar"><div class="field grow"><label for="latex-rundir">运行目录</label><input class="input mono" id="latex-rundir" value="${escapeHtml(state.latex?.runDir || run?.runDir || "")}" placeholder="运行目录的绝对路径"></div><button class="btn primary" id="latex-open" type="button">打开可编辑文件</button></div></section>
         ${state.latex ? `
           <section class="card">
             <div class="card-head"><div><h3>${escapeHtml(state.latex.mainFile || "LaTeX 源文件")}</h3><p>${state.latex.runActive ? "运行仍活跃，请谨慎编辑" : "运行已结束，可安全编辑"} · ${escapeHtml(state.latex.sourceDir || "")}</p></div><button class="btn small" id="latex-compile" type="button">编译预览</button></div>
-            <div class="split-editor"><div class="file-list">${(state.latex.files || []).map(file => `<button class="file-button ${file === state.latexFile ? "active" : ""}" data-latex-file="${escapeHtml(file)}" type="button">${escapeHtml(file)}</button>`).join("")}</div><div class="editor"><div class="editor-head"><strong class="mono small">${escapeHtml(state.latexFile || "选择一个文件")}</strong><span class="muted small">mtimeMs: ${state.latexMtime || "—"}</span></div><textarea id="latex-editor" aria-label="LaTeX 编辑器" spellcheck="false">${escapeHtml(state.latexContent)}</textarea><div class="editor-foot"><span class="muted small">保存时会校验 mtimeMs；如果 Studio 中文件已变化，请重新读取。</span><div><button class="btn small danger" id="latex-restore" type="button">恢复备份</button> <button class="btn small primary" id="latex-save" type="button">保存并编译</button></div></div></div></div>
+            <div class="split-editor"><div class="file-list">${(state.latex.files || []).map(file => `<button class="file-button ${file === state.latexFile ? "active" : ""}" data-latex-file="${escapeHtml(file)}" type="button">${escapeHtml(file)}</button>`).join("")}</div><div class="editor"><div class="editor-head"><strong class="mono small">${escapeHtml(state.latexFile || "选择一个文件")}</strong><span class="muted small">mtimeMs: ${state.latexMtime || "—"}</span></div><textarea id="latex-editor" aria-label="LaTeX 编辑器" spellcheck="false">${escapeHtml(currentLatexDraft()?.content ?? state.latexContent)}</textarea><div class="editor-foot"><span class="muted small" id="latex-draft-status"></span><div class="card-actions"><button class="btn small" id="latex-discard" type="button">放弃草稿</button><button class="btn small danger" id="latex-restore" type="button">恢复备份</button><button class="btn small primary" id="latex-save" type="button">保存并编译</button></div></div></div></div>
           </section>` : `<section class="card pad empty"><div><strong>尚未打开 LaTeX 源文件</strong>填写运行目录后点击“打开可编辑文件”。</div></section>`}`;
     }
 
     function renderExports() {
-      const run = state.snapshot.selectedRun;
+      const run = currentRun();
       return `
-        <div class="page-heading"><div><div class="eyebrow">DOCUMENT EXPORT</div><h1>文档导出与投稿检查</h1><p>导出总是写入新路径，避免覆盖已有成果。论文运行产物可直接复制 PDF 或导出 Overleaf ZIP。</p></div></div>
+        <div class="page-heading"><div><h1>文档导出与投稿检查</h1><p>导出总是写入新路径，避免覆盖已有成果。论文运行产物可直接复制 PDF 或导出 Overleaf ZIP。</p></div></div>
         <div class="grid cols-2">
-          <section class="card pad"><h3 style="margin-top:0">Markdown 转文档</h3><form id="markdown-export-form"><div class="field"><label for="export-title">标题</label><input class="input" id="export-title"></div><div class="field" style="margin-top:10px"><label for="export-markdown">Markdown</label><textarea class="textarea" id="export-markdown" rows="12" required></textarea></div><div class="form-grid" style="margin-top:10px"><div class="field"><label for="export-format">格式</label><select class="select" id="export-format"><option value="pdf">PDF</option><option value="docx">Word / DOCX</option><option value="html">HTML</option></select></div><div class="field"><label for="export-path">输出路径</label><input class="input mono" id="export-path" required placeholder="D:\\…\\output.pdf"></div></div><button class="btn primary" type="submit" style="margin-top:12px">导出</button></form></section>
-          <section class="card pad"><h3 style="margin-top:0">运行产物导出</h3><div class="field"><label for="export-rundir">运行目录</label><input class="input mono" id="export-rundir" value="${escapeHtml(run?.runDir || "")}"></div><div class="field" style="margin-top:10px"><label for="export-dest">新文件路径</label><input class="input mono" id="export-dest" placeholder="D:\\…\\final_paper.pdf 或 .zip"></div><div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="copy-run-pdf" type="button">复制 PDF</button><button class="btn" id="export-run-latex" type="button">导出 LaTeX ZIP</button></div><hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3>投稿检查</h3><form id="submission-form"><div class="form-grid"><div class="field"><label for="submission-operation">检查类型</label><select class="select" id="submission-operation"><option value="manuscript-audit">篇幅与风格</option><option value="blind">双盲检查</option><option value="diagnose">编译诊断</option><option value="cite-online">引用核查</option><option value="lean-audit">Lean 证明</option><option value="versions">版本检查</option><option value="arxiv">arXiv 打包</option><option value="diff">latexdiff</option></select></div><div class="field" id="submission-directory-field"><label for="submission-directory">TeX 目录</label><input class="input mono" id="submission-directory" placeholder="D:\\…\\latex"></div><div class="field" id="submission-old-field" hidden><label for="submission-old">旧 TeX 文件</label><input class="input mono" id="submission-old"></div><div class="field" id="submission-new-field" hidden><label for="submission-new">新 TeX 文件</label><input class="input mono" id="submission-new"></div><div class="field span-2" id="submission-output-field" hidden><label for="submission-output">新输出路径</label><input class="input mono" id="submission-output" placeholder="D:\\…\\output.pdf 或 source.zip"></div></div><div class="small muted" id="submission-hint" style="margin-top:8px">manuscript-audit、blind、diagnose、cite-online、lean-audit 和 versions 需要 TeX 目录。</div><button class="btn" type="submit" style="margin-top:12px">运行检查</button></form></section>
+          <section class="card pad"><h3 style="margin-top:0">Markdown 转文档</h3><form id="markdown-export-form"><div class="field"><label for="export-title">标题</label><input class="input" id="export-title"></div><div class="field" style="margin-top:10px"><label for="export-markdown">Markdown</label><textarea class="textarea" id="export-markdown" rows="12" required></textarea></div><div class="form-grid" style="margin-top:10px"><div class="field"><label for="export-format">格式</label><select class="select" id="export-format"><option value="pdf">PDF</option><option value="docx">Word / DOCX</option><option value="html">HTML</option></select></div><div class="field"><label for="export-path">输出路径</label><input class="input mono" id="export-path" required placeholder="输出文件的绝对路径"></div></div><button class="btn primary" type="submit" style="margin-top:12px">导出</button></form></section>
+          <section class="card pad"><h3 style="margin-top:0">运行产物导出</h3><div class="field"><label for="export-rundir">运行目录</label><input class="input mono" id="export-rundir" value="${escapeHtml(run?.runDir || "")}"></div><div class="field" style="margin-top:10px"><label for="export-dest">新文件路径</label><input class="input mono" id="export-dest" placeholder="新 PDF 或 ZIP 的绝对路径"></div><div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="copy-run-pdf" type="button">复制 PDF</button><button class="btn" id="export-run-latex" type="button">导出 LaTeX ZIP</button></div><hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><h3>投稿检查</h3><form id="submission-form"><div class="form-grid"><div class="field"><label for="submission-operation">检查类型</label><select class="select" id="submission-operation"><option value="manuscript-audit">篇幅与风格</option><option value="blind">双盲检查</option><option value="diagnose">编译诊断</option><option value="cite-online">引用核查</option><option value="lean-audit">Lean 证明</option><option value="versions">版本检查</option><option value="arxiv">arXiv 打包</option><option value="diff">latexdiff</option></select></div><div class="field" id="submission-directory-field"><label for="submission-directory">TeX 目录</label><input class="input mono" id="submission-directory" placeholder="D:\\…\\latex"></div><div class="field" id="submission-old-field" hidden><label for="submission-old">旧 TeX 文件</label><input class="input mono" id="submission-old"></div><div class="field" id="submission-new-field" hidden><label for="submission-new">新 TeX 文件</label><input class="input mono" id="submission-new"></div><div class="field span-2" id="submission-output-field" hidden><label for="submission-output">新输出路径</label><input class="input mono" id="submission-output" placeholder="D:\\…\\output.pdf 或 source.zip"></div></div><div class="small muted" id="submission-hint" style="margin-top:8px">manuscript-audit、blind、diagnose、cite-online、lean-audit 和 versions 需要 TeX 目录。</div><button class="btn" type="submit" style="margin-top:12px">运行检查</button></form></section>
         </div>`;
     }
 
     function renderSkills() {
       return `
-        <div class="page-heading"><div><div class="eyebrow">SKILLS & PREFERENCES</div><h1>技能与研究偏好</h1><p>把反复出现的规则写进偏好或自定义技能，减少每次重复纠正。</p></div><button class="btn" id="skills-refresh" type="button">刷新</button></div>
+        <div class="page-heading"><div><h1>技能与研究偏好</h1><p>把反复出现的规则写进偏好或自定义技能，减少每次重复纠正。</p></div><button class="btn" id="skills-refresh" type="button">刷新</button></div>
         <div class="grid main-side">
           <section class="card"><div class="card-head"><div><h3>可用技能</h3><p>内置与自定义工作流</p></div></div><div class="card-body"><div class="list">${state.skills.map(skill => `<div class="list-item"><div><strong>${escapeHtml(skill.name)}</strong><span>${escapeHtml(skill.description)}</span><span>${escapeHtml(skill.category || "")} · ${escapeHtml(skill.updatedAt || "")}</span></div><button class="btn small" data-run-skill="${escapeHtml(skill.id)}" type="button">运行</button></div>`).join("") || `<div class="empty">暂无技能</div>`}</div></div></section>
           <section class="card pad"><h3 style="margin-top:0">写作与引用偏好</h3><form id="preferences-form"><div class="field"><label for="pref-language">输出语言</label><input class="input" id="pref-language" value="${escapeHtml(state.preferences.outputLanguage || "")}" placeholder="zh-CN"></div><div class="field" style="margin-top:10px"><label for="pref-citation">引用格式</label><input class="input" id="pref-citation" value="${escapeHtml(state.preferences.citationStyle || "")}" placeholder="GB/T 7714"></div><div class="field" style="margin-top:10px"><label for="pref-format">交付格式</label><input class="input" id="pref-format" value="${escapeHtml(state.preferences.deliveryFormat || "")}" placeholder="PDF + DOCX"></div><div class="field" style="margin-top:10px"><label for="pref-rules">自定义规则</label><textarea class="textarea" id="pref-rules" rows="8" placeholder="例如：避免空洞套话；图表标题首句加粗…">${escapeHtml(state.preferences.customRules || "")}</textarea></div><button class="btn primary" type="submit" style="margin-top:12px">保存偏好</button></form></section>
@@ -1091,9 +1298,8 @@
 
     function bindViewEvents() {
       $("#print-button")?.addEventListener("click", () => window.print());
-      $$("[data-action]").forEach(button => button.addEventListener("click", () => handleAction(button.dataset.action)));
-      $$("[data-project]").forEach(button => button.addEventListener("click", () => openProject(button.dataset.project)));
-      $$("[data-run]").forEach(button => button.addEventListener("click", () => openRun(button.dataset.run)));
+      $("#run-query")?.addEventListener("input", event => { state.runQuery = event.target.value; updateRuns(); });
+      $("#run-status")?.addEventListener("change", event => { state.runStatus = event.target.value; updateRuns(); });
       $("#new-project-button")?.addEventListener("click", openNewProject);
       $("#project-open-studio")?.addEventListener("click", () => executeTool("open_studio", { tab: "workspace" }, { skipConfirm: true }));
       $("#project-start-run")?.addEventListener("click", () => state.projectDetail && executeTool("start_run", { projectId: state.projectDetail.id }));
@@ -1109,8 +1315,11 @@
       $$("[data-figure-bundle]").forEach(button => button.addEventListener("click", () => { $("#figure-bundle").value = button.dataset.figureBundle; $("#figure-bundle").focus(); }));
       $("#latex-open")?.addEventListener("click", openLatex);
       $$("[data-latex-file]").forEach(button => button.addEventListener("click", () => readLatexFile(button.dataset.latexFile)));
+      $("#latex-editor")?.addEventListener("input", updateLatexDraft);
+      $("#latex-discard")?.addEventListener("click", discardLatexDraft);
       $("#latex-save")?.addEventListener("click", saveLatex);
-      $("#latex-compile")?.addEventListener("click", compileLatex);
+      updateLatexDraftStatus();
+      $("#latex-compile")?.addEventListener("click", () => compileLatex());
       $("#latex-restore")?.addEventListener("click", restoreLatex);
       $("#markdown-export-form")?.addEventListener("submit", exportMarkdown);
       $("#copy-run-pdf")?.addEventListener("click", copyRunPdf);
@@ -1127,28 +1336,31 @@
     }
 
     async function handleAction(action) {
-      const run = state.runDetail || state.snapshot.selectedRun;
-      if (!run && !["edit-project"].includes(action)) return toast("没有可操作的运行。", true);
+      const run = state.tab === "overview" ? state.snapshot.selectedRun : currentRun();
+      if (!run && action !== "edit-project") return toast("没有可操作的运行。", true);
       if (action === "view-logs") {
-        state.selectedRunId = run.id;
-        await openRun(run.id);
-        setTab("runs");
+        openRun(run.id);
       } else if (action === "edit-project") {
-        state.selectedProjectId = run?.projectId || state.snapshot.projects?.[0]?.id;
-        await openProject(state.selectedProjectId);
+        const id = run?.projectId || state.snapshot.projects?.[0]?.id;
         setTab("projects");
+        if (id) await openProject(id);
       } else if (action === "stop-run") {
         await executeTool("stop_run", { runId: run.id });
       } else if (action === "resume-run") {
         await executeTool("resume_run", { runId: run.id });
       } else if (action === "redo") {
         openInterventionDialog(run);
-      } else if (action === "copy-pdf") {
-        const dest = prompt("输入新的 PDF 路径：", `D:\\大四上要学的\\${Date.now()}_final_paper.pdf`);
-        if (dest) await executeTool("copy_run_pdf", { runDir: run.runDir, destPath: dest });
-      } else if (action === "export-latex") {
-        const dest = prompt("输入新的 ZIP 路径：", `D:\\大四上要学的\\${Date.now()}_overleaf.zip`);
-        if (dest) await executeTool("export_run_latex", { runDir: run.runDir, destPath: dest });
+      } else if (action === "copy-run-path") {
+        try { await navigator.clipboard.writeText(run.runDir); toast("运行目录已复制"); }
+        catch { $("#run-directory")?.select(); toast("请手动复制已选中的目录。", true); }
+      } else if (action === "open-latex") {
+        setTab("latex");
+        $("#latex-rundir").value = run.runDir;
+        await openLatex();
+      } else if (action === "copy-pdf" || action === "export-latex") {
+        setTab("exports");
+        $("#export-rundir").value = run.runDir;
+        $("#export-dest").focus();
       } else if (action === "open-artifacts") {
         await executeTool("open_studio", { tab: "artifacts" }, { skipConfirm: true });
       }
@@ -1167,14 +1379,14 @@
           method: "POST",
           body: { name, args, confirmed: true, confirmation: destructive ? name : undefined, background: options.background === true }
         });
-        if (result.result?.jobId) {
+        if (result.result?.jobId && name !== "job_status") {
           trackJob(result.result, options.onJobComplete);
           if (options.showResult) showToolResult(name, result.result);
         } else {
           if (!readOnly) toast(`${name} 已完成`);
           if (options.showResult) showToolResult(name, result.result);
         }
-        if (!readOnly || options.forceRefresh) await refreshSnapshot(true);
+        if (!readOnly || options.forceRefresh) void refreshSnapshot();
         return result.result;
       } catch (error) {
         toast(error.message, true);
@@ -1185,7 +1397,7 @@
     function showToolResult(name, result) {
       $("#result-title").textContent = `${name} · 工具结果`;
       $("#result-output").textContent = JSON.stringify(result ?? null, null, 2);
-      $("#result-dialog").showModal();
+      if (!$("#result-dialog").open) $("#result-dialog").showModal();
     }
 
     function confirmAction(name, destructive, args) {
@@ -1208,10 +1420,13 @@
     }
 
     async function openProject(id) {
-      try {
-        const result = await executeTool("get_project", { id }, { skipConfirm: true });
-        if (result) { state.projectDetail = result; state.selectedProjectId = id; render(); }
-      } catch (error) { toast(error.message, true); }
+      if (!id) return;
+      const request = { id };
+      state.projectRequest = request;
+      const result = await executeTool("get_project", { id }, { skipConfirm: true });
+      if (!result || state.projectRequest !== request) return;
+      state.projectDetail = result;
+      if (state.tab === "projects") render();
     }
 
     async function saveProject() {
@@ -1226,7 +1441,10 @@
         experimentalLogMarkdown: $("#project-log").value
       };
       const result = await executeTool("update_project", { id: project.id, expectedUpdatedAt: project.updatedAt, patch });
-      if (result) { state.projectDetail = result.project || result; render(); }
+      if (result && state.projectDetail?.id === project.id) {
+        state.projectDetail = result.project || result;
+        if (state.tab === "projects") render();
+      }
     }
 
     function openNewProject() {
@@ -1240,24 +1458,43 @@
       setTimeout(() => $("#new-title").focus(), 30);
     }
 
-    async function openRun(id) {
-      const run = state.snapshot.runs.find(item => item.id === id);
-      if (!run) return;
-      state.selectedRunId = id;
+    function openRun(id) {
+      if (!state.snapshot.runs.some(run => run.id === id)) return;
+      if (state.selectedRunId !== id) {
+        state.selectedRunId = id;
+        state.logQuery = "";
+        state.logWarningsOnly = false;
+      }
+      if (state.tab === "runs") {
+        updateRuns();
+        void refreshRunDetails(currentRun(), { force: true });
+      } else setTab("runs");
+    }
+
+    async function refreshRunDetails(run, { force = false } = {}) {
+      if (!run || run.id === state.snapshot.selectedRun?.id || state.runRequest?.id === run.id) return;
+      if (!force && state.runDetail?.id === run.id && run.status !== "running") return;
+      const request = { id: run.id };
+      state.runRequest = request;
+      let details;
       try {
-        const [logsResult, artifacts] = await Promise.all([
-          api(`/api/run-logs?runId=${encodeURIComponent(id)}`),
-          run.runDir ? executeTool("get_run_artifacts_summary", { runDir: run.runDir }, { skipConfirm: true }) : Promise.resolve(null)
-        ]);
-        state.runDetail = { ...run, logs: logsResult.logs || [], artifacts };
-        render();
-      } catch (error) { toast(error.message, true); }
+        details = await api(`/api/run-details?runId=${encodeURIComponent(run.id)}`);
+      } catch (error) {
+        details = { logs: [], artifacts: null, notices: [error.message] };
+        if (state.runDetail?.id === run.id) ({ logs: details.logs, artifacts: details.artifacts } = state.runDetail);
+      }
+      if (state.runRequest !== request) return;
+      state.runRequest = null;
+      if (currentRun()?.id !== run.id) return;
+      state.runDetail = { id: run.id, ...details };
+      if (state.tab === "runs") updateRuns();
     }
 
     async function loadLibrary() {
       try {
-        state.library = await executeTool("list_library_items", { offset: 0, limit: 100 }, { skipConfirm: true }) || { items: [] };
-        render();
+        const result = await executeTool("list_library_items", { offset: 0, limit: 100 }, { skipConfirm: true });
+        if (result) state.library = result;
+        if (state.tab === "library") render();
       } catch (error) { toast(error.message, true); }
     }
 
@@ -1324,48 +1561,109 @@
       await executeTool("revise_figure", args, { onJobComplete: () => { state.figures = null; loadFigures(); } });
     }
 
+    function latexKey(runDir = state.latex?.runDir, file = state.latexFile) {
+      return JSON.stringify([runDir, file]);
+    }
+
+    function currentLatexDraft() {
+      return state.latexDrafts.get(latexKey());
+    }
+
+    function updateLatexDraftStatus() {
+      const status = $("#latex-draft-status");
+      if (!status) return;
+      const draft = currentLatexDraft();
+      const conflict = draft && draft.mtimeMs !== state.latexMtime;
+      const loaded = Boolean(state.latexFile);
+      status.textContent = conflict ? "文件已在 Studio 中修改。请先复制草稿，再放弃草稿以读取新版本。"
+        : draft ? "有未保存草稿，切换页面或文件时仍保留。"
+        : "保存时会检查 Studio 中的文件版本。";
+      $("#latex-discard").disabled = !draft;
+      $("#latex-editor").disabled = !loaded;
+      $("#latex-save").disabled = !loaded || Boolean(conflict);
+      $("#latex-restore").disabled = !loaded;
+    }
+
+    function updateLatexDraft(event) {
+      const content = event.target.value;
+      const previous = currentLatexDraft();
+      if (content === state.latexContent) state.latexDrafts.delete(latexKey());
+      else state.latexDrafts.set(latexKey(), { content, mtimeMs: previous?.mtimeMs ?? state.latexMtime });
+      updateLatexDraftStatus();
+    }
+
+    function discardLatexDraft() {
+      if (!currentLatexDraft() || !window.confirm("放弃此文件未保存的草稿？")) return;
+      state.latexDrafts.delete(latexKey());
+      void readLatexFile(state.latexFile);
+    }
+
     async function openLatex() {
       const runDir = $("#latex-rundir").value.trim();
       if (!runDir) return toast("请填写运行目录。", true);
-      try {
-        state.latex = await executeTool("live_edit_open", { runDir }, { skipConfirm: true });
-        state.latexFile = state.latex?.mainFile || state.latex?.files?.[0] || null;
-        state.latexContent = "";
-        state.latexMtime = 0;
-        render();
-        if (state.latexFile) await readLatexFile(state.latexFile);
-      } catch (error) { toast(error.message, true); }
+      const request = ++state.latexRequest;
+      const result = await executeTool("live_edit_open", { runDir }, { skipConfirm: true });
+      if (!result || request !== state.latexRequest) return;
+      state.latex = { ...result, runDir: result.runDir || runDir };
+      state.latexFile = null;
+      state.latexContent = "";
+      state.latexMtime = 0;
+      if (state.tab === "latex") render();
+      const mainFile = state.latex.mainFile || state.latex.files?.[0];
+      if (mainFile) await readLatexFile(mainFile);
     }
 
     async function readLatexFile(file) {
-      if (!state.latex?.runDir) return;
-      try {
-        const result = await executeTool("live_edit_read", { runDir: state.latex.runDir, file }, { skipConfirm: true });
-        state.latexFile = file;
-        state.latexContent = result.content || "";
-        state.latexMtime = result.mtimeMs || 0;
-        render();
-      } catch (error) { toast(error.message, true); }
+      if (!state.latex?.runDir || !file) return;
+      const request = ++state.latexRequest;
+      const result = await executeTool("live_edit_read", { runDir: state.latex.runDir, file }, { skipConfirm: true });
+      if (!result || request !== state.latexRequest) return;
+      state.latexFile = file;
+      state.latexContent = result.content || "";
+      state.latexMtime = result.mtimeMs ?? 0;
+      if (state.tab === "latex") render();
     }
 
     async function saveLatex() {
-      if (!state.latex || !state.latexFile) return;
-      const result = await executeTool("live_edit_save", { runDir: state.latex.runDir, file: state.latexFile, content: $("#latex-editor").value, expectedMtimeMs: state.latexMtime });
-      if (result) {
-        state.latexMtime = result.mtimeMs || state.latexMtime;
-        await executeTool("live_edit_compile", { runDir: state.latex.runDir, mainFile: state.latex.mainFile || state.latexFile }, { onJobComplete: value => showToolResult("live_edit_compile", value) });
-      }
+      const runDir = state.latex?.runDir;
+      const file = state.latexFile;
+      const mainFile = state.latex?.mainFile || file;
+      if (!runDir || !file) return;
+      const key = latexKey(runDir, file);
+      const draft = state.latexDrafts.get(key);
+      const content = $("#latex-editor").value;
+      const expectedMtimeMs = draft?.mtimeMs ?? state.latexMtime;
+      const finishSave = async result => {
+        const mtimeMs = result.mtimeMs ?? expectedMtimeMs;
+        const pending = state.latexDrafts.get(key);
+        if (pending?.content === content) state.latexDrafts.delete(key);
+        else if (pending) state.latexDrafts.set(key, { ...pending, mtimeMs });
+        if (key === latexKey()) {
+          state.latexMtime = mtimeMs;
+          state.latexContent = content;
+          updateLatexDraftStatus();
+        }
+        await compileLatex(runDir, mainFile);
+      };
+      const result = await executeTool("live_edit_save", { runDir, file, content, expectedMtimeMs }, { onJobComplete: finishSave });
+      if (result && !result.jobId) await finishSave(result);
     }
 
-    async function compileLatex() {
-      if (!state.latex) return;
-      await executeTool("live_edit_compile", { runDir: state.latex.runDir, mainFile: state.latex.mainFile || state.latexFile }, { onJobComplete: value => showToolResult("live_edit_compile", value) });
+    async function compileLatex(runDir = state.latex?.runDir, mainFile = state.latex?.mainFile || state.latexFile) {
+      if (!runDir || !mainFile) return;
+      await executeTool("live_edit_compile", { runDir, mainFile }, { onJobComplete: value => showToolResult("live_edit_compile", value) });
     }
 
     async function restoreLatex() {
-      if (!state.latex || !state.latexFile) return;
-      const result = await executeTool("live_edit_restore", { runDir: state.latex.runDir, file: state.latexFile });
-      if (result) await readLatexFile(state.latexFile);
+      const runDir = state.latex?.runDir;
+      const file = state.latexFile;
+      if (!runDir || !file) return;
+      const key = latexKey(runDir, file);
+      const reload = async () => {
+        if (key === latexKey()) await readLatexFile(file);
+      };
+      const result = await executeTool("live_edit_restore", { runDir, file }, { onJobComplete: reload });
+      if (result && !result.jobId) await reload();
     }
 
     async function exportMarkdown(event) {
@@ -1479,32 +1777,62 @@
     function trackJob(job, onComplete) {
       if (!job?.jobId || state.jobTimers.has(job.jobId)) return;
       toast(`已提交后台作业：${job.action || job.jobId}`);
-      const timer = setInterval(async () => {
+      let failedPolls = 0;
+
+      const schedule = () => state.jobTimers.set(job.jobId, setTimeout(check, 2000));
+      async function check() {
+        let current;
         try {
-          const current = await executeTool("job_status", { jobId: job.jobId }, { skipConfirm: true });
-          if (!current || current.state === "running" || current.state === "queued") return;
-          clearInterval(timer);
-          state.jobTimers.delete(job.jobId);
-          if (current.state === "succeeded") {
-            toast(`作业完成：${job.action || job.jobId}`);
-            try { onComplete?.(current.result ?? current); } catch (error) { toast(error.message, true); }
-          } else {
-            toast(`作业${current.state === "failed" ? "失败" : "已取消"}：${current.error || job.jobId}`, current.state === "failed");
-          }
+          ({ result: current } = await api("/api/tool", {
+            method: "POST",
+            body: { name: "job_status", args: { jobId: job.jobId } }
+          }));
+          failedPolls = 0;
         } catch (error) {
-          clearInterval(timer);
-          state.jobTimers.delete(job.jobId);
-          toast(error.message, true);
+          failedPolls += 1;
+          if (failedPolls < 3) schedule();
+          else {
+            state.jobTimers.delete(job.jobId);
+            toast(`无法读取作业状态：${error.message}`, true);
+          }
+          return;
         }
-      }, 2000);
-      state.jobTimers.set(job.jobId, timer);
+        if (!current || current.state === "running" || current.state === "queued") return schedule();
+        state.jobTimers.delete(job.jobId);
+        if (current.state === "succeeded") {
+          toast(`作业完成：${job.action || job.jobId}`);
+          try { await onComplete?.(current.result ?? current); } catch (error) { toast(error.message, true); }
+        } else {
+          toast(`作业${current.state === "failed" ? "失败" : "已取消"}：${current.error || job.jobId}`, current.state === "failed");
+        }
+        void refreshSnapshot();
+      }
+      schedule();
     }
 
     $$(".nav-button").forEach(button => button.addEventListener("click", () => setTab(button.dataset.tab)));
     document.addEventListener("click", event => {
-      const link = event.target.closest?.("[data-tab-link]");
-      if (link) setTab(link.dataset.tabLink);
+      const button = event.target.closest?.("button");
+      if (!button) return;
+      if (button.dataset.tabLink) setTab(button.dataset.tabLink);
+      else if (button.dataset.action) void handleAction(button.dataset.action);
+      else if (button.dataset.project) void openProject(button.dataset.project);
+      else if (button.dataset.run) openRun(button.dataset.run);
+      else if (button.id === "log-warnings") {
+        state.logWarningsOnly = !state.logWarningsOnly;
+        updateRunLogs();
+      } else if (button.id === "log-download") downloadRunLogs();
     });
+    $("#content").addEventListener("input", event => {
+      if (event.target.id === "log-query") {
+        state.logQuery = event.target.value;
+        updateRunLogs();
+      }
+    });
+    setInterval(() => {
+      const run = currentRun();
+      if (!document.hidden && state.tab === "runs" && run?.status === "running") void refreshRunDetails(run);
+    }, 4000);
     $("#refresh-button").addEventListener("click", refreshSnapshot);
     $("#open-studio-button").addEventListener("click", () => executeTool("open_studio", { tab: "workspace" }, { skipConfirm: true }));
     $("#pair-form").addEventListener("submit", event => {
@@ -1527,7 +1855,7 @@
       }
       if (mode === "intervention") {
         const text = $("#intervention-output").value;
-        try { await navigator.clipboard.writeText(text); toast("干预指令已复制，可粘贴到 Qoder 聊天"); }
+        try { await navigator.clipboard.writeText(text); toast("干预指令已复制，可粘贴到智能体对话"); }
         catch { toast("复制失败，请手动选择文本复制", true); }
         $("#action-form").dataset.mode = "";
         $("#action-dialog").close();
@@ -1554,6 +1882,12 @@
       catch { return toast("JSON 格式错误。", true); }
       $("#tool-dialog").close();
       await executeTool(tool.name, args, { showResult: true });
+    });
+    window.addEventListener("beforeunload", event => {
+      if (state.latexDrafts.size) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
     });
     document.addEventListener("keydown", event => {
       if (event.key === "Escape") {

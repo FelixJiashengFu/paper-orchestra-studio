@@ -90,6 +90,11 @@ pub fn init_db(db_path: &Path) -> Result<Connection, String> {
             error_message TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS mcp_run_attempts (
+            run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+            job_id TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS run_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -154,14 +159,14 @@ pub fn init_db(db_path: &Path) -> Result<Connection, String> {
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
-    // Recover any interrupted runs from a prior crash or force close.
+    // MCP supervises its own runs, independently of the desktop process.
     let now = now_iso();
     conn.execute(
         "UPDATE runs
          SET status = 'cancelled',
              finished_at = COALESCE(finished_at, ?1),
              error_message = COALESCE(error_message, 'Application closed while run was active')
-         WHERE status = 'running'",
+         WHERE status = 'running' AND id NOT IN (SELECT run_id FROM mcp_run_attempts)",
         params![now],
     )
     .map_err(|e| format!("Failed to clean up interrupted runs: {e}"))?;
@@ -498,8 +503,20 @@ pub fn save_project(conn: &Connection, input: &SaveProjectInput) -> Result<Proje
 }
 
 pub fn delete_project(conn: &Connection, id: &str) -> Result<(), String> {
-    conn.execute("DELETE FROM projects WHERE id = ?1", params![id])
+    let deleted = conn.execute(
+        "DELETE FROM projects WHERE id = ?1 AND NOT EXISTS (
+            SELECT 1 FROM runs WHERE project_id = ?1 AND status = 'running'
+         )",
+        params![id],
+    )
         .map_err(|e| format!("Failed to delete project: {e}"))?;
+    if deleted == 0 && conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1)",
+        params![id],
+        |row| row.get::<_, bool>(0),
+    ).map_err(|e| format!("Failed to check project: {e}"))? {
+        return Err("Stop active runs before deleting this project.".into());
+    }
     Ok(())
 }
 
@@ -818,8 +835,14 @@ fn map_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
 }
 
 pub fn delete_run(conn: &Connection, run_id: &str) -> Result<(), String> {
-    conn.execute("DELETE FROM runs WHERE id = ?1", params![run_id])
+    let deleted = conn.execute(
+        "DELETE FROM runs WHERE id = ?1 AND status <> 'running'",
+        params![run_id],
+    )
         .map_err(|e| format!("Failed to delete run: {e}"))?;
+    if deleted == 0 && get_run(conn, run_id).is_ok() {
+        return Err("Stop the run before deleting it.".into());
+    }
     Ok(())
 }
 
@@ -886,18 +909,22 @@ pub fn get_run_logs(
     Ok(out)
 }
 
-pub fn resume_run_record(conn: &Connection, run_id: &str) -> Result<RunRecord, String> {
-    conn.execute(
+pub fn resume_run_record(conn: &Connection, previous: &RunRecord) -> Result<RunRecord, String> {
+    let claimed = conn.execute(
         "UPDATE runs
          SET status = 'running',
              finished_at = NULL,
              exit_code = NULL,
              error_message = NULL
-         WHERE id = ?1",
-        params![run_id],
+         WHERE id = ?1 AND status = ?2 AND status <> 'running'
+           AND started_at = ?3 AND finished_at IS ?4",
+        params![previous.id, previous.status, previous.started_at, previous.finished_at],
     )
     .map_err(|e| format!("Failed to reset run for resume: {e}"))?;
-    get_run(conn, run_id)
+    if claimed == 0 {
+        return Err("The run changed. Refresh it before resuming.".into());
+    }
+    get_run(conn, &previous.id)
 }
 
 pub fn list_library_items(conn: &Connection) -> Result<Vec<LibraryItem>, String> {
@@ -1343,6 +1370,35 @@ mod tests {
         let logs = get_run_logs(&conn, "run-1", None, None).expect("get_run_logs");
         assert_eq!(logs.len(), 2);
         assert_eq!(logs[1].stage, "writing");
+
+        assert!(resume_run_record(&conn, &run).is_err());
+        let failed = finish_run(&conn, &run.id, "failed", "writing", None, Some(1), None)
+            .expect("finish_run");
+        let resumed = resume_run_record(&conn, &failed).expect("claim run for resume");
+        assert_eq!(resumed.status, "running");
+        assert_eq!(resumed.started_at, run.started_at);
+        assert!(resumed.finished_at.is_none());
+        assert!(resume_run_record(&conn, &failed).is_err());
+        assert!(delete_run(&conn, &run.id).is_err());
+        assert!(delete_project(&conn, &created.id).is_err());
+        finish_run(&conn, &run.id, "cancelled", "writing", None, None, None).unwrap();
+
+        // Opening Studio must leave an independently supervised MCP run active.
+        let mut mcp_run = run.clone();
+        mcp_run.id = "run-mcp".to_string();
+        create_run(&conn, &mcp_run).unwrap();
+        conn.execute(
+            "INSERT INTO mcp_run_attempts (run_id, job_id) VALUES (?1, ?2)",
+            params![mcp_run.id, "mcp-job"],
+        ).unwrap();
+        let mut native_run = run.clone();
+        native_run.id = "run-interrupted".to_string();
+        create_run(&conn, &native_run).unwrap();
+        drop(conn);
+        let conn = init_db(&db_path).expect("reopen database");
+        assert_eq!(get_run(&conn, &mcp_run.id).unwrap().status, "running");
+        assert_eq!(get_run(&conn, &native_run.id).unwrap().status, "cancelled");
+        finish_run(&conn, &mcp_run.id, "succeeded", "completed", None, Some(0), None).unwrap();
 
         // Deleting project cascades to runs and run_logs
         delete_project(&conn, &created.id).expect("delete_project");

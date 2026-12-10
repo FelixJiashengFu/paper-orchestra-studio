@@ -1,7 +1,7 @@
 /* ==========================================================================
    PaperOrchestra Studio — design system
-   Editorial / scholarly: warm paper canvas, ink text, one restrained accent
-   (deep ink blue), serif display type, hairline borders, 4/8 px rhythm.
+   Cool canvas and outlined document surfaces, a tonal navigation rail,
+   native system text, serif content headings, and a 4/8 px rhythm.
    Everything is local: no web fonts, no remote assets.
 
    Contents
@@ -30,26 +30,27 @@
   color-scheme: light;
 
   /* Surfaces */
-  --bg-canvas: #f6f3ec; /* warm paper */
-  --bg-card: #fffdf8; /* sheet */
-  --bg-subtle: #efebe2; /* quiet fills, wells */
+  --bg-canvas: #f2f5f8;
+  --bg-card: #ffffff; /* document surface */
+  --bg-subtle: #e9eef4; /* quiet fills, wells */
   --bg-elevated: #ffffff; /* popovers, toasts */
 
   /* Lines */
-  --border: #e3ddd1;
-  --border-strong: #cec6b7;
+  --border: #dbe3ec;
+  --border-strong: #bcc9d7;
 
   /* Ink */
-  --text-primary: #1f1d1a;
-  --text-secondary: #4e4942;
-  --text-muted: #6f685e;
+  --text-primary: #192733;
+  --text-secondary: #394c5e;
+  --text-muted: #556779;
 
   /* Accent: deep ink blue, used sparingly */
-  --accent: #2b4a70;
-  --accent-hover: #213b5b;
-  --accent-soft: #e9eef5;
-  --accent-border: #bfccde;
+  --accent: #245a86;
+  --accent-hover: #1a486d;
+  --accent-soft: #d9eafa;
+  --accent-border: #b4cbdf;
   --accent-contrast: #ffffff;
+  --accent-on-soft: #123b5e;
 
   /* Semantic */
   --danger: #a3392f;
@@ -98,28 +99,28 @@
   --space-10: 40px;
 
   /* Shape & depth */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-  --shadow-sm: 0 1px 2px rgba(48, 38, 24, 0.05);
-  --shadow-md: 0 14px 34px -14px rgba(48, 38, 24, 0.24), 0 2px 6px rgba(48, 38, 24, 0.06);
-  --focus-ring: 0 0 0 3px rgba(43, 74, 112, 0.22);
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 15px;
+  --shadow-sm: 0 1px 2px rgba(25, 39, 51, 0.05);
+  --shadow-md: 0 16px 36px -12px rgba(25, 39, 51, 0.25), 0 2px 6px rgba(25, 39, 51, 0.07);
+  --focus-ring: 0 0 0 3px rgba(36, 90, 134, 0.27);
 
   /* Controls & layout */
-  --control-h: 32px;
-  --control-h-sm: 26px;
-  --sidebar-w: 268px;
-  --topbar-h: 64px;
+  --control-h: 36px;
+  --control-h-sm: 30px;
+  --sidebar-w: 248px;
+  --topbar-h: 72px;
   --view-pad-x: 28px;
   --view-pad-top: 24px;
   --view-pad-bottom: 40px;
 
   /* Internal (used by this stylesheet only) */
-  --border-control: #968c7c; /* form-control outline, ~3:1 on cards (WCAG 1.4.11) */
-  --bg-sidebar: #f0ece3;
+  --border-control: #7c8e9f; /* form-control outline, ~3:1 on cards (WCAG 1.4.11) */
+  --bg-sidebar: #eef2f7;
   --bg-input: #ffffff;
-  --hover-tint: rgba(31, 29, 26, 0.045);
-  --code-bg: #f3efe7;
+  --hover-tint: rgba(36, 90, 134, 0.08);
+  --code-bg: #f4f7fa;
   --code-text: #2a2723;
   --code-inline-bg: rgba(110, 96, 72, 0.1);
   --scrollbar-thumb: rgba(31, 29, 26, 0.16);
@@ -140,23 +141,24 @@
   :root {
     color-scheme: dark;
 
-    --bg-canvas: #1a1917;
-    --bg-card: #22211f;
-    --bg-subtle: #2a2826;
-    --bg-elevated: #2d2b28;
+    --bg-canvas: #121923;
+    --bg-card: #18222e;
+    --bg-subtle: #202e3d;
+    --bg-elevated: #22303f;
 
-    --border: #36332f;
-    --border-strong: #4a4640;
+    --border: #2c3d4f;
+    --border-strong: #475e72;
 
-    --text-primary: #ece7df;
-    --text-secondary: #bfb8ac;
-    --text-muted: #9a9286;
+    --text-primary: #e6edf4;
+    --text-secondary: #bfccdb;
+    --text-muted: #9bafc2;
 
-    --accent: #93b2d9;
-    --accent-hover: #aec6e5;
-    --accent-soft: #232e3c;
-    --accent-border: #3a4f6b;
-    --accent-contrast: #14202f;
+    --accent: #a4d1f6;
+    --accent-hover: #c8e6ff;
+    --accent-soft: #25425b;
+    --accent-border: #466a88;
+    --accent-contrast: #11283c;
+    --accent-on-soft: #d4eaff;
 
     --danger: #e3897d;
     --danger-soft: #3a2522;
@@ -175,12 +177,12 @@
     --shadow-md: 0 16px 38px -14px rgba(0, 0, 0, 0.65), 0 2px 6px rgba(0, 0, 0, 0.3);
     --focus-ring: 0 0 0 3px rgba(147, 178, 217, 0.28);
 
-    --border-control: #736c61;
-    --bg-sidebar: #161513;
-    --bg-input: #1c1b19;
-    --hover-tint: rgba(236, 231, 223, 0.055);
-    --code-bg: #171614;
-    --code-text: #dad4ca;
+    --border-control: #637b90;
+    --bg-sidebar: #151f2b;
+    --bg-input: #141e29;
+    --hover-tint: rgba(164, 209, 246, 0.10);
+    --code-bg: #111a24;
+    --code-text: #d5e0eb;
     --code-inline-bg: rgba(236, 231, 223, 0.08);
     --scrollbar-thumb: rgba(236, 231, 223, 0.14);
     --scrollbar-thumb-hover: rgba(236, 231, 223, 0.26);

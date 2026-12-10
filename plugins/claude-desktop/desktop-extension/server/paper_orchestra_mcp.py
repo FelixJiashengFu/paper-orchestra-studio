@@ -162,6 +162,11 @@ CREATE TABLE IF NOT EXISTS run_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS mcp_run_attempts (
+    run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    job_id TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS library_items (
     id TEXT PRIMARY KEY,
     project_id TEXT,
@@ -219,6 +224,11 @@ CREATE INDEX IF NOT EXISTS idx_library_items_updated ON library_items(updated_at
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _default_research_cutoff() -> str:
+    now = datetime.now()
+    return f"{now.year + (now.month == 12):04d}-{now.month % 12 + 1:02d}"
 
 
 def _log_err(msg: str) -> None:
@@ -497,6 +507,7 @@ class RuntimeContext:
         else:
             self.data_dir = (home / ".local" / "share" / "paper-orchestra-studio-plugin" / "data").resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.job_processes: Dict[str, subprocess.Popen] = {}
 
         self.db_path = self._find_db_path(home)
         self._init_db()
@@ -520,9 +531,9 @@ class RuntimeContext:
         if sys.platform == "darwin":
             candidates.append(home / "Library" / "Application Support" / "com.paperorchestra.studio" / "paper_orchestra_studio.db")
         elif sys.platform.startswith("win"):
-            appdata = os.environ.get("APPDATA", "")
-            if appdata:
-                candidates.append(Path(appdata) / "com.paperorchestra.studio" / "paper_orchestra_studio.db")
+            for appdata in (os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA")):
+                if appdata:
+                    candidates.append(Path(appdata) / "com.paperorchestra.studio" / "paper_orchestra_studio.db")
         else:
             candidates.append(home / ".local" / "share" / "com.paperorchestra.studio" / "paper_orchestra_studio.db")
         for c in candidates:
@@ -750,9 +761,37 @@ def _jobs_dir(ctx: RuntimeContext) -> Path:
     return d
 
 
+def _recent_job_files(ctx: RuntimeContext, limit: int) -> List[Path]:
+    def started_name(path: Path) -> List[str]:
+        return path.parent.name.rsplit("_", 3)[1:]  # date, time, and tie-breaking ID
+
+    return sorted(_jobs_dir(ctx).glob("*/meta.json"), key=started_name, reverse=True)[:limit]
+
+
+def _new_job_id(kind: str) -> str:
+    return f"{kind}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+
+
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
+    if os.name == "nt":
+        # On Windows os.kill(pid, 0) terminates the process instead of probing it.
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            return kernel.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT
+        finally:
+            kernel.CloseHandle(handle)
     # Reap exited child processes first so finished jobs do not appear alive as zombies.
     if hasattr(os, "waitpid"):
         try:
@@ -805,31 +844,19 @@ def _spawn_background_job(
     use_plotting: bool = True,
     extra_env: Optional[Dict[str, str]] = None,
     title: str = "",
+    job_id: str = "",
 ) -> Dict[str, Any]:
-    job_id = f"{kind}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+    ctx.job_processes = {key: proc for key, proc in ctx.job_processes.items() if proc.poll() is None}
+    job_id = job_id or _new_job_id(kind)
     jdir = _jobs_dir(ctx) / job_id
     jdir.mkdir(parents=True, exist_ok=True)
     log_path = jdir / "output.log"
     meta_path = jdir / "meta.json"
 
-    with open(log_path, "w", encoding="utf-8") as log_fh:
-        log_fh.write(f"[{_now_iso()}] Launching {kind}: {' '.join(cmd)}\n")
-        log_fh.flush()
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(cwd),
-            env=ctx.subprocess_env(extra_env),
-            stdin=subprocess.DEVNULL,
-            stdout=log_fh,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-
     meta = {
         "job_id": job_id,
         "kind": kind,
         "title": title,
-        "pid": proc.pid,
         "run_id": run_id,
         "run_dir": str(run_dir) if run_dir else "",
         "log_path": str(log_path),
@@ -837,31 +864,158 @@ def _spawn_background_job(
         "started_at": _now_iso(),
         "stopped": False,
         "cmd": [os.path.basename(c) if i == 0 else c for i, c in enumerate(cmd)],
+        "managed": True,
     }
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    env = ctx.subprocess_env(extra_env)
+    env["_PO_MCP_JOB"] = json.dumps({**meta, "db_path": str(ctx.db_path.resolve())})
+    with log_path.open("w", encoding="utf-8") as log_fh:
+        log_fh.write(f"[{_now_iso()}] Launching {kind}: {' '.join(cmd)}\n")
+        log_fh.flush()
+        proc = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "--background-job", *cmd],
+            cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=log_fh,
+            stderr=subprocess.STDOUT, start_new_session=True,
+        )
+    meta["pid"] = proc.pid
+    ctx.job_processes[job_id] = proc
+    _write_job_json(meta_path, meta)
     return meta
+
+
+def _write_job_json(path: Path, value: Dict[str, Any]) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        json.dump(value, stream, ensure_ascii=False, indent=2)
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _job_log_tail(path: Path, lines: int) -> str:
+    try:
+        with path.open("rb") as stream:
+            end = stream.seek(0, os.SEEK_END)
+            start = max(0, end - 256 * 1024)
+            stream.seek(start)
+            parts = stream.read(256 * 1024).decode("utf-8", errors="replace").splitlines()
+        return "\n".join(parts[max(bool(start), len(parts) - lines):])
+    except OSError:
+        return ""
+
+
+def _stop_child(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # Still terminate the child below if taskkill is unavailable.
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+    if proc.poll() is None:
+        proc.kill()
+
+
+def _complete_managed_job(db_path: str, meta: Dict[str, Any], result: Dict[str, Any]) -> None:
+    if not meta.get("run_id"):
+        return
+    status = "cancelled" if result["status"] == "stopped" else result["status"]
+    with sqlite3.connect(db_path, timeout=5.0) as conn:
+        attempt = (meta["run_id"], meta["job_id"])
+        if conn.execute("SELECT 1 FROM mcp_run_attempts WHERE run_id = ? AND job_id = ?", attempt).fetchone() is None:
+            return
+        conn.execute(
+            "UPDATE runs SET status = ?, current_stage = ?, pdf_path = ?, finished_at = ?, exit_code = ?, error_message = ? "
+            "WHERE status = 'running' AND id IN (SELECT run_id FROM mcp_run_attempts WHERE run_id = ? AND job_id = ?)",
+            (status, result["stage"], result["final_pdf"] or None, result["finished_at"], result["exit_code"],
+             result["error_message"], *attempt),
+        )
+        conn.execute("DELETE FROM mcp_run_attempts WHERE run_id = ? AND job_id = ?", attempt)
+
+
+def _managed_job_result(meta: Dict[str, Any], code: Optional[int], stopped: bool, error: str = "") -> Dict[str, Any]:
+    pdf = Path(meta["run_dir"]) / "final_paper.pdf" if meta.get("run_dir") else None
+    final_pdf = str(pdf) if pdf and pdf.is_file() else ""
+    tail = _job_log_tail(Path(meta["log_path"]), 250)
+    stage = _detect_stage("finished", tail, bool(meta.get("use_plotting", True)))
+    if stopped:
+        status, error = "stopped", "Run stopped by user"
+    elif code != 0:
+        status, error = "failed", error or f"Process exited with code {code}"
+    elif meta["kind"] == "paper_run" and not final_pdf:
+        status, error = "failed", "Pipeline exited without producing final_paper.pdf. Check the job log."
+    else:
+        status, stage = "succeeded", "completed"
+    return {"status": status, "stage": stage, "final_pdf": final_pdf,
+            "exit_code": code, "finished_at": _now_iso(), "error_message": error or None}
+
+
+def _run_background_job(cmd: List[str]) -> int:
+    meta = json.loads(os.environ.pop("_PO_MCP_JOB"))
+    db_path = meta.pop("db_path")
+    jdir = Path(meta["log_path"]).parent
+    meta_path = jdir / "meta.json"
+    if not meta_path.is_file():
+        _write_job_json(meta_path, {**meta, "pid": os.getpid()})
+    stop_path = jdir / "stop"
+    code = None
+    error = ""
+    stopped = stop_path.is_file()
+    if not stopped:
+        try:
+            with subprocess.Popen(cmd, start_new_session=True) as proc:
+                while True:
+                    try:
+                        code = proc.wait(timeout=0.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if stop_path.is_file():
+                            _stop_child(proc)
+                            stopped = True
+                            code = proc.wait()
+                            break
+        except OSError as exc:
+            error = f"Failed to run background process: {exc}"
+            _log_err(error)
+    result = _managed_job_result(meta, code, stopped, error)
+    _write_job_json(jdir / "result.json", result)
+    _complete_managed_job(db_path, meta, result)
+    return 0
 
 
 def _inspect_job(ctx: RuntimeContext, meta: Dict[str, Any], tail_lines: int = 40) -> Dict[str, Any]:
     pid = int(meta.get("pid") or 0)
-    alive = False if meta.get("exited") else _pid_alive(pid)
-    if not alive and not meta.get("exited"):
-        meta["exited"] = True
-        meta["finished_at"] = meta.get("finished_at") or _now_iso()
-        try:
-            (_jobs_dir(ctx) / str(meta["job_id"]) / "meta.json").write_text(
-                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-        except OSError:
-            pass
     run_dir = Path(meta["run_dir"]) if meta.get("run_dir") else None
     log_path = Path(meta["log_path"]) if meta.get("log_path") else None
+    jdir = _jobs_dir(ctx) / str(meta["job_id"])
+    result_path = jdir / "result.json"
+    proc = ctx.job_processes.get(meta["job_id"])
+    alive = False
+    if proc is not None:
+        alive = proc.poll() is None
+        if not alive:
+            ctx.job_processes.pop(meta["job_id"], None)
+    elif not meta.get("exited") and not result_path.is_file():
+        alive = _pid_alive(pid)
+    result = None
+    if meta.get("managed"):
+        if result_path.is_file():
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+        elif not alive:
+            result = _managed_job_result(meta, None, False, "Job supervisor exited before recording a result. Check the job log.")
+            _write_job_json(result_path, result)
+        if result:
+            alive = False
+            _complete_managed_job(str(ctx.db_path), meta, result)
 
-    tail_text = ""
-    if log_path and log_path.is_file():
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        tail_text = "\n".join(lines[-max(1, tail_lines):])
-        tail_text = _redact_text(tail_text, ctx.secrets)
+    tail_text = _redact_text(_job_log_tail(log_path, tail_lines), ctx.secrets) if log_path else ""
 
     stage = _detect_stage("running" if alive else "finished", tail_text, bool(meta.get("use_plotting", True)))
     final_pdf = ""
@@ -878,20 +1032,28 @@ def _inspect_job(ctx: RuntimeContext, meta: Dict[str, Any], tail_lines: int = 40
                 pass
 
     status = "stopped" if meta.get("stopped") else ("running" if alive else ("succeeded" if final_pdf else "finished"))
+    if result:
+        status, stage, final_pdf = result["status"], result["stage"], result["final_pdf"]
+    elif meta.get("managed") and (jdir / "stop").is_file():
+        status = "stopping"
 
-    # Keep SQLite runs row synchronized when tied to a project run
+    # Older installations wrote only a PID. Synchronize those once on exit.
     run_id = meta.get("run_id") or ""
-    if run_id and not alive:
+    if not meta.get("managed") and not alive and not meta.get("exited"):
+        meta["exited"] = True
+        meta["finished_at"] = _now_iso()
         try:
-            with ctx.connect() as conn:
-                row = conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()
-                if row and row["status"] == "running":
-                    db_status = "cancelled" if meta.get("stopped") else ("succeeded" if final_pdf else "finished")
+            if run_id:
+                with ctx.connect() as conn:
+                    db_status = "cancelled" if meta.get("stopped") else status
                     conn.execute(
-                        "UPDATE runs SET status = ?, current_stage = ?, pdf_path = ?, finished_at = ? WHERE id = ?",
-                        (db_status, stage, final_pdf or None, _now_iso(), run_id),
+                        "UPDATE runs SET status = ?, current_stage = ?, pdf_path = ?, finished_at = ? "
+                        "WHERE id = ? AND status = 'running' "
+                        "AND NOT EXISTS (SELECT 1 FROM mcp_run_attempts WHERE run_id = ?)",
+                        (db_status, stage, final_pdf or None, meta["finished_at"], run_id, run_id),
                     )
-        except sqlite3.Error:
+            _write_job_json(jdir / "meta.json", meta)
+        except (OSError, sqlite3.Error):
             pass
 
     return {
@@ -903,6 +1065,9 @@ def _inspect_job(ctx: RuntimeContext, meta: Dict[str, Any], tail_lines: int = 40
         "alive": alive,
         "stage": stage,
         "started_at": meta.get("started_at"),
+        "finished_at": result["finished_at"] if result else meta.get("finished_at"),
+        "exit_code": result["exit_code"] if result else None,
+        "error_message": result["error_message"] if result else None,
         "run_id": run_id,
         "run_dir": str(run_dir) if run_dir else "",
         "final_pdf": final_pdf,
@@ -1662,14 +1827,14 @@ def tool_projects(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
                     "Conflict: project changed since last read (`expected_updated_at` mismatch). "
                     "Re-read the project via action='get' before updating."
                 )
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE projects SET
                     title = ?, template_name = ?, writer_model = ?, reflection_model = ?,
                     plotting_model = ?, image_model = ?, research_cutoff = ?, use_plotting = ?,
                     plotting_max_critic_rounds = ?, idea_markdown = ?, experimental_log_markdown = ?,
                     updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND updated_at = ?
                 """,
                 (
                     str(args["title"]).strip() if "title" in args and args["title"] is not None else cur["title"],
@@ -1685,14 +1850,20 @@ def tool_projects(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
                     str(args["experimental_log_markdown"]) if "experimental_log_markdown" in args and args["experimental_log_markdown"] is not None else cur["experimental_log_markdown"],
                     _now_iso(),
                     pid,
+                    expected_upd,
                 ),
             )
+            if updated.rowcount != 1:
+                raise RuntimeError("Conflict: project changed since last read. Re-read the project before updating.")
             return {"ok": True, "project": _fetch_project(conn, pid)}
 
         if action == "delete":
             pid = str(args.get("project_id") or "").strip()
             if not pid:
                 raise RuntimeError("`project_id` is required for action='delete'")
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT 1 FROM runs WHERE project_id = ? AND status = 'running'", (pid,)).fetchone():
+                raise RuntimeError("Cannot delete a project with a running job; stop the job first.")
             conn.execute("DELETE FROM projects WHERE id = ?", (pid,))
             return {"ok": True, "deleted": pid}
 
@@ -1820,6 +1991,7 @@ def tool_projects(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
             rid = str(args.get("run_id") or "").strip()
             if not rid:
                 raise RuntimeError("`run_id` is required for action='delete_run'")
+            conn.execute("BEGIN IMMEDIATE")
             run_row = conn.execute("SELECT id, status FROM runs WHERE id = ?", (rid,)).fetchone()
             if not run_row:
                 raise RuntimeError(f"Run '{rid}' not found")
@@ -1841,31 +2013,65 @@ def tool_projects(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
             raw_dir = run_dir / "raw_materials"
             if not run_dir.is_dir() or not raw_dir.is_dir():
                 raise RuntimeError(f"Run raw_materials directory missing for resume: {raw_dir}")
-            conn.execute(
-                "UPDATE runs SET status = 'running', finished_at = NULL, exit_code = NULL, error_message = NULL WHERE id = ?",
-                (rid,),
+            config = _saved_run_options(run_dir)
+            job_id = _new_job_id("paper_run")
+            claimed = conn.execute(
+                "UPDATE runs SET status = 'running', finished_at = NULL, exit_code = NULL, error_message = NULL "
+                "WHERE id = ? AND status = ? AND finished_at IS ?",
+                (rid, run_row["status"], run_row["finished_at"]),
             )
+            if claimed.rowcount != 1:
+                raise RuntimeError("Run status changed. Refresh before attempting to resume.")
+            conn.execute("INSERT INTO mcp_run_attempts (run_id, job_id) VALUES (?, ?)", (rid, job_id))
             conn.commit()
-            res = tool_start_paper_run(
-                ctx,
-                {
-                    "raw_materials_dir": str(raw_dir),
-                    "output_dir": str(run_dir),
-                    "template_name": str(run_row["template_name"] or "cvpr2025"),
-                    "writer_model": str(run_row["writer_model"] or "auto"),
-                    "reflection_model": str(run_row["reflection_model"] or "auto"),
-                    "use_plotting": bool(run_row["use_plotting"]),
-                    "resume": True,
-                    "_existing_run_id": rid,
-                },
-            )
+            try:
+                res = tool_start_paper_run(
+                    ctx,
+                    {
+                        "writer_model": str(run_row["writer_model"] or "auto"),
+                        "reflection_model": str(run_row["reflection_model"] or "auto"),
+                        "use_plotting": bool(run_row["use_plotting"]),
+                        **config,
+                        "raw_materials_dir": str(raw_dir),
+                        "output_dir": str(run_dir),
+                        "template_name": str(run_row["template_name"] or "cvpr2025"),
+                        "resume": True,
+                    },
+                    existing_run_id=rid,
+                    job_id=job_id,
+                )
+            except Exception:
+                conn.execute(
+                    "UPDATE runs SET status = ?, finished_at = ?, exit_code = ?, error_message = ? "
+                    "WHERE id = ? AND status = 'running'",
+                    (run_row["status"], run_row["finished_at"], run_row["exit_code"], run_row["error_message"], rid),
+                )
+                conn.execute("DELETE FROM mcp_run_attempts WHERE run_id = ? AND job_id = ?", (rid, job_id))
+                conn.commit()
+                raise
             res["resumed"] = True
             return res
 
         raise RuntimeError(f"Unsupported project action: {action}")
 
 
-def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+_RUN_OPTION_FILE = "desktop_run_options.json"  # Shared by the desktop and MCP launchers.
+_RUN_OPTION_KEYS = ("writer_model", "reflection_model", "plotting_model", "image_model", "use_plotting",
+                    "plotting_max_critic_rounds", "research_cutoff", "latex_template_dir", "idea_filename",
+                    "experimental_log_filename", "step_model_overrides")
+
+
+def _saved_run_options(run_dir: Path) -> Dict[str, Any]:
+    try:
+        config = json.loads((run_dir / _RUN_OPTION_FILE).read_text(encoding="utf-8"))
+        if isinstance(config, dict):
+            return {key: config[key] for key in _RUN_OPTION_KEYS if config.get(key) is not None}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any], *, existing_run_id: str = "", job_id: str = "") -> Dict[str, Any]:
     repo = ctx.require_repo()
     cli = repo / "paper_writing_cli.py"
     project_id = str(args.get("project_id") or "").strip()
@@ -1874,7 +2080,9 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
     latex_tpl_arg = str(args.get("latex_template_dir") or "").strip()
     resume = bool(args.get("resume", False))
 
-    run_id = str(args.get("_existing_run_id") or "").strip()
+    run_id = existing_run_id
+    idea_filename = str(args.get("idea_filename") or "idea_sparse.md")
+    experimental_log_filename = str(args.get("experimental_log_filename") or "experimental_log.md")
     if project_id:
         with ctx.connect() as conn:
             proj = _fetch_project(conn, project_id)
@@ -1884,18 +2092,21 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         if not proj["experimental_log_markdown"].strip():
             raise RuntimeError("Project `experimental_log_markdown` is empty; populate it before starting a run.")
         template_name = template_arg or proj["template_name"]
-        template_dir = Path(latex_tpl_arg) if latex_tpl_arg else (repo / "templates" / template_name)
+        template_dir = Path(latex_tpl_arg).expanduser().resolve() if latex_tpl_arg else (repo / "templates" / template_name)
         if not template_dir.is_dir():
             raise RuntimeError(f"LaTeX template directory not found: {template_dir}")
 
         run_id = str(uuid.uuid4())
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        out_dir = Path(args.get("output_dir") or (ctx.output_root_dir / f"{_sanitize_slug(proj['title'])}_{stamp}_{run_id[:8]}")).resolve()
+        out_dir = Path(args.get("output_dir") or (ctx.output_root_dir / f"{_sanitize_slug(proj['title'])}_{stamp}_{run_id[:8]}")).expanduser().resolve()
+        if out_dir.exists() and any(out_dir.iterdir()):
+            raise RuntimeError("Choose an empty output directory for a new project run. Use po_projects resume_run to resume.")
+        idea_filename, experimental_log_filename = "idea_sparse.md", "experimental_log.md"
         raw_dir = out_dir / "raw_materials"
         fig_dir = raw_dir / "figures"
-        fig_dir.mkdir(parents=True, exist_ok=True)
-        (raw_dir / "idea_sparse.md").write_text(proj["idea_markdown"], encoding="utf-8")
-        (raw_dir / "experimental_log.md").write_text(proj["experimental_log_markdown"], encoding="utf-8")
+        fig_dir.mkdir(parents=True)
+        (raw_dir / idea_filename).write_text(proj["idea_markdown"], encoding="utf-8")
+        (raw_dir / experimental_log_filename).write_text(proj["experimental_log_markdown"], encoding="utf-8")
         if prefs_md.strip():
             (raw_dir / "research_preferences.md").write_text(prefs_md, encoding="utf-8")
         if proj["figures"]:
@@ -1904,8 +2115,11 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
                 src = Path(fig["source_path"])
                 if not src.is_file():
                     raise RuntimeError(f"Attached figure file missing: {src}")
-                shutil.copy2(src, fig_dir / fig["file_name"])
-                fig_infos.append({"name": fig["file_name"], "caption": fig.get("caption", "")})
+                dest = fig_dir / src.name
+                if dest.name.casefold() == "info.json" or dest.exists():
+                    dest = _unique_path(fig_dir, src.stem + "_figure", src.suffix)
+                shutil.copy2(src, dest)
+                fig_infos.append({"name": dest.name, "caption": fig.get("caption", "")})
             (fig_dir / "info.json").write_text(json.dumps(fig_infos, ensure_ascii=False, indent=2), encoding="utf-8")
 
         writer_model = str(args.get("writer_model") or proj["writer_model"] or "auto")
@@ -1914,32 +2128,26 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         image_model = str(args.get("image_model") or proj["image_model"] or "auto")
         use_plotting = bool(args.get("use_plotting") if "use_plotting" in args else proj["use_plotting"])
         max_rounds = int(args.get("plotting_max_critic_rounds") or proj["plotting_max_critic_rounds"] or 3)
-        cutoff = str(args.get("research_cutoff") or proj["research_cutoff"] or datetime.now().strftime("%Y-%m"))
+        cutoff = str(args.get("research_cutoff") or proj["research_cutoff"] or _default_research_cutoff())
         title = proj["title"]
-
-        with ctx.connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO runs (
-                    id, project_id, status, current_stage, template_name,
-                    writer_model, reflection_model, use_plotting, run_dir,
-                    pdf_path, started_at
-                ) VALUES (?, ?, 'running', 'outline', ?, ?, ?, ?, ?, NULL, ?)
-                """,
-                (run_id, project_id, template_name, writer_model, reflection_model, 1 if use_plotting else 0, str(out_dir), _now_iso()),
-            )
+        job_id = _new_job_id("paper_run")
     else:
         if not raw_dir_arg:
             raise RuntimeError("Provide either `project_id` or `raw_materials_dir`.")
         raw_dir = Path(os.path.expanduser(raw_dir_arg)).resolve()
         if not raw_dir.is_dir():
             raise RuntimeError(f"raw_materials_dir not found: {raw_dir}")
+        for filename in (idea_filename, experimental_log_filename):
+            if filename in {".", ".."} or "/" in filename or "\\" in filename:
+                raise RuntimeError("Research input filenames must be relative filenames inside raw_materials_dir.")
+            if not (raw_dir / filename).is_file():
+                raise RuntimeError(f"Research input not found: {raw_dir / filename}")
         template_name = template_arg or "cvpr2025"
         template_dir = Path(os.path.expanduser(latex_tpl_arg)).resolve() if latex_tpl_arg else (repo / "templates" / template_name)
         if not template_dir.is_dir():
             raise RuntimeError(f"LaTeX template directory not found: {template_dir}")
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        out_dir = Path(os.path.expanduser(str(args.get("output_dir") or (ctx.output_root_dir / f"paper_run_{stamp}")))).resolve()
+        out_dir = Path(os.path.expanduser(str(args.get("output_dir") or (ctx.output_root_dir / f"paper_run_{stamp}_{uuid.uuid4().hex[:8]}")))).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
         writer_model = str(args.get("writer_model") or "auto")
         reflection_model = str(args.get("reflection_model") or "auto")
@@ -1947,7 +2155,7 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         image_model = str(args.get("image_model") or "auto")
         use_plotting = bool(args.get("use_plotting", False))
         max_rounds = int(args.get("plotting_max_critic_rounds") or 3)
-        cutoff = str(args.get("research_cutoff") or datetime.now().strftime("%Y-%m"))
+        cutoff = str(args.get("research_cutoff") or _default_research_cutoff())
         title = template_name
 
     cmd = [
@@ -1961,9 +2169,9 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         "--latex_template_dir",
         str(template_dir),
         "--idea_filename",
-        str(args.get("idea_filename") or "idea_sparse.md"),
+        idea_filename,
         "--experimental_log_filename",
-        str(args.get("experimental_log_filename") or "experimental_log.md"),
+        experimental_log_filename,
         "--writer_model_name",
         writer_model,
         "--reflection_model_name",
@@ -1992,20 +2200,59 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
             if not v or str(v).strip().lower() == "auto":
                 continue
             key_str = str(k).strip().upper()
-            env_name = key_str if key_str.startswith("PO_") else f"PO_TASK_MODEL_{key_str}"
+            if key_str.startswith("PO_TASK_MODEL_"):
+                key_str = key_str.removeprefix("PO_TASK_MODEL_")
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]*", key_str):
+                continue
+            env_name = f"PO_TASK_MODEL_{key_str}"
             extra_env[env_name] = str(v).strip()
 
-    meta = _spawn_background_job(
-        ctx,
-        kind="paper_run",
-        cmd=cmd,
-        cwd=repo,
-        run_dir=out_dir,
-        run_id=run_id,
-        use_plotting=use_plotting,
-        extra_env=extra_env,
-        title=title,
-    )
+    try:
+        options_file = out_dir / _RUN_OPTION_FILE
+        if not resume or not options_file.is_file():
+            _write_job_json(options_file, {
+                "writer_model": writer_model, "reflection_model": reflection_model,
+                "plotting_model": plotting_model, "image_model": image_model, "use_plotting": use_plotting,
+                "plotting_max_critic_rounds": max_rounds, "research_cutoff": cutoff,
+                "latex_template_dir": str(template_dir) if latex_tpl_arg else "",
+                "idea_filename": idea_filename, "experimental_log_filename": experimental_log_filename,
+                "step_model_overrides": extra_env,
+            })
+        if project_id:
+            with ctx.connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO runs (
+                        id, project_id, status, current_stage, template_name,
+                        writer_model, reflection_model, use_plotting, run_dir,
+                        pdf_path, started_at
+                    ) VALUES (?, ?, 'running', 'outline', ?, ?, ?, ?, ?, NULL, ?)
+                    """,
+                    (run_id, project_id, template_name, writer_model, reflection_model,
+                     int(use_plotting), str(out_dir), _now_iso()),
+                )
+                conn.execute("INSERT INTO mcp_run_attempts (run_id, job_id) VALUES (?, ?)", (run_id, job_id))
+        meta = _spawn_background_job(
+            ctx,
+            kind="paper_run",
+            cmd=cmd,
+            cwd=repo,
+            run_dir=out_dir,
+            run_id=run_id,
+            use_plotting=use_plotting,
+            extra_env=extra_env,
+            title=title,
+            job_id=job_id,
+        )
+    except Exception as exc:
+        if run_id and not existing_run_id:
+            with ctx.connect() as conn:
+                conn.execute(
+                    "UPDATE runs SET status = 'failed', finished_at = ?, error_message = ? WHERE id = ? AND status = 'running'",
+                    (_now_iso(), _redact_text(str(exc), ctx.secrets), run_id),
+                )
+                conn.execute("DELETE FROM mcp_run_attempts WHERE run_id = ? AND job_id = ?", (run_id, job_id))
+        raise
     return {
         "ok": True,
         "job_id": meta["job_id"],
@@ -2021,22 +2268,23 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
 def tool_job_manage(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "list").strip().lower()
     jroot = _jobs_dir(ctx)
-    tail_lines = max(1, int(args.get("tail_lines") or 80))
+    tail_lines = max(1, min(5000, int(args.get("tail_lines") or 80)))
 
     if action == "list":
         jobs = []
-        for mf in sorted(jroot.glob("*/meta.json"), reverse=True):
+        for mf in _recent_job_files(ctx, 30):
             try:
                 meta = json.loads(mf.read_text(encoding="utf-8"))
                 jobs.append(_inspect_job(ctx, meta, tail_lines=12))
             except Exception:
                 continue
-        return {"ok": True, "jobs": jobs[:30]}
+        return {"ok": True, "jobs": jobs}
 
     job_id = str(args.get("job_id") or "").strip()
-    if not job_id:
-        raise RuntimeError("`job_id` is required")
-    mf = jroot / job_id / "meta.json"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", job_id):
+        raise RuntimeError("A valid `job_id` is required")
+    jdir = jroot / job_id
+    mf = jdir / "meta.json"
     if not mf.is_file():
         raise RuntimeError(f"Job not found: {job_id}")
     meta = json.loads(mf.read_text(encoding="utf-8"))
@@ -2045,26 +2293,36 @@ def tool_job_manage(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]
         return {"ok": True, **_inspect_job(ctx, meta, tail_lines=tail_lines)}
 
     if action == "stop":
+        status = _inspect_job(ctx, meta, tail_lines=30)
+        if not status["alive"]:
+            return {"ok": True, **status}
+        if meta.get("managed"):
+            (jdir / "stop").touch()
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline and not (jdir / "result.json").is_file():
+                time.sleep(0.1)
+            return {"ok": True, **_inspect_job(ctx, meta, tail_lines=30)}
         pid = int(meta.get("pid") or 0)
         if _pid_alive(pid):
-            try:
-                os.killpg(pid, signal.SIGTERM)
-            except OSError:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            else:
                 try:
-                    os.kill(pid, signal.SIGTERM)
-                except OSError:
+                    os.killpg(pid, signal.SIGTERM)
+                except ProcessLookupError:
                     pass
-            deadline = time.time() + 2.0
-            while time.time() < deadline and _pid_alive(pid):
-                time.sleep(0.2)
-            if _pid_alive(pid):
-                try:
-                    os.killpg(pid, signal.SIGKILL)
-                except OSError:
-                    pass
-        meta["stopped"] = True
-        meta["stopped_at"] = _now_iso()
-        mf.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and _pid_alive(pid):
+                    time.sleep(0.2)
+                if _pid_alive(pid):
+                    try:
+                        os.killpg(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            meta["stopped"] = True
+            meta["stopped_at"] = _now_iso()
+            _write_job_json(mf, meta)
         return {"ok": True, **_inspect_job(ctx, meta, tail_lines=30)}
 
     raise RuntimeError(f"Unsupported job action: {action}")
@@ -5765,8 +6023,8 @@ def _write_dotenv_values(path: Path, updates: Dict[str, str]) -> None:
     except OSError as exc:
         raise RuntimeError(f"Cannot read {path}: {exc}")
     left = dict(updates)
-    for i, line in enumerate(lines):
-        m = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
+    for i in range(len(lines) - 1, -1, -1):
+        m = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", lines[i])
         if m and m.group(1) in left:
             lines[i] = f"{m.group(1)}={left.pop(m.group(1))}"
     if left:
@@ -5902,7 +6160,7 @@ def _build_ui_snapshot_payload(ctx: RuntimeContext, args: Dict[str, Any]) -> Dic
         lib_preview = [dict(r) for r in lib_rows]
 
     jobs: List[Dict[str, Any]] = []
-    for mf in sorted(_jobs_dir(ctx).glob("*/meta.json"), reverse=True)[:15]:
+    for mf in _recent_job_files(ctx, 15):
         try:
             meta = json.loads(mf.read_text(encoding="utf-8"))
             jobs.append(_inspect_job(ctx, meta, tail_lines=8))
@@ -6213,6 +6471,8 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
         _schema({
             "project_id": {"type": "string", "description": "Existing SQLite project_id to materialize materials from"},
             "raw_materials_dir": {"type": "string", "description": "Alternative raw_materials directory when not using project_id"},
+            "idea_filename": {"type": "string", "description": "Idea filename for raw_materials_dir (default: idea_sparse.md)"},
+            "experimental_log_filename": {"type": "string", "description": "Experiment log filename for raw_materials_dir (default: experimental_log.md)"},
             "template_name": {"type": "string", "description": "Template folder name e.g. cvpr2025, journal-nature, math-modeling-mcm"},
             "latex_template_dir": {"type": "string", "description": "Explicit template directory path (overrides template_name)"},
             "output_dir": {"type": "string", "description": "Custom output run directory"},
@@ -6917,7 +7177,10 @@ def _handle_request(ctx: RuntimeContext, req: Dict[str, Any]) -> Optional[Dict[s
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="PaperOrchestra Studio zero-dependency MCP stdio server")
     parser.add_argument("--self-check", action="store_true", help="Print environment summary and exit")
+    parser.add_argument("--background-job", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.background_job is not None:
+        return _run_background_job(args.background_job)
 
     # MCP stdio is UTF-8. On Windows a piped stdout defaults to the ANSI code page,
     # which cannot encode CJK text and would crash the first non-ASCII reply.

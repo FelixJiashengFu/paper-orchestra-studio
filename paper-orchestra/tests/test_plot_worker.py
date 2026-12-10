@@ -17,12 +17,15 @@ import base64
 import builtins
 import contextlib
 import io
+import json
 import os
+from pathlib import Path
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -33,6 +36,7 @@ from PIL import Image  # noqa: E402
 
 import utils.paper_banana_utils as pbu  # noqa: E402
 from utils.paper_banana_utils import execute_plot_code_worker  # noqa: E402
+from methods.agents import plotting_agent  # noqa: E402
 
 
 def image_size(b64):
@@ -41,6 +45,30 @@ def image_size(b64):
 
 def darkest(b64):
     return Image.open(io.BytesIO(base64.b64decode(b64))).convert("L").getextrema()[0]
+
+
+class PlotArtifactTests(unittest.TestCase):
+    def test_model_labels_get_distinct_portable_filenames(self):
+        labels = ("Accuracy:`Model`", "Accuracy Model", "CON")
+        image = base64.b64encode(b"image bytes").decode("ascii")
+
+        def plot(plan, *args):
+            return {"figure_id": plan["figure_id"], "base64_img": image}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            outline = root / "outline.json"
+            outline.write_text(json.dumps({"plotting_plan": [{"figure_id": name} for name in labels]}))
+            with mock.patch.object(plotting_agent, "process_single_figure", side_effect=plot):
+                results = plotting_agent.PlottingAgent().run(
+                    str(outline), directory, str(root / "plotting_results.json")
+                )
+            self.assertEqual(
+                {result["image_path"] for result in results},
+                {"figures/accuracy_model.jpg", "figures/accuracy_model_2.jpg", "figures/figure_con.jpg"},
+            )
+            for result in results:
+                self.assertEqual((root / result["image_path"]).read_bytes(), b"image bytes")
 
 
 class PlotWorkerTests(unittest.TestCase):

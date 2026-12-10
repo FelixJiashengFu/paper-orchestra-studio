@@ -20,7 +20,17 @@ import { ResearchStudioView } from "./components/ResearchStudioView";
 import { RunsView } from "./components/RunsView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
+import {
+  SEARCH_ICON,
+  SIDEBAR_ICON,
+  STUDIO_VIEWS,
+  StudioCommandDialog,
+  StudioIcon,
+  VIEW_IDS,
+  type StudioCommand,
+} from "./components/StudioNavigation";
 import { WorkspaceView } from "./components/WorkspaceView";
+import { useProjectDraft } from "./useProjectDraft";
 import type {
   EnvironmentStatus,
   NavTab,
@@ -31,15 +41,6 @@ import type {
   WorkspaceHandoff,
 } from "./types";
 
-const VIEW_LABELS: Record<NavTab, string> = {
-  workspace: "工作台",
-  studio: "科研工坊",
-  library: "文献与图谱",
-  runs: "运行与日志",
-  artifacts: "成果与 PDF",
-  settings: "环境与算力",
-};
-
 const STAGE_LABELS: Record<string, string> = {
   outline: "大纲",
   literature: "文献",
@@ -49,28 +50,36 @@ const STAGE_LABELS: Record<string, string> = {
   completed: "收尾",
 };
 
+const SIDEBAR_PREF = "paper-orchestra.sidebar-collapsed";
+
+function readSidebarPref() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_PREF) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("workspace");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [project, setProject] = useState<Project | null>(null);
-  const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving">("saved");
+  const [projectLoading, setProjectLoading] = useState(true);
+  const [projectError, setProjectError] = useState("");
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [logs, setLogs] = useState<RunLogEntry[]>([]);
   const [envStatus, setEnvStatus] = useState<EnvironmentStatus | null>(null);
+  const [envCheckFailed, setEnvCheckFailed] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarPref);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [runPending, setRunPending] = useState(false);
 
   const selectedProjectIdRef = useRef<string | null>(null);
   const selectedRunIdRef = useRef<string | null>(null);
-  const saveTimerRef = useRef<number | null>(null);
-  const latestProjectRef = useRef<Project | null>(null);
-  const saveStateRef = useRef(saveState);
-
-  selectedProjectIdRef.current = selectedProjectId;
-  selectedRunIdRef.current = selectedRunId;
-  latestProjectRef.current = project;
-  saveStateRef.current = saveState;
+  const projectsRequest = useRef(0);
+  const runPendingRef = useRef(false);
 
   const showToast = useCallback((msg: string, isError = false) => {
     setToast({ msg, isError });
@@ -78,6 +87,42 @@ export function App() {
       setToast((prev) => (prev?.msg === msg ? null : prev));
     }, 3500);
   }, []);
+
+  const {
+    project, saveState, latestProject, status, replaceProject, enqueue, applySavedProject, flush, editProject,
+  } = useProjectDraft(showToast);
+
+  const handleProjectChange = editProject;
+
+  const selectRun = useCallback((runId: string | null) => {
+    if (selectedRunIdRef.current === runId) return;
+    selectedRunIdRef.current = runId;
+    setSelectedRunId(runId);
+    setLogs([]);
+  }, []);
+
+  const selectProject = useCallback((id: string | null, existing?: Project) => {
+    if (id === selectedProjectIdRef.current) return;
+    selectedProjectIdRef.current = id;
+    setSelectedProjectId(id);
+    replaceProject(existing ?? null);
+    setProjectLoading(id !== null && !existing);
+    setProjectError("");
+    setRuns([]);
+    selectRun(null);
+  }, [replaceProject, selectRun]);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((collapsed) => !collapsed);
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_PREF, sidebarCollapsed ? "1" : "0");
+    } catch {
+      // A blocked datastore does not prevent using the current window.
+    }
+  }, [sidebarCollapsed]);
 
   /**
    * "导出 Overleaf 包": asks where to save, zips the run's final LaTeX sources
@@ -114,69 +159,79 @@ export function App() {
     try {
       const st = await api.checkEnvironment();
       setEnvStatus(st);
+      setEnvCheckFailed(false);
     } catch {
-      // ignore initial check errors
+      setEnvCheckFailed(true);
     }
   }, []);
 
-  const refreshProjects = useCallback(async (preferId?: string) => {
+  const refreshProjects = useCallback(async () => {
+    const request = ++projectsRequest.current;
     const list = await api.listProjects();
+    if (request !== projectsRequest.current) return;
     setProjects(list);
-    setSelectedProjectId((curr) => {
-      if (preferId && list.some((p) => p.id === preferId)) return preferId;
-      if (curr && list.some((p) => p.id === curr)) return curr;
-      return list[0]?.id ?? null;
+    await enqueue(async () => {
+      if (request !== projectsRequest.current) return;
+      const current = selectedProjectIdRef.current;
+      if (list.some((p) => p.id === current)) return;
+      if (current && status.current !== "saved") return;
+      selectProject(list[0]?.id ?? null);
+      if (list.length === 0) setProjectLoading(false);
     });
-  }, []);
+  }, [enqueue, selectProject, status]);
+
+  const refreshProjectList = useCallback(() => {
+    void refreshProjects().catch((error) => showToast(String(error), true));
+  }, [refreshProjects, showToast]);
 
   const refreshRunsForProject = useCallback(async (projectId: string, preferRunId?: string) => {
     const list = await api.listRuns(projectId);
+    if (selectedProjectIdRef.current !== projectId) return;
     setRuns(list);
-    setSelectedRunId((curr) => {
-      if (preferRunId && list.some((r) => r.id === preferRunId)) return preferRunId;
-      if (curr && list.some((r) => r.id === curr)) return curr;
-      return list[0]?.id ?? null;
-    });
-  }, []);
+    const preferred = list.find((r) => r.id === preferRunId);
+    const current = list.find((r) => r.id === selectedRunIdRef.current);
+    selectRun((preferred ?? current ?? list[0])?.id ?? null);
+  }, [selectRun]);
 
   // Initial bootstrap
   useEffect(() => {
-    refreshEnv();
-    refreshProjects();
+    void refreshEnv();
+    void refreshProjects().catch((error) => {
+      setProjectLoading(false);
+      setProjectError(`读取项目列表失败：${error}`);
+    });
   }, [refreshEnv, refreshProjects]);
 
   useEffect(() => {
     const view = listen<NavTab>("paper-orchestra-show-view", ({ payload }) => {
-      if (Object.prototype.hasOwnProperty.call(VIEW_LABELS, payload)) {
+      if (Object.prototype.hasOwnProperty.call(STUDIO_VIEWS, payload)) {
         setActiveTab(payload);
-        void refreshProjects().catch((error) => showToast(String(error), true));
+        refreshProjectList();
       }
     });
     const updated = listen<string>("paper-orchestra-project-updated", async ({ payload: id }) => {
       try {
         await refreshProjects();
-        if (id !== selectedProjectIdRef.current || saveStateRef.current !== "saved") return;
-        const current = await api.getProject(id);
-        if (id === selectedProjectIdRef.current && saveStateRef.current === "saved") setProject(current);
+        await enqueue(async () => {
+          if (id !== selectedProjectIdRef.current || status.current !== "saved") return;
+          const current = await api.getProject(id);
+          if (id === selectedProjectIdRef.current && status.current === "saved") replaceProject(current);
+        });
       } catch (error) {
         showToast(String(error), true);
       }
     });
+    const unlistenView = view.catch(() => undefined);
+    const unlistenUpdated = updated.catch(() => undefined);
     return () => {
-      void view.then((unlisten) => unlisten()).catch(() => {});
-      void updated.then((unlisten) => unlisten()).catch(() => {});
+      void unlistenView.then((unlisten) => unlisten?.());
+      void unlistenUpdated.then((unlisten) => unlisten?.());
     };
-  }, [refreshProjects, showToast]);
+  }, [enqueue, refreshProjectList, refreshProjects, replaceProject, showToast, status]);
 
   // Load selected project details & runs
   useEffect(() => {
-    if (!selectedProjectId) {
-      setProject(null);
-      setRuns([]);
-      setSelectedRunId(null);
-      setLogs([]);
-      return;
-    }
+    if (!selectedProjectId) return;
 
     let cancelled = false;
     async function load() {
@@ -186,53 +241,74 @@ export function App() {
           api.getProject(selectedProjectId),
           api.listRuns(selectedProjectId),
         ]);
-        if (cancelled) return;
-        setProject(proj);
-        setSaveState("saved");
-        setRuns(runList);
-        setSelectedRunId(runList[0]?.id ?? null);
+        if (cancelled || selectedProjectIdRef.current !== selectedProjectId) return;
+        if (!latestProject.current) replaceProject(proj);
+        setRuns((current) => {
+          const listedIds = new Set(runList.map((run) => run.id));
+          return [...current.filter((run) => !listedIds.has(run.id)), ...runList];
+        });
+        if (!selectedRunIdRef.current) selectRun(runList[0]?.id ?? null);
+        setProjectLoading(false);
+        setProjectError("");
       } catch (e) {
-        showToast(`加载项目失败: ${e}`, true);
+        if (cancelled) return;
+        setProjectLoading(false);
+        setProjectError(`加载项目失败：${e}`);
       }
     }
     load();
     return () => {
       cancelled = true;
     };
-  }, [selectedProjectId, showToast]);
+  }, [latestProject, replaceProject, selectRun, selectedProjectId]);
 
   // Load persisted logs when selected run changes
   useEffect(() => {
-    if (!selectedRunId) {
-      setLogs([]);
-      return;
-    }
+    if (!selectedRunId) return;
     let cancelled = false;
     api
       .getRunLogs(selectedRunId, 0, 10000)
       .then((rows) => {
-        if (!cancelled) setLogs(rows);
+        if (cancelled || selectedRunIdRef.current !== selectedRunId) return;
+        setLogs((live) => {
+          const key = (row: RunLogEntry) => JSON.stringify([row.createdAt, row.stage, row.line]);
+          const persistedCounts = new Map<string, number>();
+          for (const row of rows) {
+            const id = key(row);
+            persistedCounts.set(id, (persistedCounts.get(id) ?? 0) + 1);
+          }
+          const appended = live.filter((row) => {
+            const id = key(row);
+            const duplicates = persistedCounts.get(id) ?? 0;
+            if (duplicates > 0) persistedCounts.set(id, duplicates - 1);
+            return duplicates === 0;
+          });
+          return [...rows, ...appended];
+        });
       })
-      .catch(() => {
-        if (!cancelled) setLogs([]);
+      .catch((error) => {
+        if (!cancelled) showToast(`读取历史日志失败：${error}`, true);
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedRunId]);
+  }, [selectedRunId, showToast]);
 
   // Live Tauri events for streaming logs & status updates
   useEffect(() => {
+    let disposed = false;
+    let logId = 0;
     let unlistenLog: (() => void) | null = null;
     let unlistenStatus: (() => void) | null = null;
 
     api
       .onRunLog((payload) => {
-        if (payload.runId === selectedRunIdRef.current) {
+        if (!disposed && payload.runId === selectedRunIdRef.current) {
+          const id = --logId;
           setLogs((prev) => [
             ...prev,
             {
-              id: Date.now() + Math.random(),
+              id,
               runId: payload.runId,
               stage: payload.stage,
               line: payload.line,
@@ -242,11 +318,14 @@ export function App() {
         }
       })
       .then((fn) => {
-        unlistenLog = fn;
-      });
+        if (disposed) fn();
+        else unlistenLog = fn;
+      })
+      .catch(() => {});
 
     api
       .onRunStatus((payload) => {
+        if (disposed) return;
         const updated = payload.run;
         if (updated.projectId === selectedProjectIdRef.current) {
           setRuns((prev) => {
@@ -257,7 +336,7 @@ export function App() {
             return [updated, ...prev];
           });
         }
-        refreshProjects();
+        refreshProjectList();
         if (updated.status === "succeeded") {
           showToast("论文生成完成！可在「成果与 PDF」中预览或导出。");
         } else if (updated.status === "failed") {
@@ -265,138 +344,96 @@ export function App() {
         }
       })
       .then((fn) => {
-        unlistenStatus = fn;
-      });
+        if (disposed) fn();
+        else unlistenStatus = fn;
+      })
+      .catch(() => {});
 
     return () => {
+      disposed = true;
       unlistenLog?.();
       unlistenStatus?.();
     };
-  }, [refreshProjects, showToast]);
+  }, [refreshProjectList, showToast]);
 
-  const persistProject = useCallback(
-    async (target: Project) => {
-      setSaveState("saving");
-      try {
-        const saved = await api.saveProject({
-          id: target.id,
-          expectedUpdatedAt: target.updatedAt,
-          title: target.title,
-          templateName: target.templateName,
-          writerModel: target.writerModel,
-          reflectionModel: target.reflectionModel,
-          plottingModel: target.plottingModel,
-          imageModel: target.imageModel,
-          researchCutoff: target.researchCutoff,
-          usePlotting: target.usePlotting,
-          plottingMaxCriticRounds: target.plottingMaxCriticRounds,
-          ideaMarkdown: target.ideaMarkdown,
-          experimentalLogMarkdown: target.experimentalLogMarkdown,
-        });
-        setProjects((prev) =>
-          prev.map((p) =>
-            p.id === saved.id
-              ? {
-                  ...p,
-                  title: saved.title,
-                  templateName: saved.templateName,
-                  writerModel: saved.writerModel,
-                  usePlotting: saved.usePlotting,
-                  updatedAt: saved.updatedAt,
-                }
-              : p
-          )
-        );
-        setProject((current) =>
-          current?.id === saved.id && current.updatedAt === target.updatedAt
-            ? { ...current, updatedAt: saved.updatedAt }
-            : current
-        );
-        if (latestProjectRef.current === target) setSaveState("saved");
-        return saved;
-      } catch (e) {
-        setSaveState("dirty");
-        showToast(`保存失败: ${e}`, true);
-        throw e;
-      }
-    },
-    [showToast]
-  );
+  useEffect(() => {
+    if (!project || saveState !== "saved") return;
+    setProjects((current) => current.map((item) =>
+      item.id === project.id
+        ? {
+            ...item,
+            title: project.title,
+            templateName: project.templateName,
+            writerModel: project.writerModel,
+            usePlotting: project.usePlotting,
+            updatedAt: project.updatedAt,
+          }
+        : item
+    ));
+  }, [project, saveState]);
 
-  function handleProjectChange(patch: Partial<Project>) {
-    setProject((prev) => {
-      if (!prev) return prev;
-      const next = { ...prev, ...patch };
-      latestProjectRef.current = next;
-      setSaveState("dirty");
+  const handleFlushSave = useCallback(() => {
+    void enqueue(flush).catch((error) => showToast(String(error), true));
+  }, [enqueue, flush, showToast]);
 
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-      }
-      saveTimerRef.current = window.setTimeout(() => {
-        if (latestProjectRef.current?.id === next.id) {
-          persistProject(latestProjectRef.current);
-        }
-      }, 500);
+  const handleSelectProject = useCallback((id: string) => {
+    if (id === selectedProjectIdRef.current) return;
+    void enqueue(async () => {
+      await flush();
+      selectProject(id);
+    }).catch((error) => showToast(String(error), true));
+  }, [enqueue, flush, selectProject, showToast]);
 
-      return next;
+  function handleCreateProject() {
+    void enqueue(async () => {
+      await flush();
+      const defaultTpl = envStatus?.templates[0] ?? "cvpr2025";
+      const created = await api.createProject("新研究论文项目", defaultTpl);
+      projectsRequest.current++;
+      selectProject(created.id, created);
+      setActiveTab("workspace");
+      showToast("已创建新项目");
+    }).then(refreshProjectList).catch((error) => showToast(String(error), true));
+  }
+
+  function handleDeleteProject(id: string, title: string) {
+    if (!window.confirm(`确定删除项目「${title}」及其 SQLite 运行日志吗？已生成的文件将保留。`)) return;
+    void enqueue(async () => {
+      await flush();
+      await api.deleteProject(id);
+      projectsRequest.current++;
+      setProjects((current) => current.filter((item) => item.id !== id));
+      if (selectedProjectIdRef.current === id) selectProject(null);
+      showToast("已删除项目");
+    }).then(refreshProjectList).catch((error) => showToast(String(error), true));
+  }
+
+  async function mutateFigures<T>(projectId: string, action: () => Promise<T>): Promise<T> {
+    return enqueue(async () => {
+      if (selectedProjectIdRef.current !== projectId) throw new Error("请在当前项目中编辑附件。");
+      const before = await flush();
+      if (!before || before.id !== projectId) throw new Error("请在当前项目中编辑附件。");
+      const result = await action();
+      const saved = await api.getProject(projectId);
+      applySavedProject(before, saved);
+      return result;
     });
-  }
-
-  async function handleFlushSave() {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    if (latestProjectRef.current && saveStateRef.current !== "saved") {
-      await persistProject(latestProjectRef.current);
-    }
-  }
-
-  async function handleCreateProject() {
-    await handleFlushSave();
-    const defaultTpl = envStatus?.templates[0] ?? "cvpr2025";
-    const created = await api.createProject("新研究论文项目", defaultTpl);
-    await refreshProjects(created.id);
-    setActiveTab("workspace");
-    showToast("已创建新项目");
-  }
-
-  async function handleDeleteProject(id: string, title: string) {
-    if (!window.confirm(`确定删除项目「${title}」及其 SQLite 运行日志吗？（不会删除已生成目录中的 PDF 文件）`)) {
-      return;
-    }
-    await api.deleteProject(id);
-    await refreshProjects();
-    showToast("已删除项目");
   }
 
   async function handleAddFigure(sourcePath: string, caption: string) {
     if (!project) return;
-    const fig = await api.addProjectFigure(project.id, sourcePath, caption);
-    setProject((prev) => (prev ? { ...prev, figures: [...prev.figures, fig] } : prev));
-    showToast(`已添加附件: ${fig.fileName}`);
+    const fig = await mutateFigures(project.id, () => api.addProjectFigure(project.id, sourcePath, caption));
+    showToast(`已添加附件：${fig.fileName}`);
   }
 
   async function handleUpdateFigureCaption(figureId: string, caption: string) {
-    setProject((prev) =>
-      prev
-        ? {
-            ...prev,
-            figures: prev.figures.map((f) => (f.id === figureId ? { ...f, caption } : f)),
-          }
-        : prev
-    );
-    await api.updateProjectFigureCaption(figureId, caption);
+    if (!project) return;
+    await mutateFigures(project.id, () => api.updateProjectFigureCaption(figureId, caption));
   }
 
   async function handleDeleteFigure(figureId: string) {
-    await api.deleteProjectFigure(figureId);
-    setProject((prev) =>
-      prev
-        ? { ...prev, figures: prev.figures.filter((f) => f.id !== figureId) }
-        : prev
-    );
+    if (!project) return;
+    await mutateFigures(project.id, () => api.deleteProjectFigure(figureId));
   }
 
   const activeRunForProject = useMemo(
@@ -417,24 +454,41 @@ export function App() {
     return s;
   }, [runs]);
 
+  async function openRun(action: () => Promise<RunRecord>, projectId: string, message: string) {
+    if (runPendingRef.current) return;
+    runPendingRef.current = true;
+    setRunPending(true);
+    try {
+      await enqueue(async () => {
+        await flush();
+        if (selectedProjectIdRef.current !== projectId) return;
+        const run = await action();
+        setRuns((current) => current.some((item) => item.id === run.id) ? current : [run, ...current]);
+        selectRun(run.id);
+        setActiveTab("runs");
+        showToast(message);
+        await refreshRunsForProject(projectId, run.id);
+      });
+    } catch (error) {
+      showToast(String(error), true);
+    } finally {
+      runPendingRef.current = false;
+      setRunPending(false);
+    }
+  }
+
   async function handleStartRun() {
     if (!project) return;
+    if (!project.ideaMarkdown.trim() || !project.experimentalLogMarkdown.trim()) {
+      setActiveTab("workspace");
+      showToast("请先填写研究思路和实验记录。", true);
+      return;
+    }
     if (envStatus?.providersJsonError) {
-      // Python cannot resolve any model with a broken providers.json.
       showToast(`providers.json 有误，运行会失败：${envStatus.providersJsonError}`, true);
       return;
     }
-    await handleFlushSave();
-    try {
-      const started = await api.startRun(project.id);
-      await refreshRunsForProject(project.id, started.id);
-      setSelectedRunId(started.id);
-      setLogs([]);
-      setActiveTab("runs");
-      showToast("PaperOrchestra 流水线已启动");
-    } catch (e) {
-      showToast(`${e}`, true);
-    }
+    await openRun(() => api.startRun(project.id), project.id, "PaperOrchestra 流水线已启动");
   }
 
   async function handleStopRun(runId: string) {
@@ -442,62 +496,157 @@ export function App() {
       await api.stopRun(runId);
       showToast("已发送停止信号");
     } catch (e) {
-      showToast(`停止失败: ${e}`, true);
+      showToast(`停止失败：${e}`, true);
     }
   }
 
   async function handleResumeRun(runId: string) {
-    await handleFlushSave();
-    try {
-      const resumed = await api.resumeRun(runId);
-      if (project) await refreshRunsForProject(project.id, resumed.id);
-      setSelectedRunId(resumed.id);
-      setLogs([]);
-      setActiveTab("runs");
-      showToast("已从最近断点恢复继续执行 (Loop Resume)");
-    } catch (e) {
-      showToast(`断点续跑失败: ${e}`, true);
-    }
+    if (!project) return;
+    await openRun(() => api.resumeRun(runId), project.id, "已从最近断点恢复执行");
   }
 
   async function handleApplyHandoff(handoff: WorkspaceHandoff) {
-    await handleFlushSave();
-    const templates = envStatus?.templates ?? [];
-    const targetTpl = templates.includes(handoff.recommendedTemplate)
-      ? handoff.recommendedTemplate
-      : project?.templateName || templates[0] || "cvpr2025";
-    const targetProject =
-      project ??
-      (await api.createProject(handoff.title || "科研工坊导入课题", targetTpl));
-    const updated: Project = {
-      ...targetProject,
-      title: handoff.title || targetProject.title,
-      templateName: targetTpl,
-      ideaMarkdown: handoff.ideaMarkdown || targetProject.ideaMarkdown,
-      experimentalLogMarkdown: handoff.experimentalLogMarkdown || targetProject.experimentalLogMarkdown,
-    };
-    const saved = await persistProject(updated);
-    for (const figPath of handoff.figurePaths || []) {
-      try {
-        const fig = await api.addProjectFigure(saved.id, figPath, "Generated in Research Studio");
-        saved.figures.push(fig);
-      } catch {
-        // Ignore duplicate or missing optional figures
+    await enqueue(async () => {
+      const before = await flush();
+      const templates = envStatus?.templates ?? [];
+      const targetTpl = templates.includes(handoff.recommendedTemplate)
+        ? handoff.recommendedTemplate
+        : before?.templateName || templates[0] || "cvpr2025";
+      if (!before) {
+        const created = await api.createProject(handoff.title || "科研工坊导入课题", targetTpl);
+        projectsRequest.current++;
+        selectProject(created.id, created);
       }
-    }
-    setProject(saved);
-    setSelectedProjectId(saved.id);
-    await refreshProjects(saved.id);
-    setActiveTab("workspace");
-    showToast("已一键导入课题思路、实验记录与图表至论文工作台！");
+      editProject({
+        title: handoff.title || before?.title || "科研工坊导入课题",
+        templateName: targetTpl,
+        ideaMarkdown: handoff.ideaMarkdown || before?.ideaMarkdown || "",
+        experimentalLogMarkdown: handoff.experimentalLogMarkdown || before?.experimentalLogMarkdown || "",
+      });
+      const saved = await flush();
+      if (!saved) return;
+      let missingFigures = 0;
+      for (const figPath of handoff.figurePaths || []) {
+        try {
+          await api.addProjectFigure(saved.id, figPath, "Generated in Research Studio");
+        } catch {
+          missingFigures++;
+        }
+      }
+      if (handoff.figurePaths?.length) {
+        applySavedProject(saved, await api.getProject(saved.id));
+      }
+      setActiveTab("workspace");
+      showToast(missingFigures
+        ? `课题与实验记录已导入，${missingFigures} 个附件导入失败。`
+        : "已导入课题思路、实验记录和附件。", missingFigures > 0);
+    });
+    refreshProjectList();
   }
 
   async function handleDeleteRun(runId: string) {
     if (!project) return;
-    await api.deleteRun(runId);
-    await refreshRunsForProject(project.id);
-    await refreshProjects(project.id);
+    try {
+      await api.deleteRun(runId);
+      await refreshRunsForProject(project.id);
+      refreshProjectList();
+    } catch (error) {
+      showToast(String(error), true);
+    }
   }
+
+  function retryProjectLoad() {
+    setProjectError("");
+    setProjectLoading(true);
+    const id = selectedProjectIdRef.current;
+    if (id) {
+      void Promise.all([api.getProject(id), refreshRunsForProject(id)])
+        .then(([loaded]) => {
+          if (id !== selectedProjectIdRef.current) return;
+          replaceProject(loaded);
+          setProjectLoading(false);
+        })
+        .catch((error) => {
+          if (id !== selectedProjectIdRef.current) return;
+          setProjectLoading(false);
+          setProjectError(`加载项目失败：${error}`);
+        });
+    } else {
+      void refreshProjects().catch((error) => {
+        setProjectLoading(false);
+        setProjectError(`读取项目列表失败：${error}`);
+      });
+    }
+  }
+
+  function reloadActiveProject() {
+    const id = selectedProjectIdRef.current;
+    if (!id) return;
+    void enqueue(async () => {
+      if (selectedProjectIdRef.current !== id) return;
+      const draft = latestProject.current;
+      if (status.current !== "saved" && !window.confirm("重新载入会放弃未保存的项目编辑。继续？")) return;
+      const loaded = await api.getProject(id);
+      if (latestProject.current !== draft) {
+        showToast("载入期间有新的编辑，已保留当前稿件。");
+        return;
+      }
+      replaceProject(loaded);
+      setProjectError("");
+      showToast("已载入数据库中的项目版本");
+    }).catch((error) => showToast(`重新载入失败：${error}`, true));
+  }
+
+  useEffect(() => {
+    function handleShortcut(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || (!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey ||
+        event.isComposing || commandOpen) return;
+      const modal = Array.from(document.querySelectorAll('[aria-modal="true"], dialog[open]'))
+        .some((element) => element.getClientRects().length > 0);
+      if (modal) return;
+      const key = event.key.toLowerCase();
+      if (key === "k") {
+        event.preventDefault();
+        setCommandOpen(true);
+      } else if (key === "b") {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (key === "s" && latestProject.current &&
+        (activeTab === "workspace" || activeTab === "runs" || activeTab === "artifacts")) {
+        event.preventDefault();
+        handleFlushSave();
+      }
+    }
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [activeTab, commandOpen, handleFlushSave, latestProject, toggleSidebar]);
+
+  const shortcutModifier = /mac|iphone|ipad/i.test(navigator.platform) ? "⌘" : "Ctrl+";
+  const commands: StudioCommand[] = [
+    ...VIEW_IDS.map((id) => ({
+      id: `view-${id}`,
+      ...STUDIO_VIEWS[id],
+      run: () => setActiveTab(id),
+    })),
+    { id: "new-project", label: "新建项目", search: "new create project", run: handleCreateProject },
+    ...(project ? [{ id: "reload-project", label: "重新载入当前项目", search: "reload project", run: reloadActiveProject }] : []),
+    {
+      id: "toggle-sidebar",
+      label: sidebarCollapsed ? "展开侧栏" : "收起侧栏",
+      detail: `${shortcutModifier}B`,
+      icon: SIDEBAR_ICON,
+      run: toggleSidebar,
+    },
+    ...projects.map((item) => ({
+      id: item.id,
+      label: item.title || "未命名项目",
+      detail: item.templateName,
+      run: () => {
+        handleSelectProject(item.id);
+        setActiveTab("workspace");
+      },
+    })),
+  ];
 
   /** Settings, Studio and Library are cross-project pages (no project title box needed). */
   const projectHeader =
@@ -508,30 +657,40 @@ export function App() {
     : "";
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
       <Sidebar
+        collapsed={sidebarCollapsed}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         projects={projects}
         selectedProjectId={selectedProjectId}
-        onSelectProject={async (id) => {
-          await handleFlushSave();
-          setSelectedProjectId(id);
-        }}
+        onSelectProject={handleSelectProject}
         onCreateProject={handleCreateProject}
         onDeleteProject={handleDeleteProject}
         envStatus={envStatus}
+        envCheckFailed={envCheckFailed}
         runningProjectIds={runningProjectIds}
       />
 
-      <main className="main-area">
+      <main className="main-area" aria-label={STUDIO_VIEWS[activeTab].label}>
         <header className="topbar">
           <div className="topbar-title-group">
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              aria-label={sidebarCollapsed ? "展开侧栏" : "收起侧栏"}
+              aria-controls="sidebar-projects-and-environment"
+              aria-expanded={!sidebarCollapsed}
+              title={`${sidebarCollapsed ? "展开" : "收起"}侧栏（${shortcutModifier}B）`}
+              onClick={toggleSidebar}
+            >
+              <StudioIcon source={SIDEBAR_ICON} />
+            </button>
             <div className="topbar-heading">
               <div className="topbar-eyebrow">
                 {projectHeader && project ? (
                   <>
-                    <span>{VIEW_LABELS[activeTab]}</span>
+                    <span>{STUDIO_VIEWS[activeTab].label}</span>
                     <span className="topbar-eyebrow-sep" aria-hidden="true">
                       /
                     </span>
@@ -552,7 +711,7 @@ export function App() {
               ) : (
                 <div className="topbar-title">
                   {activeTab === "settings" || activeTab === "studio" || activeTab === "library"
-                    ? VIEW_LABELS[activeTab]
+                    ? STUDIO_VIEWS[activeTab].label
                     : "论文写作工作台"}
                 </div>
               )}
@@ -560,6 +719,17 @@ export function App() {
           </div>
 
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-ghost topbar-command"
+              onClick={() => setCommandOpen(true)}
+              aria-haspopup="dialog"
+              aria-label={`快速跳转（${shortcutModifier}K）`}
+              title={`快速跳转（${shortcutModifier}K）`}
+            >
+              <StudioIcon source={SEARCH_ICON} /> <span>快速跳转</span>
+              <kbd>{shortcutModifier}K</kbd>
+            </button>
             {!projectHeader && activeRunForProject && (
               <button
                 type="button"
@@ -592,7 +762,7 @@ export function App() {
                   className="btn btn-ghost"
                   onClick={handleFlushSave}
                   disabled={saveState === "saving"}
-                  title="立即保存到本地数据库"
+                  title={`保存到本地数据库（${shortcutModifier}S）`}
                 >
                   <Save size={14} strokeWidth={1.75} /> 保存
                 </button>
@@ -620,8 +790,9 @@ export function App() {
                     )}
                   </>
                 ) : (
-                  <button type="button" className="btn btn-primary" onClick={handleStartRun}>
-                    <Play size={13} fill="currentColor" /> 启动生成
+                  <button type="button" className="btn btn-primary" onClick={handleStartRun} disabled={runPending}>
+                    {runPending ? <Loader2 size={13} className="spin" /> : <Play size={13} fill="currentColor" />}
+                    {runPending ? "启动中…" : "启动生成"}
                   </button>
                 )}
               </>
@@ -637,6 +808,13 @@ export function App() {
             <SettingsView onEnvUpdated={refreshEnv} onToast={showToast} />
           ) : activeTab === "library" ? (
             <LibraryView activeProjectId={selectedProjectId} onToast={showToast} />
+          ) : projectError ? (
+            <div className="card empty-state" role="alert">
+              <p>{projectError}</p>
+              <button type="button" className="btn" onClick={retryProjectLoad}>重试</button>
+            </div>
+          ) : projectLoading && !project ? (
+            <div className="card empty-state" role="status">正在读取本地项目…</div>
           ) : !project ? (
             <div className="card empty-state empty-state-hero">
               <div className="empty-state-mark" aria-hidden="true">
@@ -652,6 +830,7 @@ export function App() {
             </div>
           ) : activeTab === "workspace" ? (
             <WorkspaceView
+              key={project.id}
               project={project}
               templates={envStatus?.templates ?? []}
               envStatus={envStatus}
@@ -660,19 +839,20 @@ export function App() {
               onUpdateFigureCaption={handleUpdateFigureCaption}
               onDeleteFigure={handleDeleteFigure}
               onEnvUpdated={refreshEnv}
+              onOpenSettings={() => setActiveTab("settings")}
               onToast={showToast}
             />
           ) : activeTab === "runs" ? (
             <RunsView
               runs={runs}
               selectedRunId={selectedRunId}
-              onSelectRun={setSelectedRunId}
+              onSelectRun={selectRun}
               logs={logs}
               onStopRun={handleStopRun}
               onResumeRun={handleResumeRun}
               onDeleteRun={handleDeleteRun}
               onOpenArtifacts={(runId) => {
-                setSelectedRunId(runId);
+                selectRun(runId);
                 setActiveTab("artifacts");
               }}
               onExportLatex={handleExportLatex}
@@ -682,6 +862,8 @@ export function App() {
           )}
         </section>
       </main>
+
+      <StudioCommandDialog open={commandOpen} onClose={() => setCommandOpen(false)} commands={commands} />
 
       {toast && (
         <div

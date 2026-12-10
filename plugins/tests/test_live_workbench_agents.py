@@ -7,15 +7,19 @@ workbench server's /api/agents endpoints must keep the panel's guards. Needs Nod
     python3 -m unittest discover -s plugins/tests -v
 """
 
+from concurrent.futures import ThreadPoolExecutor
+import hmac
 import http.client
 import json
 import os
 from pathlib import Path
 import shutil
 import socket
+from socketserver import StreamRequestHandler, ThreadingTCPServer
 import subprocess
 import sys
 import tempfile
+from threading import Event, Thread
 import time
 import unittest
 from unittest import mock
@@ -147,7 +151,8 @@ class WorkbenchServerTest(unittest.TestCase):
                    PAPER_ORCHESTRA_BACKEND_DIR=str(root / "backend"), PAPER_ORCHESTRA_PANEL_PORT=str(self.port))
         env.pop("PO_HOST_AGENT", None)
         env.pop("ANTIGRAVITY_DEFAULT_MODEL", None)
-        self.proc = subprocess.Popen([NODE, str(WORKBENCH / "server.mjs")], cwd=str(WORKBENCH), env=env,
+        self.env = env
+        self.proc = subprocess.Popen([NODE, str(WORKBENCH / "server.mjs")], cwd=str(WORKBENCH), env=self.env,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
         line = self.proc.stdout.readline()
         self.assertIn("#key=", line)
@@ -207,6 +212,67 @@ class WorkbenchServerTest(unittest.TestCase):
         self.assertTrue(agent_control.is_paused())
         self.assertEqual(agent_control.agent_override("antigravity")["model"], "gemini-4-neon-high")
         self.assertEqual(self.req("GET", "/api/agents/models?agent=nope", headers=jar)[0], 400)
+
+    def test_duplicate_panel_verifies_running_instance(self):
+        nonce = "a" * 48
+        status, proof, _ = self.req("GET", f"/api/instance?nonce={nonce}")
+        self.assertEqual(status, 200)
+        self.assertEqual(proof, hmac.digest(self.key.encode(), f"PaperOrchestra panel instance v1:{nonce}".encode(),
+                                            "sha256").hex())
+        self.assertEqual(self.req("GET", "/api/instance?nonce=wrong")[0], 400)
+        duplicate = subprocess.run([NODE, str(WORKBENCH / "server.mjs")], cwd=str(WORKBENCH), env=self.env,
+                                   capture_output=True, text=True, encoding="utf-8", timeout=10)
+        self.assertEqual(duplicate.returncode, 0, duplicate.stderr)
+        self.assertIn("control panel is already running", duplicate.stdout)
+
+    def test_overlapping_snapshot_requests_share_the_fresh_bridge_result(self):
+        status, _, cookie = self.req("POST", "/api/pair", {"token": self.key})
+        self.assertEqual(status, 200)
+        jar = {"Cookie": cookie.split(";", 1)[0]}
+        self.assertEqual(self.req("GET", "/api/run-details?runId=unknown")[0], 401)
+        self.assertEqual(self.req("GET", "/api/run-details?runId=unknown", headers=jar)[0], 404)
+        self.assertFalse(json.loads(self.req("GET", "/api/snapshot", headers=jar)[1])["status"]["connected"])
+
+        ping_received = Event()
+        release_ping = Event()
+
+        class StudioBridge(StreamRequestHandler):
+            def handle(self):
+                method = json.loads(self.rfile.readline())["method"]
+                replies = {
+                    "ping": {"connected": True},
+                    "submit": {"jobId": "job-1"},
+                    "job": {"state": "succeeded", "result": []},
+                    "list_jobs": [],
+                }
+                if method == "ping":
+                    ping_received.set()
+                    release_ping.wait(5)
+                self.wfile.write((json.dumps({"result": replies[method]}) + "\n").encode())
+
+        with ThreadingTCPServer(("127.0.0.1", 0), StudioBridge) as bridge:
+            thread = Thread(target=bridge.serve_forever, daemon=True)
+            thread.start()
+            try:
+                endpoint = Path(self.env["PAPER_ORCHESTRA_STUDIO_DATA_DIR"]) / "codex-bridge.json"
+                endpoint.write_text(json.dumps({"version": 1, "port": bridge.server_address[1], "token": "a" * 64}),
+                                    encoding="utf-8")
+                endpoint.chmod(0o600)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    first = pool.submit(self.req, "GET", "/api/snapshot", headers=jar)
+                    try:
+                        self.assertTrue(ping_received.wait(5))
+                        second = pool.submit(self.req, "GET", "/api/snapshot", headers=jar)
+                        with self.assertRaises(TimeoutError):
+                            second.result(timeout=0.15)
+                    finally:
+                        release_ping.set()
+                    snapshots = [json.loads(request.result(timeout=5)[1]) for request in (first, second)]
+                    self.assertEqual(snapshots[0], snapshots[1])
+                    self.assertTrue(snapshots[0]["status"]["connected"])
+            finally:
+                bridge.shutdown()
+                thread.join()
 
 
 if __name__ == "__main__":

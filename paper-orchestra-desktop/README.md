@@ -13,6 +13,14 @@ PaperOrchestra Studio 是一个 **Windows / macOS 桌面应用**，给 Google �
 
 ---
 
+## 面板导航
+
+- **快速跳转**把面板、项目和新建操作放在同一个搜索框。macOS 按 `⌘K`，Windows 或 Linux 按 `Ctrl+K`；方向键选择，回车打开，Esc 关闭。
+- **收起侧栏**保留六个面板入口，为稿件和图表腾出空间。macOS 按 `⌘B`，Windows 或 Linux 按 `Ctrl+B`。本机记住侧栏状态。
+- **生成准备**显示研究思路、实验记录和本机工具状态。点相应卡片补材料或检查环境。文献截止月份可留空以包括本月，指定月份时仅纳入此前发表的文献。
+
+面板遵循 Material 3 的语义色角色，导航图标由 Google Material Design Icons 提供。侧栏分组和工具栏层次参考 Apple 开源的 Swift‑DocC Render。桌面设置页的「开源界面资源」包含图标许可证。 [Google Material Design Icons](https://github.com/google/material-design-icons) · [Material Web](https://github.com/material-components/material-web) · [Swift‑DocC Render Navigator](https://github.com/apple/swift-docc-render/blob/main/src/components/Navigator.vue) · [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/sidebars)
+
 ## 工作原理
 
 整个项目由两个文件夹组成，建议放在一起：
@@ -400,7 +408,7 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 **需要先安装：**
 
-1. **Node.js 18 或更新版本**（<https://nodejs.org/>，选 LTS）；
+1. **Node.js 22.13 或更新版本**（<https://nodejs.org/>，选 LTS）；
 2. **Rust**（<https://rustup.rs/>，默认选项即可，使用 MSVC 工具链）；
 3. **Visual Studio C++ 生成工具**（<https://visualstudio.microsoft.com/visual-cpp-build-tools/>，勾选「使用 C++ 的桌面开发」）；
 4. **WebView2**：Windows 10/11 一般自带。
@@ -433,7 +441,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 
 ### macOS
 
-**需要先安装：** Xcode 命令行工具（`xcode-select --install`）、Rust（<https://rustup.rs/>）、Node.js 18+。
+**需要先安装：** Xcode 命令行工具（`xcode-select --install`）、Rust（<https://rustup.rs/>）、Node.js 22.13+。
 
 **打包：** 在终端进入 `paper-orchestra-desktop` 文件夹：
 

@@ -16,7 +16,10 @@ import argparse
 import sys
 import os
 import shutil
-from datetime import datetime
+import tempfile
+from contextlib import contextmanager
+from datetime import date, datetime
+from pathlib import Path
 
 
 def _mask_api_keys_in_output():
@@ -29,8 +32,102 @@ def _mask_api_keys_in_output():
         print(f"Warning: could not enable API key masking for the log ({type(e).__name__}); continuing.")
 
 
+def _default_research_cutoff(today):
+    next_month = date(today.year + (today.month == 12), today.month % 12 + 1, 1)
+    return next_month.strftime("%Y-%m")
+
+
+def _parse_bool(value):
+    normalized = value.strip().lower()
+    if normalized in {"true", "1", "yes", "on"}:
+        return True
+    if normalized in {"false", "0", "no", "off"}:
+        return False
+    raise argparse.ArgumentTypeError("expected true or false")
+
+
+def _validate_inputs(args, parser):
+    source = Path(args.raw_materials_dir).expanduser().resolve()
+    template = Path(args.latex_template_dir).expanduser().resolve()
+    if not source.is_dir():
+        parser.error(f"Raw materials directory does not exist: {source}")
+    if not template.is_dir():
+        parser.error(f"LaTeX template directory does not exist: {template}")
+    for filename in (args.idea_filename, args.experimental_log_filename):
+        local_name = Path(filename)
+        input_path = (source / local_name).resolve()
+        if (
+            local_name.is_absolute()
+            or ".." in local_name.parts
+            or not input_path.is_relative_to(source)
+            or not input_path.is_file()
+        ):
+            parser.error(f"Required input must be a file inside {source}: {filename}")
+    for filename in ("template.tex", "guidelines.md"):
+        if not (template / filename).is_file():
+            parser.error(f"LaTeX template file is missing: {template / filename}")
+
+    output = Path(args.output_dir).expanduser().resolve() if args.output_dir else None
+    if args.resume and (output is None or not output.is_dir()):
+        parser.error("--resume requires --output_dir pointing to an existing run directory")
+    if output is None:
+        working_dir = Path.cwd().resolve()
+        if working_dir.is_relative_to(source) or working_dir.is_relative_to(template):
+            parser.error("Specify --output_dir outside the input and template directories")
+    else:
+        if output.exists() and not output.is_dir():
+            parser.error(f"Output path must be a directory: {output}")
+        snapshot = (output / "raw_materials").resolve()
+        if source != snapshot and (output.is_relative_to(source) or source.is_relative_to(snapshot)):
+            parser.error("Choose an output directory outside the raw materials being copied")
+        if output.is_relative_to(template) or template.is_relative_to(output / "latex_writeup"):
+            parser.error("Choose an output directory separate from the template")
+    return source, template, output
+
+
+@contextmanager
+def _lock_output(output):
+    """Allow one CLI process to update an output directory at a time."""
+    with (output / ".pipeline.lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError(f"Could not acquire the pipeline lock for {output}: {exc}") from exc
+        yield  # Closing the handle also releases the lock after an interruption.
+
+
+def _snapshot_materials(source, output):
+    destination = output / "raw_materials"
+    if destination.resolve() == source:
+        return
+    temp = Path(tempfile.mkdtemp(prefix=".materials-", dir=output))
+    pending = temp / "pending"
+    backup = temp / "previous"
+    published = False
+    try:
+        shutil.copytree(source, pending)
+        if destination.exists() or destination.is_symlink():
+            destination.replace(backup)
+        try:
+            pending.replace(destination)
+        except OSError:
+            if backup.exists() or backup.is_symlink():
+                backup.replace(destination)
+            raise
+        published = True
+    finally:
+        if published or not (backup.exists() or backup.is_symlink()):
+            shutil.rmtree(temp, ignore_errors=True)
+
+
+
 def main():
-    _mask_api_keys_in_output()
     parser = argparse.ArgumentParser(
         description="CLI for generating a single paper from the Paper Orchestra pipeline."
     )
@@ -73,11 +170,13 @@ def main():
     parser.add_argument(
         "--research_cutoff",
         default=None,
-        help="Year-Month cutoff date for literature review (e.g., 2024-11). If not provided, defaults to current Year-Month.",
+        help="Exclusive literature cutoff in YYYY-MM. Defaults to next month so current-month publications are included.",
     )
     parser.add_argument(
         "--use_plotting",
-        type=lambda x: (str(x).lower() in ["true", "1", "yes"]),
+        nargs="?",
+        const=True,
+        type=_parse_bool,
         default=False,
         help="Enable plotting agent workflow to generate figures from code.",
     )
@@ -104,11 +203,33 @@ def main():
         help="Resume from the latest completed pipeline stage inside --output_dir.",
     )
 
+    parser.add_argument(
+        "--check-inputs",
+        action="store_true",
+        help="Validate the raw materials, template and output paths without calling a model or writing files.",
+    )
+
     args = parser.parse_args()
 
     if args.research_cutoff is None:
-        args.research_cutoff = datetime.now().strftime("%Y-%m")
+        args.research_cutoff = _default_research_cutoff(date.today())
 
+    try:
+        date.fromisoformat(args.research_cutoff + "-01")
+    except ValueError:
+        parser.error("--research_cutoff must be a valid YYYY-MM date")
+    if args.plotting_max_critic_rounds < 0:
+        parser.error("--plotting_max_critic_rounds must be nonnegative")
+
+    source, template, output = _validate_inputs(args, parser)
+    if args.check_inputs:
+        print(f"Raw materials: {source}")
+        print(f"LaTeX template: {template}")
+        print(f"Research cutoff: {args.research_cutoff}")
+        print("Input checks passed.")
+        return 0
+
+    _mask_api_keys_in_output()
     from utils.llm_backend_utils import (
         credential_problems,
         describe_auto_routing,
@@ -137,12 +258,8 @@ def main():
         sys.exit(1)
 
     if any(
-        str(m).strip().lower() == "auto"
-        for m in [
-            args.writer_model_name,
-            args.reflection_model_name,
-            args.plotting_model_name,
-        ]
+        str(m).strip().lower() in ("", "auto")
+        for m in requested_models
     ):
         print("[Auto Model Routing] Active per-task assignments:")
         for task_name, resolved_model in describe_auto_routing().items():
@@ -152,34 +269,26 @@ def main():
         if args.use_plotting and str(args.image_model_name).strip().lower() == "auto":
             print(f"  - image: {resolve_image_model('auto') or 'none (Matplotlib code)'}")
 
-    if not os.path.exists(args.raw_materials_dir):
-        print(
-            f"Error: Raw materials directory '{args.raw_materials_dir}' does not exist."
-        )
-        sys.exit(1)
-
-    if args.output_dir:
-        base_dir = args.output_dir
-    else:
+    if output is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        base_dir = f"./paper_output_{timestamp}"
+        output = Path(tempfile.mkdtemp(prefix=f"paper_output_{timestamp}_", dir=Path.cwd()))
+    else:
+        output.mkdir(parents=True, exist_ok=True)
 
-    os.makedirs(base_dir, exist_ok=True)
+    try:
+        with _lock_output(output):
+            _snapshot_materials(source, output)
+            return 0 if _run_pipeline(args, source, template, output) else 1
+    except (OSError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
-    target_raw_materials = os.path.join(base_dir, "raw_materials")
-    if os.path.abspath(target_raw_materials) != os.path.abspath(args.raw_materials_dir):
-        if os.path.exists(target_raw_materials):
-            if args.resume:
-                shutil.copytree(args.raw_materials_dir, target_raw_materials, dirs_exist_ok=True)
-            else:
-                shutil.rmtree(target_raw_materials)
-                shutil.copytree(args.raw_materials_dir, target_raw_materials)
-        else:
-            shutil.copytree(args.raw_materials_dir, target_raw_materials)
 
+def _run_pipeline(args, source, template, output):
+    base_dir = str(output)
     if not args.use_plotting:
         has_figures = False
-        figures_dir = os.path.join(args.raw_materials_dir, "figures")
+        figures_dir = os.path.join(source, "figures")
         if os.path.exists(figures_dir):
             for f in os.listdir(figures_dir):
                 if f.lower().endswith((".pdf", ".png", ".jpg", ".jpeg")):
@@ -208,9 +317,9 @@ def main():
 
         mode_note = "RESUMING" if args.resume else "Starting"
         print(f"🚀 {mode_note} Paper Generation (WITH PLOTTING) in {base_dir}")
-        write_single_paper(
+        return write_single_paper(
             base_dir=base_dir,
-            latex_template_dir=args.latex_template_dir,
+            latex_template_dir=str(template),
             idea_filename=args.idea_filename,
             experimental_log_filename=args.experimental_log_filename,
             writer_model_name=args.writer_model_name,
@@ -224,14 +333,14 @@ def main():
     else:
         from methods.paper_writer import write_single_paper
 
-        provided_figures_dir = os.path.join(args.raw_materials_dir, "figures")
+        provided_figures_dir = os.path.join(source, "figures")
         mode_note = "RESUMING" if args.resume else "Starting"
         print(
             f"🚀 {mode_note} Paper Generation (WITHOUT PLOTTING), with figures stored in {provided_figures_dir}"
         )
-        write_single_paper(
+        return write_single_paper(
             base_dir=base_dir,
-            latex_template_dir=args.latex_template_dir,
+            latex_template_dir=str(template),
             idea_filename=args.idea_filename,
             experimental_log_filename=args.experimental_log_filename,
             writer_model_name=args.writer_model_name,
@@ -242,4 +351,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

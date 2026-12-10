@@ -38,7 +38,12 @@ pub async fn dispatch(app: &AppHandle, command: &str, args: Value) -> Result<Val
     let state = || app.state::<db::DbState>();
     let jobs = || app.state::<diagnostics::ActiveStudioJobsState>();
     let compile = || app.state::<live_edit::LiveCompileState>();
-    match command {
+    let deleted_project_id = if command == "delete_project" {
+        args["id"].as_str().map(str::to_owned)
+    } else {
+        None
+    };
+    let result = match command {
         "get_settings" => action!(args, sync, get_settings, [state()], {}),
         "check_environment" => action!(args, sync, check_environment, [state()], {}),
         "check_connections" => action!(args, asynchronous, check_connections, [state()], {
@@ -134,7 +139,18 @@ pub async fn dispatch(app: &AppHandle, command: &str, args: Value) -> Result<Val
         }),
         "show_studio_view" => show_view(app, args),
         _ => Err("Unknown PaperOrchestra Studio action.".into()),
+    };
+    if let Ok(value) = &result {
+        let changed_project = match command {
+            "create_project" | "import_cvpr_example" => value["id"].as_str(),
+            "delete_project" => deleted_project_id.as_deref(),
+            _ => None,
+        };
+        if let Some(id) = changed_project {
+            let _ = app.emit_to("main", "paper-orchestra-project-updated", id);
+        }
     }
+    result
 }
 
 fn check_new_output(args: &Value, key: &str) -> Result<(), String> {

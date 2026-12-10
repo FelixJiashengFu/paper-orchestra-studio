@@ -151,7 +151,7 @@ claude -p --output-format json --no-session-persistence --max-turns 2 \
 | CodeBuddy Code（`codebuddy` 2.188.1） | 参数逐项对照 `codebuddy --help`；**尚未实跑**。WorkBuddy 的命令行与它是同一个程序 |
 | Antigravity CLI（`agy`） | 2026-12-03 在 Windows 上用已登录的 `agy` 1.5.22 经 `call_agent_cli` 实跑通过，返回结果与用量都能解析。`agy` 不从管道读提示词，超过约 2 万字符的提示词会写进空目录里的 `prompt.md` 让它自己读，这条路径也用 3.7 万字符的提示词实跑通过（无需确认，不写任何文件）。每次调用自带约 3.2 万输入 token 的固定开销（大部分走缓存），且会在 `agy conversations` 里留下记录。有第三方资料称个人套餐不允许把 `agy` 包进第三方智能体，请先核对 Google 当前条款；在 Antigravity 里更稳妥的是路线 A |
 | Muse Code（1.4.14 / 1.4.25，macOS） | 见 [plugins/muse/README.md](../plugins/muse/README.md) |
-| 整条流水线 | 离线端到端测试 `tests/e2e/run_e2e.py --scenarios subscription`：不配置任何 Key，用一个替身 `claude` 命令行跑完大纲、文献、绘图、正文、评审、润色到最终 PDF 的全部阶段。**尚未用真实订阅跑完一整篇论文** |
+| 整条流水线 | 离线端到端测试 `tests/e2e/run_e2e.py --scenarios subscription`：不配置任何 Key，用一个替身 `claude` 命令行跑完大纲、文献、绘图、正文、评审、润色到最终 PDF 的全部阶段。v1.3.0 还记录了 Windows 上使用已登录的 Antigravity 完成的 9 页示例稿（87 次调用）。[发布实测](releases/v1.3.0.md) |
 
 实跑时发现参数或输出格式对不上，欢迎带上命令行版本号提 issue；临时可用 `PO_<P>_EXTRA_ARGS` 和 `PO_<P>_JSON=0`（改读纯文本输出）绕过。
 

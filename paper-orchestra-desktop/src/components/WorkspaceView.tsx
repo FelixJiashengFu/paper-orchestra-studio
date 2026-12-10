@@ -1,5 +1,5 @@
-import { FileImage, ImagePlus, Trash2, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUpRight, Check, FileImage, ImagePlus, Trash2, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, base64ToBlobUrl, guessImageMime } from "../api";
 import {
   OFFICIAL_PROVIDERS,
@@ -31,16 +31,11 @@ interface WorkspaceViewProps {
   onDeleteFigure: (figureId: string) => Promise<void>;
   /** Re-run the environment check (after the task models were saved to .env). */
   onEnvUpdated: () => void | Promise<void>;
+  onOpenSettings: () => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
 const lower = (s: string) => s.trim().toLowerCase();
-
-/** The current month (YYYY-MM): a run started now takes literature up to and including it. */
-function thisMonth(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 export function WorkspaceView({
   project,
@@ -51,13 +46,34 @@ export function WorkspaceView({
   onUpdateFigureCaption,
   onDeleteFigure,
   onEnvUpdated,
+  onOpenSettings,
   onToast,
 }: WorkspaceViewProps) {
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [newCaption, setNewCaption] = useState("");
   const [addingFig, setAddingFig] = useState(false);
+  const [captionDrafts, setCaptionDrafts] = useState<Record<string, string>>({});
+  const captionTimers = useRef(new Map<string, number>());
+  const pendingCaptions = useRef(new Map<string, { caption: string }>());
+  const ideaRef = useRef<HTMLTextAreaElement>(null);
+  const experimentRef = useRef<HTMLTextAreaElement>(null);
+  const ideaReady = Boolean(project.ideaMarkdown.trim());
+  const experimentReady = Boolean(project.experimentalLogMarkdown.trim());
+  const environmentReady = Boolean(
+    envStatus?.pythonExists && envStatus.cliScriptExists &&
+    envStatus.pdflatexAvailable && envStatus.bibtexAvailable &&
+    !envStatus.providersJsonError
+  );
 
   const templateList = templates.length > 0 ? templates : ["cvpr2025", "iclr2025"];
+
+  useEffect(() => {
+    const timers = captionTimers.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,18 +107,46 @@ export function WorkspaceView({
   }, [project.figures]);
 
   async function handlePickFigure() {
-    const file = await api.pickFile([
-      { name: "Figures", extensions: ["png", "jpg", "jpeg", "pdf"] },
-    ]);
-    if (!file) return;
-    setAddingFig(true);
     try {
+      setAddingFig(true);
+      const file = await api.pickFile([
+        { name: "Figures", extensions: ["png", "jpg", "jpeg", "pdf"] },
+      ]);
+      if (!file) return;
       const caption = newCaption.trim() || "Figure attached by user.";
       await onAddFigure(file, caption);
       setNewCaption("");
+    } catch (error) {
+      onToast(`添加附件失败：${error}`, true);
     } finally {
       setAddingFig(false);
     }
+  }
+
+  async function saveCaption(figureId: string, saved: string, caption: string) {
+    const pending = pendingCaptions.current.get(figureId);
+    if (caption === (pending?.caption ?? saved)) return;
+    const request = { caption };
+    pendingCaptions.current.set(figureId, request);
+    try {
+      await onUpdateFigureCaption(figureId, caption);
+      if (pendingCaptions.current.get(figureId) !== request) return;
+      setCaptionDrafts((current) => {
+        if (current[figureId] !== caption) return current;
+        const next = { ...current };
+        delete next[figureId];
+        return next;
+      });
+    } catch (error) {
+      onToast(`保存图注失败：${error}`, true);
+    } finally {
+      if (pendingCaptions.current.get(figureId) === request) pendingCaptions.current.delete(figureId);
+    }
+  }
+
+  function clearCaptionTimer(figureId: string) {
+    window.clearTimeout(captionTimers.current.get(figureId));
+    captionTimers.current.delete(figureId);
   }
 
   // ---- provider data from the last environment check ----------------------
@@ -215,13 +259,78 @@ export function WorkspaceView({
 
   return (
     <div className="ws-root">
+      <section className="card ws-readiness" aria-labelledby="ws-readiness-title">
+        <div className="ws-readiness-head">
+          <h2 id="ws-readiness-title">生成准备</h2>
+          <IntakeImport project={project} templates={templateList} onApply={onChange} onToast={onToast} />
+        </div>
+        <div className="ws-readiness-grid">
+          <button type="button" className="ws-readiness-item" onClick={() => ideaRef.current?.focus()}>
+            <span className={`ws-readiness-icon ${ideaReady ? "ready" : ""}`}>
+              {ideaReady ? <Check size={16} /> : <ArrowDown size={16} />}
+            </span>
+            <span>研究思路 <small>{ideaReady ? "已填写" : "待填写"}</small></span>
+          </button>
+          <button type="button" className="ws-readiness-item" onClick={() => experimentRef.current?.focus()}>
+            <span className={`ws-readiness-icon ${experimentReady ? "ready" : ""}`}>
+              {experimentReady ? <Check size={16} /> : <ArrowDown size={16} />}
+            </span>
+            <span>实验记录 <small>{experimentReady ? "已填写" : "待填写"}</small></span>
+          </button>
+          <button type="button" className="ws-readiness-item" onClick={onOpenSettings}>
+            <span className={`ws-readiness-icon ${environmentReady ? "ready" : ""}`}>
+              {environmentReady ? <Check size={16} /> : <ArrowUpRight size={16} />}
+            </span>
+            <span>
+              写作与编译环境
+              <small>{environmentReady ? "基本工具已就绪" : envStatus ? "需要检查" : "查看检测状态"}</small>
+            </span>
+          </button>
+        </div>
+      </section>
+      <div className="editors-split">
+        <div className="card ws-editor-card">
+          <div className="card-title">
+            <span className="ws-editor-title">
+              <span>研究思路</span>
+              <span className="ws-editor-file">idea_sparse.md</span>
+            </span>
+            <span className="ws-meta">{project.ideaMarkdown.length.toLocaleString()} 字符</span>
+          </div>
+          <textarea
+            ref={ideaRef}
+            className="markdown-editor"
+            aria-label="研究思路"
+            placeholder="输入研究问题、核心假设、方法设计与预期贡献（支持 Markdown）…"
+            value={project.ideaMarkdown}
+            onChange={(e) => onChange({ ideaMarkdown: e.target.value })}
+          />
+        </div>
+
+        <div className="card ws-editor-card">
+          <div className="card-title">
+            <span className="ws-editor-title">
+              <span>实验记录</span>
+              <span className="ws-editor-file">experimental_log.md</span>
+            </span>
+            <span className="ws-meta">
+              {project.experimentalLogMarkdown.length.toLocaleString()} 字符
+            </span>
+          </div>
+          <textarea
+            ref={experimentRef}
+            className="markdown-editor"
+            aria-label="实验记录"
+            placeholder="粘贴实验设置、数据集划分、消融与主实验表格数据、定性观察等…"
+            value={project.experimentalLogMarkdown}
+            onChange={(e) => onChange({ experimentalLogMarkdown: e.target.value })}
+          />
+        </div>
+      </div>
+
       <div className="card">
         <div className="card-title">
           <span>流水线参数</span>
-          <div className="ws-card-actions">
-            <IntakeImport project={project} templates={templateList} onApply={onChange} onToast={onToast} />
-            <span className="ws-meta">自动保存至本地 SQLite</span>
-          </div>
         </div>
 
         <div className="ws-group">
@@ -259,15 +368,19 @@ export function WorkspaceView({
             </div>
 
             <div className="field">
-              <label htmlFor="ws-cutoff">文献截止日期（自动）</label>
+              <label htmlFor="ws-cutoff">文献截止月份</label>
               <input
                 id="ws-cutoff"
+                type="month"
                 className="input st-tnum"
-                value={thisMonth()}
-                disabled
-                readOnly
+                value={project.researchCutoff}
+                onChange={(e) => onChange({ researchCutoff: e.target.value })}
+                placeholder="YYYY-MM"
+                aria-describedby="ws-cutoff-hint"
               />
-              <p className="hint">每次开始运行时自动更新，收录到当月为止发表的文献（含本月），不用手动填。</p>
+              <p className="hint" id="ws-cutoff-hint">
+                只检索指定月份之前发表的文献。留空时收录到本月（含本月）。
+              </p>
             </div>
           </div>
         </div>
@@ -397,44 +510,6 @@ export function WorkspaceView({
         )}
       </div>
 
-      <div className="editors-split">
-        <div className="card ws-editor-card">
-          <div className="card-title">
-            <span className="ws-editor-title">
-              <span>研究思路</span>
-              <span className="ws-editor-file">idea_sparse.md</span>
-            </span>
-            <span className="ws-meta">{project.ideaMarkdown.length.toLocaleString()} 字符</span>
-          </div>
-          <textarea
-            className="markdown-editor"
-            aria-label="研究思路"
-            placeholder="输入研究问题、核心假设、方法设计与预期贡献（支持 Markdown）…"
-            value={project.ideaMarkdown}
-            onChange={(e) => onChange({ ideaMarkdown: e.target.value })}
-          />
-        </div>
-
-        <div className="card ws-editor-card">
-          <div className="card-title">
-            <span className="ws-editor-title">
-              <span>实验记录</span>
-              <span className="ws-editor-file">experimental_log.md</span>
-            </span>
-            <span className="ws-meta">
-              {project.experimentalLogMarkdown.length.toLocaleString()} 字符
-            </span>
-          </div>
-          <textarea
-            className="markdown-editor"
-            aria-label="实验记录"
-            placeholder="粘贴实验设置、数据集划分、消融与主实验表格数据、定性观察等…"
-            value={project.experimentalLogMarkdown}
-            onChange={(e) => onChange({ experimentalLogMarkdown: e.target.value })}
-          />
-        </div>
-      </div>
-
       <div className="card">
         <div className="card-title">
           <span>
@@ -489,7 +564,9 @@ export function WorkspaceView({
                     className="btn btn-sm ws-fig-delete"
                     aria-label={`删除 ${fig.fileName}`}
                     title="删除"
-                    onClick={() => onDeleteFigure(fig.id)}
+                    onClick={() => void onDeleteFigure(fig.id).catch((error) =>
+                      onToast(`删除附件失败：${error}`, true)
+                    )}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -497,10 +574,27 @@ export function WorkspaceView({
                 <textarea
                   className="input ws-fig-caption"
                   rows={2}
-                  value={fig.caption}
+                  value={captionDrafts[fig.id] ?? fig.caption}
                   placeholder="输入图注 Caption…"
                   aria-label={`${fig.fileName} 的图注`}
-                  onChange={(e) => onUpdateFigureCaption(fig.id, e.target.value)}
+                  onChange={(e) => {
+                    const caption = e.target.value;
+                    setCaptionDrafts((current) => ({ ...current, [fig.id]: caption }));
+                    clearCaptionTimer(fig.id);
+                    captionTimers.current.set(fig.id, window.setTimeout(() => {
+                      clearCaptionTimer(fig.id);
+                      void saveCaption(fig.id, fig.caption, caption);
+                    }, 500));
+                  }}
+                  onBlur={(event) => {
+                    clearCaptionTimer(fig.id);
+                    void saveCaption(fig.id, fig.caption, event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if ((!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== "s") return;
+                    clearCaptionTimer(fig.id);
+                    void saveCaption(fig.id, fig.caption, event.currentTarget.value);
+                  }}
                 />
               </div>
             ))}
