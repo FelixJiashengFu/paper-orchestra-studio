@@ -1,6 +1,8 @@
 # PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse)
 
-Six agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.3.0, **24 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **13 shared workflow skills**.
+Six agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.4.0, **24 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **13 shared workflow skills**.
+
+In v1.4.0, background jobs keep their exit status when an agent session closes. Project runs save their model and template settings for resume in Studio or through MCP. Windows plugins look for the Studio database under `%LOCALAPPDATA%`.
 
 ## Six-Platform Parity
 

@@ -47,7 +47,7 @@ import uuid
 import zipfile
 
 SERVER_NAME = "paper-orchestra-studio"
-SERVER_VERSION = "1.3.0"
+SERVER_VERSION = "1.4.0"
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 # Sent in the MCP `initialize` result so every host receives the same guardrails once.

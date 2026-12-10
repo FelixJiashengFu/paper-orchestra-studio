@@ -1,6 +1,6 @@
 # PaperOrchestra Studio
 
-**简体中文** · [English](README.en.md) · [下载 v1.3.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.3.0) · [安装指南](docs/INSTALL.md)
+**简体中文** · [English](README.en.md) · [下载 v1.4.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.4.0) · [安装指南](docs/INSTALL.md)
 
 PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续编辑的 LaTeX 稿件。你可以在桌面工作台选模板、跟踪写作、核对引文并编译 PDF，也可以在智能体或命令行里运行同一套 Python 流水线。项目基于 Google Research 开源的 PaperOrchestra。[上游项目](https://github.com/google-research/paper-orchestra)
 
@@ -47,16 +47,16 @@ PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续�
 
 ## 下载与快速开始
 
-以下文件来自 **v1.3.0** 正式发布。该发布中的桌面应用版本为 **0.1.0**，文件名按桌面应用版本生成。[全部发布文件](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.3.0) · [版本说明](docs/releases/v1.3.0.md)
+以下文件来自 **v1.4.0** 正式发布。该发布中的桌面应用版本为 **0.2.0**，文件名按桌面应用版本生成。[全部发布文件](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.4.0) · [版本说明](docs/releases/v1.4.0.md)
 
 | 入口 | 环境 | 下载 |
 | --- | --- | --- |
-| Windows 桌面端 | Windows 10/11 x64 | [Windows 安装程序](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/PaperOrchestra-Studio_0.1.0_x64-setup.exe) |
-| macOS 桌面端 | macOS 11+，Apple 芯片与 Intel | [通用 DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/PaperOrchestra-Studio_0.1.0_universal.dmg) |
-| Python 后端 | Python 3.11+，编译 PDF 需要 TeX | [后端及安装脚本](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/PaperOrchestra-Backend-v1.3.0.zip) |
-| 浏览器实时工作台 | Node.js 22+ | [实时工作台 ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/PaperOrchestra-LiveWorkbench-v1.3.0.zip) |
-| Claude Desktop 扩展 | Claude Desktop | [MCPB 扩展包](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0.mcpb) |
-| 文件校验 | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/SHA256SUMS.txt) |
+| Windows 桌面端 | Windows 10/11 x64 | [Windows 安装程序](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Studio_0.2.0_x64-setup.exe) |
+| macOS 桌面端 | macOS 11+，Apple 芯片与 Intel | [通用 DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Studio_0.2.0_universal.dmg) |
+| Python 后端 | Python 3.11+，编译 PDF 需要 TeX | [后端及安装脚本](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Backend-v1.4.0.zip) |
+| 浏览器实时工作台 | Node.js 22+ | [实时工作台 ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-LiveWorkbench-v1.4.0.zip) |
+| Claude Desktop 扩展 | Claude Desktop | [MCPB 扩展包](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0.mcpb) |
+| 文件校验 | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/SHA256SUMS.txt) |
 
 ### 桌面与浏览器工作台
 
@@ -64,7 +64,7 @@ PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续�
 2. 安装并打开桌面应用。在「环境与算力」确认后端目录与 Python 解释器，配置模型 API Key、本地模型或下文的订阅模式。
 3. 需要浏览器工作台时，解压对应 ZIP，在其中运行 `node server.mjs --open`。桌面应用打开后，浏览器可以通过本地桥接读取课题与运行。单独监控订阅调用时，直接打开「订阅模型」页即可。
 
-系统可能会提示确认启动未签名或未公证的 v1.3.0 安装包，具体操作与非默认后端路径配置见[完整安装指南](docs/INSTALL.md)。工作台还有双击启动器、终端日志接入等选项。[实时工作台与集成](integrations/README.md)
+系统可能会提示确认启动未签名或未公证的 v1.4.0 安装包，具体操作与非默认后端路径配置见[完整安装指南](docs/INSTALL.md)。工作台还有双击启动器、终端日志接入等选项。[实时工作台与集成](integrations/README.md)
 
 ### 智能体插件
 
@@ -81,7 +81,7 @@ codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 
 安装后，请智能体先调用 `po_check_environment`，再提供想法和实验记录的路径、目标模板和模型配置。六个宿主的安装包、命令、工具清单和 Coder 工作区部署见插件文档。[Claude Code、Antigravity、Codex、Qoder、WorkBuddy／CodeBuddy、Muse](plugins/README.md)
 
-v1.3.0 插件 ZIP · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-muse.zip)
+v1.4.0 插件 ZIP · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-muse.zip)
 
 ### 使用本机订阅
 

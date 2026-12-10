@@ -1,6 +1,6 @@
 # PaperOrchestra Studio
 
-**English** · [简体中文](README.md) · [Download v1.3.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.3.0) · [Installation guide](docs/INSTALL.md#english-quick-guide)
+**English** · [简体中文](README.md) · [Download v1.4.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.4.0) · [Installation guide](docs/INSTALL.md#english-quick-guide)
 
 PaperOrchestra Studio turns research ideas, experimental notes and figures into an editable LaTeX manuscript. Use the desktop Studio to choose a template, track a run, check citations and compile a PDF, or run the same Python pipeline from an agent or the command line. The project builds on Google Research’s open-source PaperOrchestra. [Upstream project](https://github.com/google-research/paper-orchestra)
 
@@ -46,16 +46,16 @@ An offline run with real TeX produced a two-page draft with two embedded figures
 
 ## Download and quickstart
 
-These are the **v1.3.0** release assets. The desktop app in that release has its own version, **0.1.0**, which appears in the installer filenames. [All release assets](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.3.0) · [Release notes](docs/releases/v1.3.0.md)
+These are the **v1.4.0** release assets. The desktop app in that release has its own version, **0.2.0**, which appears in the installer filenames. [All release assets](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.4.0) · [Release notes](docs/releases/v1.4.0.md)
 
 | Entry point | Requirements | Download |
 | --- | --- | --- |
-| Windows Studio | Windows 10/11 x64 | [Windows installer](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/PaperOrchestra-Studio_0.1.0_x64-setup.exe) |
-| macOS Studio | macOS 11+, Apple Silicon and Intel | [Universal DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/PaperOrchestra-Studio_0.1.0_universal.dmg) |
-| Python backend | Python 3.11+, TeX for PDF compilation | [Backend and setup scripts](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/PaperOrchestra-Backend-v1.3.0.zip) |
-| Browser workbench | Node.js 22+ | [Live Workbench ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/PaperOrchestra-LiveWorkbench-v1.3.0.zip) |
-| Claude Desktop extension | Claude Desktop | [MCPB bundle](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0.mcpb) |
-| Checksums | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/SHA256SUMS.txt) |
+| Windows Studio | Windows 10/11 x64 | [Windows installer](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Studio_0.2.0_x64-setup.exe) |
+| macOS Studio | macOS 11+, Apple Silicon and Intel | [Universal DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Studio_0.2.0_universal.dmg) |
+| Python backend | Python 3.11+, TeX for PDF compilation | [Backend and setup scripts](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Backend-v1.4.0.zip) |
+| Browser workbench | Node.js 22+ | [Live Workbench ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-LiveWorkbench-v1.4.0.zip) |
+| Claude Desktop extension | Claude Desktop | [MCPB bundle](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0.mcpb) |
+| Checksums | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/SHA256SUMS.txt) |
 
 ### Desktop Studio and browser workbench
 
@@ -63,7 +63,7 @@ These are the **v1.3.0** release assets. The desktop app in that release has its
 2. Install and open Studio. In Environment, confirm the backend directory and Python interpreter. Configure an API key, a local model or a subscription as described below.
 3. For browser monitoring, extract the Live Workbench ZIP and run `node server.mjs --open` from that folder. With Studio running, the browser reads projects and runs through the local bridge. To monitor subscription calls by themselves, open the Subscription Models page.
 
-The v1.3.0 installers may require first-launch confirmation because they are unsigned or unnotarized. The installation guide covers that step and custom backend paths. The integration guide covers the workbench’s double-click launchers and terminal logs. [Installation guide](docs/INSTALL.md#english-quick-guide) · [Live Workbench and integrations](integrations/README.md)
+The v1.4.0 installers may require first-launch confirmation because they are unsigned or unnotarized. The installation guide covers that step and custom backend paths. The integration guide covers the workbench’s double-click launchers and terminal logs. [Installation guide](docs/INSTALL.md#english-quick-guide) · [Live Workbench and integrations](integrations/README.md)
 
 ### Agent plugins
 
@@ -80,7 +80,7 @@ codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 
 Ask the agent to run `po_check_environment`, then give it your idea and experimental log paths, target template and model configuration. The plugin guide lists the bundles and commands for every host, the MCP tools, and Coder workspace deployment. [Claude Code, Antigravity, Codex, Qoder, WorkBuddy / CodeBuddy, Muse](plugins/README.md)
 
-v1.3.0 plugin ZIPs · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.3.0/paper-orchestra-studio-1.3.0-muse.zip)
+v1.4.0 plugin ZIPs · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-muse.zip)
 
 ### Use a local subscription
 

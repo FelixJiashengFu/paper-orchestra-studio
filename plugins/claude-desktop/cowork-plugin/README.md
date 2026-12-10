@@ -1,6 +1,6 @@
 # PaperOrchestra Studio — Claude Desktop / Cowork Plugin
 
-Full-featured Claude Desktop & Claude Code plugin (v1.3.0) with **100% feature parity** with Antigravity: all **24 MCP tools (+ app-only snapshot)**, **6 resources** (including 2 SEP-1865 MCP Apps `workbench.html` & `tool-tree.html` featuring Overleaf-style side-by-side LaTeX/PDF SyncTeX, abstract polish change-table, and `report.md` delivery), **5 prompts**, **6 workflow skills**, Best-Paper L1–L8 routing + structural AI/figure audit, and the **autonomous `paper-orchestra-auditor` subagent**.
+The Claude Desktop Cowork and Claude Code plugin (v1.4.0) includes **24 model-visible MCP tools and 1 app-only snapshot**, **6 resources** with the Workbench and Tool Tree MCP Apps, **5 prompts**, **13 workflow skills**, and the `paper-orchestra-auditor` subagent. Use the Workbench to edit LaTeX alongside a SyncTeX PDF preview, revise abstracts, and export reports.
 
 ## Installation Options
 
