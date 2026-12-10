@@ -1,0 +1,31 @@
+name: Paper pipeline
+
+on:
+  pull_request:
+    paths: ["paper-orchestra/**", ".github/workflows/pipeline.yml"]
+  push:
+    branches: [main]
+    paths: ["paper-orchestra/**", ".github/workflows/pipeline.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: paper-orchestra/requirements.txt
+      - name: Install backend and test dependencies
+        run: python -m pip install -r paper-orchestra/requirements.txt pytest
+      - name: Run backend tests
+        working-directory: paper-orchestra
+        run: python -m pytest tests -q
+      - name: Verify the pipeline with offline provider fixtures
+        working-directory: paper-orchestra
+        run: python tests/e2e/run_e2e.py --latex stub --scenarios legacy,noplot,custom --jobs 1
