@@ -21,6 +21,10 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: paper-orchestra/requirements.txt
+      - name: Install document export and typesetting tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc texlive-latex-extra texlive-fonts-recommended
       - name: Install backend and test dependencies
         run: python -m pip install -r paper-orchestra/requirements.txt pytest
       - name: Run backend tests
@@ -28,4 +32,4 @@ jobs:
         run: python -m pytest tests -q
       - name: Verify the pipeline with offline provider fixtures
         working-directory: paper-orchestra
-        run: python tests/e2e/run_e2e.py --latex stub --scenarios legacy,noplot,custom --jobs 1
+        run: python tests/e2e/run_e2e.py --latex real --scenarios legacy,noplot,custom --jobs 2
