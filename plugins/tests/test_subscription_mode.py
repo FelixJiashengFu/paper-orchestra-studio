@@ -100,6 +100,14 @@ class SubscriptionModeTest(unittest.TestCase):
         self.assertTrue(self.env_file.is_file())
         self.assertEqual(out["hostAgent"]["name"], "antigravity")
 
+    def test_setting_updates_the_effective_definition_in_env(self):
+        self.install("codex")
+        self.env_file.write_text("PO_HOST_AGENT=off\n# Active override\nexport PO_HOST_AGENT=off\n", encoding="utf-8")
+        ctx = self.ctx()
+        out = self.setup_tool(ctx, action="set_host_agent", host_agent="codex")
+        self.assertEqual(out["hostAgent"]["name"], "codex")
+        self.assertIn("# Active override\nPO_HOST_AGENT=codex", self.env_file.read_text(encoding="utf-8"))
+
     def test_auto_prefers_this_platform_and_passes_it_to_the_backend(self):
         self.install("claude", "codebuddy")
         with mock.patch.dict(os.environ, {"PO_HOST_AGENT": "auto"}):

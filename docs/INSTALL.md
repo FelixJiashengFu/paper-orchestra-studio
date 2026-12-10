@@ -9,12 +9,12 @@ PaperOrchestra Studio 由两部分组成：**桌面应用**（界面）和 **Pyt
 | `PaperOrchestra-Studio_<版本>_x64-setup.exe` | Windows 10/11 桌面应用安装程序 |
 | `PaperOrchestra-Studio_<版本>_universal.dmg` | macOS 11+ 桌面应用（Intel 与 Apple 芯片通用） |
 | `PaperOrchestra-Backend-<版本>.zip` | Python 后端与一键安装脚本（必装） |
-| `paper-orchestra-studio-<版本>-<平台>.zip` | 可选：智能体平台插件，`<平台>` 为 `claude-code` / `antigravity` / `codex` / `qoder` / `workbuddy`，装法见 [plugins/README.md](../plugins/README.md) |
+| `paper-orchestra-studio-<版本>-<平台>.zip` | 可选：智能体平台插件，`<平台>` 为 `claude-code` / `antigravity` / `codex` / `qoder` / `workbuddy` / `muse`，装法见 [plugins/README.md](../plugins/README.md) |
 | `paper-orchestra-studio-<版本>.mcpb` | 可选：Claude Desktop 一键扩展 |
 | `PaperOrchestra-LiveWorkbench-<版本>.zip` | 可选：浏览器里的实时论文工作台 |
 | `SHA256SUMS.txt` | 文件校验值 |
 
-桌面应用的版本号独立于 Release 版本：v1.2.0 与 v1.3.0 Release 里的桌面安装包文件名仍带 `0.1.0`，这是正常的（应用本身没有改动）。
+v1.4.0 发布中的桌面应用版本为 `0.2.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.4.0 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.4.0)
 
 ## 准备工作
 
@@ -24,7 +24,7 @@ PaperOrchestra Studio 由两部分组成：**桌面应用**（界面）和 **Pyt
 - **TeX 发行版**（编译 PDF 用，不装也能打开 Studio，但出不了 PDF）
   - Windows：MiKTeX（`winget install MiKTeX.MiKTeX`），另装 Perl 供 latexmk 使用（`winget install StrawberryPerl.StrawberryPerl`）；或 TeX Live
   - macOS：MacTeX（`brew install --cask mactex-no-gui`）或 BasicTeX
-- **至少一个大模型 API Key**：Anthropic、OpenAI、DeepSeek、Gemini 任选，或本地 Ollama。
+- **模型入口**可以使用模型 API Key、本地 Ollama，或已在本机登录的官方命令行订阅。[订阅模式](SUBSCRIPTION.md)
 
 ## 第 1 步：安装 Python 后端（先装这个）
 
@@ -64,7 +64,7 @@ PaperOrchestra Studio 由两部分组成：**桌面应用**（界面）和 **Pyt
 
 1. 打开 Studio，点左侧的「环境与算力」。
 2. 后端装在默认位置时，「本地环境」里的 **PaperOrchestra 仓库目录**和 **Python 解释器**会自动填好（指向 `paper-orchestra/.venv` 里的 python）。如果你在装后端之前就打开过 Studio，或者装到了别处，请手动填上安装脚本最后打印的两个路径并保存。
-3. 在同一页的预设平台里填入 API Key，左下角的环境监测会显示 Python、LaTeX 和各平台是否就绪。
+3. 在同一页配置 API Key 或本地模型，或者在后端 `.env` 启用订阅模式。环境监测会显示 Python、LaTeX 和各平台是否就绪。[订阅配置](SUBSCRIPTION.md)
 4. 新建课题，选择期刊模板，就可以开始了。
 
 ## 常见问题
@@ -81,4 +81,4 @@ PaperOrchestra Studio 由两部分组成：**桌面应用**（界面）和 **Pyt
 1. Install Python 3.11+ and a TeX distribution (MiKTeX/TeX Live on Windows, MacTeX on macOS).
 2. Download `PaperOrchestra-Backend-<version>.zip`, unzip it, and run `setup-backend.ps1` (Windows: `powershell -ExecutionPolicy Bypass -File .\setup-backend.ps1`) or `bash setup-backend.sh` (macOS/Linux). It installs the backend to `~/paper-orchestra` with its own `.venv`.
 3. Install the desktop app: the `-setup.exe` on Windows (unsigned: *More info → Run anyway*), or the `.dmg` on macOS (not notarized: right-click → *Open*, or run `xattr -dr com.apple.quarantine "/Applications/PaperOrchestra Studio.app"`).
-4. Open Studio → 环境与算力 (Environment). The repository folder and Python interpreter are detected automatically when the backend is in `~/paper-orchestra`; otherwise paste the two paths the setup script printed. Add your model API keys on the same page.
+4. Open Studio → 环境与算力 (Environment). The repository folder and Python interpreter are detected automatically when the backend is in `~/paper-orchestra`; otherwise paste the two paths the setup script printed. Configure model API keys or a local model on the same page, or enable a signed-in CLI subscription in the backend’s `.env`. [Subscription setup](SUBSCRIPTION.md#english-summary)

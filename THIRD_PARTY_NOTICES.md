@@ -38,6 +38,20 @@ and license notes in each template's `UPSTREAM.md` or `SOURCES.md` (including LP
 
 ---
 
+## Studio interface design
+
+The desktop navigation distributes a subset of Google's Material Design Icons through
+[`@material-design-icons/svg`](https://github.com/marella/material-design-icons),
+licensed under [Apache License 2.0](LICENSE). The live workbench's light and dark
+color palettes were generated with [Material Color Utilities](https://github.com/material-foundation/material-color-utilities)
+0.3.0 (Apache-2.0, Copyright Google LLC).
+
+The navigation design references Apple's [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/sidebars)
+and the open-source [Swift-DocC Render](https://github.com/swiftlang/swift-docc-render). The Studio uses its
+own layout and styles, with system fonts supplied by the operating system.
+
+---
+
 ## Nature-Paper-Skills
 
 Selected scientific writing rules, Nature Portfolio venue guidance, and offline

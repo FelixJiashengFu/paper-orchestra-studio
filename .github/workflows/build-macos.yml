@@ -4,6 +4,11 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  pull_request:
+    paths: ["paper-orchestra-desktop/**", ".github/workflows/build-macos.yml"]
+
+permissions:
+  contents: read
 
 defaults:
   run:
@@ -27,15 +32,20 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Install frontend dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
 
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build Tauri Universal macOS App & DMG
+        if: github.event_name != 'pull_request'
         run: npx tauri build --target universal-apple-darwin
 
       - name: Upload macOS DMG & App Bundle
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: PaperOrchestra-Studio-macOS-Universal

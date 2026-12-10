@@ -14,6 +14,7 @@
 
 import os
 import json
+import re
 import base64
 import concurrent.futures
 from datetime import datetime, timezone
@@ -323,12 +324,11 @@ class PlottingAgent:
                 ): plan
                 for plan in plotting_plan
             }
-            for future in concurrent.futures.as_completed(futures):
+            for future, plan in futures.items():
                 try:
                     res = future.result()
                     results.append(res)
                 except Exception as e:
-                    plan = futures[future]
                     import traceback
 
                     print(f"[ERROR] Failed processing {plan.get('figure_id')}: {e}")
@@ -340,9 +340,19 @@ class PlottingAgent:
             figures_dir = os.path.join(output_dir, "figures")
             os.makedirs(figures_dir, exist_ok=True)
 
+            used_stems = set()
             for res in results:
                 if res.get("base64_img"):
-                    fig_id_clean = res["figure_id"].replace(" ", "_").lower()
+                    stem = re.sub(r"[^a-z0-9_-]+", "_", str(res.get("figure_id", "")).lower())
+                    stem = stem.strip("_-")[:72] or "figure"
+                    if re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", stem):
+                        stem = f"figure_{stem}"
+                    fig_id_clean = stem
+                    suffix = 2
+                    while fig_id_clean in used_stems:
+                        fig_id_clean = f"{stem}_{suffix}"
+                        suffix += 1
+                    used_stems.add(fig_id_clean)
                     img_path = os.path.join(figures_dir, f"{fig_id_clean}.jpg")
                     try:
                         with open(img_path, "wb") as fh:

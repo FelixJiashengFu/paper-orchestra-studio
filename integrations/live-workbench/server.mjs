@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, open, readFile } from "node:fs/promises";
 import { homedir, platform } from "node:os";
@@ -15,7 +15,8 @@ const APP_ID = "com.paperorchestra.studio";
 const BRIDGE_VERSION = 1;
 const MAX_FRAME = 4 * 1024 * 1024;
 const POLL_INTERVAL = 4000;
-const PANEL_PORT = Number.parseInt(process.env.PAPER_ORCHESTRA_PANEL_PORT || "63584", 10);
+const RUN_LIST_BATCH = 4;
+const PANEL_PORT = Number(process.env.PAPER_ORCHESTRA_PANEL_PORT || "63584");
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(HERE, "public");
 // A run's console log to show on the 订阅模型 page (`--run-log <file>` or PO_RUN_LOG).
@@ -28,11 +29,12 @@ const toolByName = new Map(tools.map((tool) => [tool.name, tool]));
 const panelReadActions = new Set(tools.filter((tool) => tool.annotations.readOnlyHint && !tool.background && !tool.local).map((tool) => tool.name));
 const panelReadJobIds = new Set();
 const logStates = new Map();
+const logRequests = new Map();
 let panelToken;
 const clients = new Set();
 let endpointCache;
 let latestSnapshot;
-let polling = false;
+let snapshotRequest;
 let lastSnapshotJson = "";
 
 function dataDir() {
@@ -95,25 +97,28 @@ function panelUrl() {
 }
 
 function openPanelUrl(url) {
-  if (platform() === "win32") spawn("cmd.exe", ["/c", "start", "", url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-  else spawn("open", [url], { detached: true, stdio: "ignore" }).unref();
+  // The default browser is launched only with our generated loopback URL.
+  const child = platform() === "win32"
+    ? spawn("rundll32.exe", ["url.dll,FileProtocolHandler", url], { detached: true, stdio: "ignore", windowsHide: true })
+    : spawn(platform() === "darwin" ? "open" : "xdg-open", [url], { detached: true, stdio: "ignore" });
+  child.on("error", error => console.error(`Open the printed panel URL manually: ${error.message}`));
+  child.unref();
+}
+
+function proveInstance(token, nonce) {
+  return createHmac("sha256", token).update(`PaperOrchestra panel instance v1:${nonce}`).digest("hex");
 }
 
 async function openExistingPanel() {
   const token = await readPanelToken();
-  const base = `http://127.0.0.1:${PANEL_PORT}`;
-  const pairResponse = await fetch(`${base}/api/pair`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token })
+  const nonce = randomBytes(24).toString("hex");
+  const proof = await fetch(`http://127.0.0.1:${PANEL_PORT}/api/instance?nonce=${nonce}`, {
+    redirect: "error",
+    signal: AbortSignal.timeout(2000)
   });
-  if (!pairResponse.ok) throw new Error("The service on the panel port is not this control panel.");
-  const setCookie = pairResponse.headers.get("set-cookie") || "";
-  const cookie = setCookie.match(/po_session=[0-9a-f]+/)?.[0];
-  if (!cookie) throw new Error("The running control panel did not create a local session.");
-  const snapshotResponse = await fetch(`${base}/api/snapshot`, { headers: { Cookie: cookie } });
-  if (!snapshotResponse.ok) throw new Error("The running control panel rejected its saved local session.");
-  openPanelUrl(panelUrl());
+  if (!proof.ok || await proof.text() !== proveInstance(token, nonce)) {
+    throw new Error("The service on the panel port could not verify its identity.");
+  }
 }
 
 async function readEndpoint() {
@@ -234,10 +239,18 @@ function asArray(value) {
 function isWarningLog(entry) {
   const line = String(entry.line || "");
   if (/token usage:.*\b0 failed\b/i.test(line)) return false;
-  return /warning|\berror\b|\bfailed\b|\bexception\b|no figures/i.test(line);
+  return /warning|\berror\b|\bfailed\b|\bexception\b|traceback|no figures|警告|错误|失败/i.test(line);
 }
 
-async function readRunLogTail(runId) {
+function readRunLogTail(runId) {
+  const pending = logRequests.get(runId);
+  if (pending) return pending;
+  const request = readRunLogPages(runId).finally(() => logRequests.delete(runId));
+  logRequests.set(runId, request);
+  return request;
+}
+
+async function readRunLogPages(runId) {
   const previous = logStates.get(runId);
   let afterId = previous?.lastId || 0;
   let batch = asArray(await invokeTool("get_run_logs", { runId, afterId, limit: 200 }, { panelRead: true }));
@@ -260,8 +273,42 @@ async function readRunLogTail(runId) {
   return { logs: next.recent.slice(-100), warnings: next.warnings };
 }
 
+async function readRunDetails(run) {
+  const [logResult, artifactResult] = await Promise.allSettled([
+    readRunLogTail(run.id),
+    run.runDir ? invokeTool("get_run_artifacts_summary", { runDir: run.runDir }, { panelRead: true }) : null
+  ]);
+  const notices = [];
+  if (logResult.status === "rejected") notices.push(`日志读取失败：${logResult.reason.message}`);
+  if (artifactResult.status === "rejected") notices.push(`产物读取失败：${artifactResult.reason.message}`);
+  return {
+    logs: logResult.value?.logs ?? [],
+    warningLines: logResult.value?.warnings ?? [],
+    artifacts: artifactResult.value ?? null,
+    notices
+  };
+}
+
 function pickActiveRun(runs) {
   return runs.find((run) => run.status === "running") || runs[0] || null;
+}
+
+async function listProjectRuns(projects) {
+  const withRuns = projects.filter(project => project.runCount > 0);
+  const runs = [];
+  let failures = 0;
+  // Leave slots available for user-initiated commands on the desktop bridge.
+  for (let offset = 0; offset < withRuns.length; offset += RUN_LIST_BATCH) {
+    const batch = withRuns.slice(offset, offset + RUN_LIST_BATCH);
+    const results = await Promise.allSettled(
+      batch.map(project => invokeTool("list_runs", { projectId: project.id }, { panelRead: true }))
+    );
+    for (const result of results) {
+      if (result.status === "fulfilled" && !result.value?.jobId) runs.push(...asArray(result.value));
+      else failures += 1;
+    }
+  }
+  return { runs, failures };
 }
 
 async function buildSnapshot() {
@@ -280,29 +327,14 @@ async function buildSnapshot() {
   if (projectsRaw.status === "rejected") notices.push(`项目读取失败：${projectsRaw.reason.message}`);
   if (jobsRaw.status === "rejected") notices.push(`作业读取失败：${jobsRaw.reason.message}`);
 
-  const runResults = await Promise.allSettled(
-    projects.filter((project) => project.runCount > 0).map((project) => invokeTool("list_runs", { projectId: project.id }, { panelRead: true }))
-  );
-  const runs = runResults.flatMap((result) => result.status === "fulfilled" ? asArray(result.value) : []);
+  const { runs, failures } = await listProjectRuns(projects);
+  if (failures) notices.push(`${failures} 个项目的运行记录暂时无法读取。`);
   runs.sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || "")));
   const selectedRun = pickActiveRun(runs);
 
-  let logs = [];
-  let warningLines = [];
-  let artifacts = null;
-  if (selectedRun?.id) {
-    const [logsResult, artifactsResult] = await Promise.allSettled([
-      readRunLogTail(selectedRun.id),
-      selectedRun.runDir ? invokeTool("get_run_artifacts_summary", { runDir: selectedRun.runDir }, { panelRead: true }) : Promise.resolve(null)
-    ]);
-    if (logsResult.status === "fulfilled") {
-      logs = logsResult.value.logs;
-      warningLines = logsResult.value.warnings;
-    } else notices.push(`日志读取失败：${logsResult.reason.message}`);
-    if (artifactsResult.status === "fulfilled") artifacts = artifactsResult.value;
-  }
+  const detail = selectedRun ? await readRunDetails(selectedRun) : { logs: [], warningLines: [], artifacts: null, notices: [] };
 
-  return { generatedAt, status, projects, jobs, runs, selectedRun, logs, artifacts, notices, warningLines };
+  return { generatedAt, status, projects, jobs, runs, selectedRun, ...detail, notices: [...notices, ...detail.notices] };
 }
 
 function sseSend(client, event, data) {
@@ -310,26 +342,26 @@ function sseSend(client, event, data) {
   client.write(`data: ${JSON.stringify(data)}\n\n`);
 }
 
-async function refreshSnapshot(force = false) {
-  if (polling) return latestSnapshot;
-  polling = true;
+function refreshSnapshot() {
+  snapshotRequest ??= pollSnapshot().finally(() => { snapshotRequest = undefined; });
+  return snapshotRequest;
+}
+
+async function pollSnapshot() {
+  let snapshot;
   try {
-    const snapshot = await buildSnapshot();
-    const json = JSON.stringify(snapshot);
-    latestSnapshot = snapshot;
-    if (force || json !== lastSnapshotJson) {
-      lastSnapshotJson = json;
-      for (const client of clients) sseSend(client, "snapshot", snapshot);
-    }
-    return snapshot;
+    snapshot = await buildSnapshot();
   } catch (error) {
-    const fallback = { generatedAt: new Date().toISOString(), status: { connected: false, detail: error.message }, projects: [], jobs: [], runs: [], selectedRun: null, logs: [], artifacts: null, notices: [error.message] };
-    latestSnapshot = fallback;
-    for (const client of clients) sseSend(client, "snapshot", fallback);
-    return fallback;
-  } finally {
-    polling = false;
+    snapshot = { generatedAt: new Date().toISOString(), status: { connected: false, detail: error.message }, projects: [], jobs: [], runs: [], selectedRun: null, logs: [], artifacts: null, notices: [error.message] };
   }
+  const { generatedAt, ...data } = snapshot;
+  const json = JSON.stringify(data);
+  latestSnapshot = snapshot;
+  if (json !== lastSnapshotJson) {
+    lastSnapshotJson = json;
+    for (const client of clients) sseSend(client, "snapshot", snapshot);
+  }
+  return snapshot;
 }
 
 function sendJson(res, status, value) {
@@ -382,14 +414,19 @@ function validOrigin(req, port) {
   if (!origin) return true;
   try {
     const url = new URL(origin);
-    return (url.hostname === "127.0.0.1" || url.hostname === "localhost") && url.port === String(port);
+    return url.protocol === "http:" && (url.hostname === "127.0.0.1" || url.hostname === "localhost") && url.port === String(port);
   } catch {
     return false;
   }
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`);
+  let url;
+  try {
+    url = new URL(req.url, "http://127.0.0.1");
+  } catch {
+    return sendJson(res, 400, { error: "Invalid request URL." });
+  }
   const port = server.address()?.port;
 
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -425,6 +462,13 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === "/api/instance" && req.method === "GET") {
+    const nonce = url.searchParams.get("nonce") ?? "";
+    if (!validOrigin(req, port) || !/^[0-9a-f]{48}$/.test(nonce)) return sendJson(res, 400, { error: "Invalid instance challenge." });
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    return res.end(proveInstance(panelToken, nonce));
+  }
+
   if (!authorized(req, req.method !== "GET")) return sendJson(res, 401, { error: "Panel is not paired. Open the panel using the keyed URL." });
   if (!validOrigin(req, port)) return sendJson(res, 403, { error: "Invalid origin." });
 
@@ -445,6 +489,14 @@ const server = createServer(async (req, res) => {
     } catch (error) {
       return sendJson(res, 400, { error: error.message });
     }
+  }
+
+  if (url.pathname === "/api/run-details" && req.method === "GET") {
+    const runId = url.searchParams.get("runId");
+    const snapshot = latestSnapshot ?? await refreshSnapshot();
+    const run = snapshot.runs.find(item => item.id === runId);
+    if (!run) return sendJson(res, 404, { error: "运行未找到，请刷新 Studio 的运行列表。" });
+    return sendJson(res, 200, await readRunDetails(run));
   }
 
   if (url.pathname === "/api/events" && req.method === "GET") {
@@ -476,7 +528,6 @@ const server = createServer(async (req, res) => {
         return sendJson(res, 400, { error: `Type ${tool.name} to confirm this destructive action.` });
       }
       const result = await invokeTool(tool.name, body.args ?? {}, { background: body.background === true });
-      await refreshSnapshot(true);
       return sendJson(res, 200, { result });
     } catch (error) {
       return sendJson(res, 400, { error: error.message });
@@ -530,7 +581,7 @@ async function startPanel() {
     const url = panelUrl();
     console.log(`PaperOrchestra control panel: ${url}`);
     if (RUN_LOG) console.log(`Run log shown on the 订阅模型 page: ${RUN_LOG}`);
-    await refreshSnapshot(true);
+    await refreshSnapshot();
     setInterval(() => { void refreshSnapshot(); }, POLL_INTERVAL);
     if (process.argv.includes("--open")) openPanelUrl(url);
   });
@@ -541,7 +592,8 @@ server.on("error", (error) => {
     void (async () => {
       try {
         await openExistingPanel();
-        console.log(`PaperOrchestra control panel is already running on port ${PANEL_PORT}; opened a fresh paired tab.`);
+        console.log(`PaperOrchestra control panel is already running: ${panelUrl()}`);
+        if (process.argv.includes("--open")) openPanelUrl(panelUrl());
         process.exit(0);
       } catch (detail) {
         console.error(`Panel port ${PANEL_PORT} is occupied by another service: ${detail.message}`);

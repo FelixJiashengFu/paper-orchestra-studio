@@ -93,9 +93,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Build zip packages
         run: |
-          VERSION="${TAG#v}"
           mkdir -p out stage/PaperOrchestra-Backend
           # Backend: tracked files only, plus the setup scripts and install guide.
           git archive HEAD paper-orchestra | tar -x -C stage/PaperOrchestra-Backend
