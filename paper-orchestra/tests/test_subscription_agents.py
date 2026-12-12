@@ -10,6 +10,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, REPO_ROOT)
@@ -114,7 +115,11 @@ class SubscriptionAgentTests(unittest.TestCase):
                                 "PO_HOST_PLATFORM",
                                 "CLAUDECODE"] + CLI_ENVS:
             os.environ.pop(name, None)
-        # Only the fake CLIs are on PATH, and HOME holds no real install either.
+        # The desktop fallback also searches Homebrew and /usr/local independently of
+        # PATH and HOME. Don't let a developer's signed-in CLI participate in offline tests.
+        fallback = mock.patch("utils.agent_cli_utils._install_dirs", return_value=[])
+        fallback.start()
+        self.addCleanup(fallback.stop)
         os.environ.update({"PATH": self.bin + os.pathsep + "/usr/bin" + os.pathsep + "/bin",
                            "HOME": self.tmp.name, "FAKE_CLI_LOG": self.log,
                            "PO_PROVIDERS_FILE": os.path.join(self.tmp.name, "providers.json")})

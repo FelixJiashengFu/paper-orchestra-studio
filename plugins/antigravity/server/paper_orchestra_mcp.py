@@ -26,8 +26,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import html as html_lib
+import importlib.util
 import json
 import mimetypes
 import os
@@ -42,12 +44,12 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 import uuid
 import zipfile
 
 SERVER_NAME = "paper-orchestra-studio"
-SERVER_VERSION = "1.4.0"
+SERVER_VERSION = "1.5.0"
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 # Sent in the MCP `initialize` result so every host receives the same guardrails once.
@@ -527,6 +529,8 @@ class RuntimeContext:
             p = Path(os.path.expanduser(env_db))
             p.parent.mkdir(parents=True, exist_ok=True)
             return p
+        if _clean_env("PAPER_ORCHESTRA_STUDIO_DATA_DIR"):
+            return self.studio_app_data_dir() / "paper_orchestra_studio.db"
         candidates: List[Path] = []
         if sys.platform == "darwin":
             candidates.append(home / "Library" / "Application Support" / "com.paperorchestra.studio" / "paper_orchestra_studio.db")
@@ -541,12 +545,19 @@ class RuntimeContext:
                 return c
         return self.data_dir / "paper_orchestra_studio.db"
 
-    def connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(str(self.db_path), timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON;")
-        conn.execute("PRAGMA busy_timeout = 5000;")
-        return conn
+        # A sqlite3 context manager commits or rolls back but leaves the file open.
+        # https://docs.python.org/3/library/sqlite3.html#how-to-use-the-connection-context-manager
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("PRAGMA busy_timeout = 5000;")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -657,7 +668,9 @@ class RuntimeContext:
     def studio_app_data_dir(self) -> Path:
         override = _clean_env("PAPER_ORCHESTRA_STUDIO_DATA_DIR")
         if override:
-            return Path(os.path.expanduser(override)).resolve()
+            if not Path(override).is_absolute():
+                raise ValueError("PAPER_ORCHESTRA_STUDIO_DATA_DIR must be absolute.")
+            return Path(override).resolve()
         home = Path.home()
         if sys.platform == "darwin":
             return home / "Library" / "Application Support" / "com.paperorchestra.studio"
@@ -2611,8 +2624,41 @@ def _collect_all_skills(ctx: RuntimeContext) -> List[Dict[str, Any]]:
     return items
 
 
+def _companion(name: str) -> Any:
+    """Load only bundled siblings, including when hosts use runpy or a different cwd."""
+    path = Path(__file__).resolve().with_name(name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if not spec or not spec.loader:
+        raise ImportError(f"Missing server module {name}. Reinstall the complete plugin bundle.")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_catalog = _companion("po_skill_catalog")
+_evidence = _companion("po_evidence_search")
+_citations = _companion("po_citation_trail")
+_cleanup = _companion("po_source_cleanup")
+_bundle = _companion("po_research_bundle")
+_prose = _companion("po_prose_lint")
+
+
+def tool_evidence_search(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    ids = args.get("library_ids", [])
+    if not isinstance(ids, list) or len(ids) > 24 or not all(isinstance(s, str) for s in ids):
+        raise ValueError("Expected up to 24 library IDs")
+    library = {}
+    if ids:
+        with ctx.connect() as conn:
+            marks = ",".join("?" for _ in ids)
+            library = dict(conn.execute(f"SELECT id, pdf_path FROM library_items WHERE id IN ({marks})", ids))
+    return _evidence.run(args, python=ctx.python_bin, library=library, check_path=_reject_secret_path)
+
+
 def tool_custom_skills(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "list").strip().lower()
+    if action == "discover":
+        return _catalog.discover(args.get("stage", "all"))
     primary_dir, search_dirs = _skill_search_dirs(ctx)
 
     if action == "list":
@@ -2850,6 +2896,10 @@ def tool_figure_studio(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
 
 
 def _save_library_item_row(conn: sqlite3.Connection, item: Dict[str, Any]) -> Dict[str, Any]:
+    # library_tools.py uses the desktop camelCase wire format, Zotero uses DB names.
+    item = {**{re.sub(r"(?<!^)([A-Z])", r"_\1", key).lower(): item[key]
+               for key in ("projectId", "arxivId", "pdfPath", "abstractText", "aiNotes", "keyClaims", "readStatus")
+               if key in item}, **item}
     title = str(item.get("title") or "").strip()
     if not title:
         raise RuntimeError("Literature item `title` cannot be empty")
@@ -4407,6 +4457,8 @@ def tool_revision_toolkit(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str
 _GROBID_DEFAULT_URL = "http://localhost:8070"
 # name -> (command or "", licence, what it adds, how to get it, wired into a po_* action or "")
 _TOOLBOX: Tuple[Tuple[str, str, str, str, str, str], ...] = (
+    ("opencitations", "", "CC0 data", "Citing and cited DOI trails", "public API, online on request", "po_citation_trail"),
+    ("bagit", "", "RFC 8493", "Pack and verify selected files", "included in plugin", "po_research_bundle"),
     ("chktex", "chktex", "GPL-2.0", "LaTeX lint: spacing, dashes, quotes, unmatched delimiters",
      "ships with TeX Live / MacTeX / MiKTeX", "po_revision_toolkit(latex_lint)"),
     ("lacheck", "lacheck", "GPL-1.0+", "second LaTeX linter, run next to ChkTeX",
@@ -4420,15 +4472,15 @@ _TOOLBOX: Tuple[Tuple[str, str, str, str, str, str], ...] = (
      "set UNPAYWALL_EMAIL (Unpaywall asks every caller for a contact address)", "po_revision_toolkit(open_access)"),
     ("latexdiff", "latexdiff", "GPL-3.0", "marked-up diff of two LaTeX versions", "ships with TeX Live", "po_submission_audit"),
     ("pandoc", "pandoc", "GPL-2.0+", "document conversion (Word, HTML, Markdown)", "https://pandoc.org/installing.html", "po_export_document"),
-    ("latexindent", "latexindent", "GPL-3.0", "consistent LaTeX source formatting", "ships with TeX Live", ""),
+    ("latexindent", "latexindent", "GPL-3.0", "consistent LaTeX source formatting", "ships with TeX Live", "po_source_cleanup(latexindent)"),
     ("tectonic", "tectonic", "MIT", "self-contained LaTeX engine that downloads packages on demand (no full TeX Live)",
      "https://tectonic-typesetting.github.io", ""),
     ("arxiv_latex_cleaner", "arxiv_latex_cleaner", "Apache-2.0", "strips comments and unused files before an arXiv upload",
-     "pip install arxiv-latex-cleaner", ""),
-    ("bibtex-tidy", "bibtex-tidy", "MIT", "deduplicates and normalises .bib files", "npm install -g bibtex-tidy", ""),
+     "pip install arxiv-latex-cleaner", "po_source_cleanup(arxiv_clean)"),
+    ("bibtex-tidy", "bibtex-tidy", "MIT", "sorts .bib entries and flags duplicates without merging", "npm install -g bibtex-tidy", "po_source_cleanup(bib_tidy)"),
     ("languagetool", "languagetool", "LGPL-2.1", "grammar and style check that can run fully offline",
      "https://dev.languagetool.org/http-server (keep manuscripts on a local server)", ""),
-    ("vale", "vale", "MIT", "prose linter with house-style rule sets", "https://vale.sh", ""),
+    ("vale", "vale", "MIT", "prose linter with house-style rule sets", "https://vale.sh", "po_prose_lint(engine=vale)"),
     ("marker", "marker_single", "GPL-3.0 (model weights have their own terms)", "PDF to Markdown with layout, tables and equations",
      "pip install marker-pdf", ""),
     ("docling", "docling", "MIT", "PDF / DOCX / PPTX to Markdown or JSON", "pip install docling", ""),
@@ -4473,7 +4525,8 @@ def _toolbox_status(ctx: RuntimeContext) -> Dict[str, Any]:
             row.update({"available": bool(path), "path": path or ""})
         elif name == "grobid":
             url = _grobid_url(ctx)
-            row.update({"available": _grobid_alive(url), "url": url})
+            local = _is_loopback_url(url)
+            row.update({"available": local and _grobid_alive(url), "url": url if local else "remote (not probed)"})
         elif name == "unpaywall":
             row["available"] = bool(_secret_setting(ctx, "UNPAYWALL_EMAIL"))
         else:
@@ -5577,9 +5630,19 @@ def _bridge_rpc(desc: Dict[str, Any], payload: Dict[str, Any], timeout: float = 
         if not line:
             raise RuntimeError("Studio bridge closed connection without a response.")
         resp = json.loads(line)
-        if not resp.get("ok"):
+        # codex_bridge.rs uses {result: ...} / {error: ...}. Preserve legacy {ok: true,...}.
+        if not isinstance(resp, dict):
+            raise RuntimeError("Invalid Studio bridge response.")
+        if resp.get("error") or resp.get("ok") is False:
             raise RuntimeError(str(resp.get("error") or "Studio bridge returned an error."))
-        return resp
+        if resp.get("ok") is True:
+            return resp
+        result = resp.get("result")
+        if payload["method"] == "list_jobs" and isinstance(result, list):
+            return {"jobs": result}
+        if isinstance(result, dict) and (payload["method"] != "ping" or result.get("connected") is True):
+            return result
+        raise RuntimeError("Missing or invalid Studio bridge result.")
 
 
 def _find_studio_app_path(ctx: RuntimeContext) -> Optional[Path]:
@@ -5598,10 +5661,10 @@ def _find_studio_app_path(ctx: RuntimeContext) -> Optional[Path]:
             cands.append(sroot / "paper-orchestra-desktop" / "src-tauri" / "target" / "release" / "bundle" / "macos" / "PaperOrchestra Studio.app")
     elif sys.platform.startswith("win"):
         local_app = Path(os.environ.get("LOCALAPPDATA") or str(home / "AppData" / "Local"))
-        cands.extend([
-            local_app / "Programs" / "PaperOrchestra Studio" / "PaperOrchestra Studio.exe",
-            local_app / "PaperOrchestra Studio" / "PaperOrchestra Studio.exe",
-        ])
+        for base in (local_app, local_app / "Programs", os.getenv("ProgramFiles"), os.getenv("ProgramFiles(x86)")):
+            if base:
+                for binary in ("paper-orchestra-desktop.exe", "PaperOrchestra Studio.exe"):
+                    cands.append(Path(base) / "PaperOrchestra Studio" / binary)
     else:
         cands.extend([
             home / ".local" / "bin" / "paper-orchestra-studio",
@@ -5667,7 +5730,7 @@ def _bridge_ping_safe(ctx: RuntimeContext) -> Dict[str, Any]:
             "port": desc["port"],
             "pid": desc["pid"],
             "latencyMs": int((time.monotonic() - t0) * 1000),
-            "version": resp.get("version"),
+            "version": resp.get("bridgeVersion", resp.get("version")),
         }
     except Exception as exc:
         return {
@@ -5704,6 +5767,8 @@ def tool_studio_bridge(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
         if not ping["online"]:
             if not bool(args.get("auto_launch", True)):
                 raise RuntimeError("Studio Desktop bridge is offline and auto_launch=false.")
+            if _clean_env("PAPER_ORCHESTRA_STUDIO_DATA_DIR"):
+                raise RuntimeError("Start Studio with the same PAPER_ORCHESTRA_STUDIO_DATA_DIR first.")
             if app_path is None:
                 raise RuntimeError("PaperOrchestra Studio Desktop app not found; set PAPER_ORCHESTRA_STUDIO_APP.")
             if sys.platform == "darwin":
@@ -6156,7 +6221,7 @@ def _build_ui_snapshot_payload(ctx: RuntimeContext, args: Dict[str, Any]) -> Dic
         ).fetchall()
         hosts = [dict(r) for r in host_rows]
 
-        lib_rows = conn.execute("SELECT id, folder, title, authors, year, venue, doi, arxiv_id, read_status FROM library_items ORDER BY updated_at DESC LIMIT 15").fetchall()
+        lib_rows = conn.execute("SELECT id, folder, title, authors, year, venue, doi, arxiv_id, read_status, pdf_path != '' AS has_pdf FROM library_items ORDER BY updated_at DESC LIMIT 15").fetchall()
         lib_preview = [dict(r) for r in lib_rows]
 
     jobs: List[Dict[str, Any]] = []
@@ -6551,9 +6616,10 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
     ),
     (
         "po_custom_skills",
-        "Manage built-in (5 Studio SOPs) & custom Markdown skills (`list`, `get`, `save`, `import_file`, `delete`), fetch remote SKILL.md URLs (`fetch_url`), or `run` any built-in/custom skill with files & memories.",
+        "Use discover to compare installed science skills with pinned upstream SKILL.md hashes offline by stage. Manage built-in (5 Studio SOPs) & custom Markdown skills (`list`, `get`, `save`, `import_file`, `delete`), fetch remote SKILL.md URLs (`fetch_url`), or `run` any built-in/custom skill with files & memories.",
         _schema({
-            "action": {"type": "string", "enum": ["list", "get", "save", "import_file", "delete", "fetch_url", "run"]},
+            "action": {"type": "string", "enum": ["discover", "list", "get", "save", "import_file", "delete", "fetch_url", "run"]},
+            "stage": {"type": "string", "enum": ["all", *_catalog.WORKFLOWS], "description": "For discover only"},
             "skill_id": {"type": "string"},
             "name": {"type": "string"},
             "description": {"type": "string"},
@@ -6718,6 +6784,11 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
         tool_revision_toolkit,
         None,
     ),
+    ("po_citation_trail", _citations.DESCRIPTION, _citations.SCHEMA, lambda ctx, args: _citations.run(args), None),
+    ("po_evidence_search", _evidence.DESCRIPTION, _evidence.SCHEMA, tool_evidence_search, None),
+    ("po_source_cleanup", _cleanup.DESCRIPTION, _cleanup.SCHEMA, lambda ctx, args: _cleanup.run(args), None),
+    ("po_prose_lint", _prose.DESCRIPTION, _prose.SCHEMA, lambda ctx, args: _prose.run(args), None),
+    ("po_research_bundle", _bundle.DESCRIPTION, _bundle.SCHEMA, lambda ctx, args: _bundle.run(args), None),
     (
         "po_reference_sync",
         "Sync with Zotero and Overleaf. Zotero (local Zotero 7 API or web API): `zotero_search`, `zotero_import` into the Studio literature library, `zotero_bibtex` (fetch BibTeX and merge new keys into a run's .bib with backup), `library_to_ris` (export the Studio library for Zotero import). Overleaf (git integration): `overleaf_link`, `overleaf_pull` (optionally into a run, never overwriting differing files without `allow_overwrite`), `overleaf_push` (dry run unless `confirm_push=true`; fast-forward only, never deletes or force-pushes). `status` reports what is configured. Credentials come only from ZOTERO_API_KEY / ZOTERO_USER_ID / OVERLEAF_GIT_TOKEN in the environment or .env.",

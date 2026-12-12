@@ -14,7 +14,9 @@ PaperOrchestra Studio 由两部分组成：**桌面应用**（界面）和 **Pyt
 | `PaperOrchestra-LiveWorkbench-<版本>.zip` | 可选：浏览器里的实时论文工作台 |
 | `SHA256SUMS.txt` | 文件校验值 |
 
-v1.4.0 发布中的桌面应用版本为 `0.2.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.4.0 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.4.0)
+v1.5.0 发布中的桌面应用版本为 `0.3.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.5.0 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.0)
+
+升级到 v1.5.0 时请更新整个插件目录或重新安装对应插件包，保留同目录的所有 Python 模块。PDF 定位复用后端环境中的 PyMuPDF 或 pypdf。Vale、bibtex-tidy、latexindent 和 arxiv-latex-cleaner 按需安装。[开源工具与技能说明](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/v1.5.0/docs/OPEN_SOURCE_TOOLS.md)
 
 ## 准备工作
 

@@ -1,0 +1,72 @@
+.ref-exchange {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+  font-size: var(--fs-sm);
+}
+.ref-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.ref-actions strong {
+  overflow-wrap: anywhere;
+}
+.ref-actions .input {
+  width: 170px;
+}
+.ref-push {
+  margin-left: auto;
+}
+.ref-preview {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+}
+.ref-list {
+  max-height: min(36vh, 350px);
+  background: var(--bg-card);
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+.ref-record {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(auto, 32%);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ref-record + .ref-record {
+  border-top: 1px solid var(--border);
+}
+.ref-record:hover, .ref-record:focus-within {
+  background: var(--hover-tint);
+}
+.ref-record input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+.ref-record .hint {
+  display: block;
+  margin-top: 3px;
+}
+.ref-key {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+.ref-warning {
+  color: var(--warn);
+  font-size: var(--fs-sm);
+}

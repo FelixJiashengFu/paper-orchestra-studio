@@ -1,3 +1,4 @@
+import { researchPanel, skillPanel, selectPdf, bindResearch } from "./research-tools";
 import {
   esc,
   fmtDate,
@@ -19,7 +20,7 @@ type TabId =
   | "skills"
   | "tools";
 
-const bridge = new ServerBridge("PaperOrchestra Workbench", "1.1.0");
+const bridge = new ServerBridge("PaperOrchestra Workbench", "1.5.0");
 
 const STAGE_ORDER = [
   "outline",
@@ -754,6 +755,7 @@ function renderLibrary(): string {
       </div>
     </div>
 
+    ${researchPanel()}
     <div class="card">
       <div class="card-head">
         <div><h3>本地文献库（共 ${esc(total)} 篇）</h3></div>
@@ -778,7 +780,7 @@ function renderLibrary(): string {
                     <td><strong>${esc(it.title)}</strong><div style="font-size:11.5px;color:var(--muted)">${esc(it.authors || "")}</div></td>
                     <td class="mono">${esc(it.year || "—")} · ${esc(it.venue || "—")}<br>${esc(it.doi || it.arxiv_id || "")}</td>
                     <td><span class="pill">${esc(it.folder || "默认文献夹")}</span></td>
-                    <td><button class="btn small danger" data-del-lib="${esc(it.id)}" type="button">删除</button></td>
+                    <td>${selectPdf(it)} <button class="btn small danger" data-del-lib="${esc(it.id)}" type="button">删除</button></td>
                   </tr>`,
                     )
                     .join("")
@@ -1209,6 +1211,7 @@ function renderSkills(): string {
       </div>
     </div>
 
+    ${skillPanel()}
     <div class="card">
       <div class="card-head"><div><h3>科研技能库（${skills.length}）</h3><p>包含 5 个官方内置技能与自定义技能</p></div></div>
       <div class="card-body">
@@ -1393,7 +1396,7 @@ function render(): void {
       <aside class="po-sidebar">
         <div class="po-brand">
           <div class="po-brand-mark">PO</div>
-          <div><strong>PaperOrchestra</strong><span>实时论文工作台 v1.1</span></div>
+          <div><strong>PaperOrchestra</strong><span>实时论文工作台 v1.5</span></div>
         </div>
         <nav class="po-nav">
           ${NAV_ITEMS.map((item) => {
@@ -1840,6 +1843,7 @@ function bindEvents(): void {
   });
 
   // Library
+  bindResearch(bridge, render, state.libPage?.items || state.snapshot.libraryPreview || []);
   document.getElementById("lib-folder")?.addEventListener("input", (ev) => {
     state.libFolder = (ev.target as HTMLInputElement).value;
   });
@@ -2393,6 +2397,10 @@ function bindEvents(): void {
       parsed = JSON.parse(state.toolArgsText || "{}");
     } catch (e) {
       return showToast(`参数 JSON 语法错误: ${e}`, true);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+        (sel.action && parsed.action !== sel.action)) {
+      return showToast("参数需要是对象，action 必须与所选工具操作一致。请先切换到相应操作。", true);
     }
     const execNow = async () => {
       try {

@@ -1,6 +1,6 @@
 {
   "name": "paper-orchestra-studio",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Run PaperOrchestra Studio research, writing, LaTeX and submission workflows from Qoder.",
   "displayName": "PaperOrchestra Studio",
   "author": {

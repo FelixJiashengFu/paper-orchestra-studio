@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "paper-orchestra-studio",
   "display_name": "PaperOrchestra Studio",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Local AI scientific paper pipeline with Best-Paper L1-L8 narrative routing, 19 LaTeX venue templates, Overleaf-style side-by-side XeLaTeX & bidirectional SyncTeX workbench, abstract field diagnosis & sentence change-table copilot, author report.md delivery, Desktop TCP bridge, Nature + award-paper style/figure & Lean 4 audits, 8-source literature graph, 5+5 SOP skills, region-circle figure studio, interactive HTML/Word/PDF export, and SSH/GPU management.",
   "author": {
     "name": "FelixJiashengFu",
@@ -109,7 +109,7 @@
     },
     {
       "name": "po_custom_skills",
-      "description": "List, save, delete, fetch from GitHub/HTTPS URLs, and run custom Markdown research skills."
+      "description": "Use discover to compare installed science skills with pinned upstream SKILL.md hashes offline by stage. Manage built-in (5 Studio SOPs) & custom Markdown skills (`list`, `get`, `save`, `import_file`, `delete`), fetch remote SKILL.md URLs (`fetch_url`), or `run` any built-in/custom skill with files & memories."
     },
     {
       "name": "po_figure_studio",
@@ -134,6 +134,26 @@
     {
       "name": "po_revision_toolkit",
       "description": "Deterministic reviewer-comment matrix, venue preflight (limits, placeholders, anonymity, statements), Crossref retraction check, and reporting-guideline checklists"
+    },
+    {
+      "name": "po_citation_trail",
+      "description": "Find shared references and citing papers for 1–5 seed DOIs using OpenCitations Index v2. Compare locally with library_dois or a run's references_meta.json. Optional enrich=true sends seeds and shortlisted DOIs to OpenAlex for titles and retraction flags. Never imports papers. Optional out_path saves the full deduplicated DOI graph as new JSON."
+    },
+    {
+      "name": "po_evidence_search",
+      "description": "Find candidate passages for up to 12 queries in selected local PDFs, Markdown, LaTeX, UTF-8 text or Studio library PDFs. In-memory search, no model or upload. Returns file hashes, physical PDF pages or line ranges and original excerpts. A match never verifies a claim."
+    },
+    {
+      "name": "po_source_cleanup",
+      "description": "Preview local BibTeX NFC repair, bibtex-tidy formatting, latexindent, or arxiv-latex-cleaner in isolation. No compilation or upload. Diffs may contain manuscript text. Set dry_run=false with a NEW out_path to export a copy."
+    },
+    {
+      "name": "po_prose_lint",
+      "description": "Review a local Chinese/English .tex, .md or .txt manuscript for overclaims, statistical wording, placeholders and other editing cues. Offline, read-only, with optional isolated Vale. Matches are prompts for review, never proof of errors."
+    },
+    {
+      "name": "po_research_bundle",
+      "description": "Preview, create or verify a local BagIt 1.0 research ZIP with SHA-256 and SHA-512 manifests. Preview/create require run_dir and an explicit files list. Create writes only a new bundle_path. Verify reads a Studio-format ZIP without extracting, executing or downloading files. Review file contents, metadata, identifiers, consent and redistribution rights before sharing. Filename screening cannot detect all secrets. Checksums verify integrity, not authorship."
     },
     {
       "name": "po_reference_sync",

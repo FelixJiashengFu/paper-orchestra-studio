@@ -578,3 +578,40 @@ export const TOOL_NODES: ToolNodeMeta[] = [
     required: [], workflow: "新手上手或快速查找特定参数/调用链路时打开。", guardrail: "支持空参数 {} 一键打开。", exampleArgs: {},
   },
 ];
+
+// Tools are also exposed via MCP tools/list. Examples default to read-only or preview mode.
+TOOL_NODES.push(
+  {
+    id: "trail", tool: "po_citation_trail", title: "追踪真实引用关系", group: "library", risk: "write",
+    description: "在 OpenCitations 查询引用与被引，发现共同参考文献。可选用 OpenAlex 补查题名与撤稿提示。",
+    required: ["dois"], workflow: "先选 1 至 5 个公开 DOI，再核对候选论文原文。", guardrail: "外部服务收到 DOI。导出 JSON 时只写新文件。", exampleArgs: { dois: [], enrich: false },
+  },
+  {
+    id: "passages", tool: "po_evidence_search", title: "检索原文证据", group: "library", risk: "read",
+    description: "从指定的 PDF、Markdown、纯文本或 LaTeX 中找出候选摘录，标明物理页码或行号。",
+    required: ["queries", "files 或 library_ids"], workflow: "检查数字、单位和反例，回到原文判断。", guardrail: "本机检索，摘录返回当前宿主。", exampleArgs: { queries: [], files: [], match: "all" },
+  },
+  {
+    id: "science_skills", tool: "po_custom_skills", action: "discover", title: "发现外部科研技能", group: "skills_compute", risk: "read",
+    description: "查找 Google DeepMind / K-Dense 的 18 个技能，按工作阶段与本机文件摘要比对。",
+    required: [], workflow: "检查是否存在匹配的 SKILL.md，再确认宿主能否调用。", guardrail: "不下载、安装或执行外部脚本。", exampleArgs: { action: "discover", stage: "all" },
+  },
+  {
+    id: "prose", tool: "po_prose_lint", title: "中英文稿件措辞检查", group: "audit", risk: "read",
+    description: "定位过度推断、统计措辞和待补内容，可启用 Vale。",
+    required: ["source_path"], workflow: "写作与返修后审阅命中位置。", guardrail: "人工复核提示，保留原文。", exampleArgs: { source_path: "", engine: "builtin" },
+  },
+  ...["bib_nfc","bib_tidy","latexindent","arxiv_clean"].map((action, i): ToolNodeMeta => ({
+    id: "clean_" + action, tool: "po_source_cleanup", action, group: "latex", risk: "write",
+    title: ["规范 BibTeX 组合重音","用 bibtex-tidy 整理文献","用 latexindent 整理缩进","清理 arXiv 稿件副本"][i],
+    description: "在独立目录运行，先查看差异和文件变更。", required: ["source_path"], workflow: "导出时使用新路径并重新编译检查。",
+    guardrail: "默认仅预览。显式设置 dry_run=false 和 out_path 才写副本。", exampleArgs: { action, source_path: "", dry_run: true },
+  })),
+  ...["preview", "create", "verify"].map((action, i): ToolNodeMeta => ({
+    id: "bag_" + action, tool: "po_research_bundle", action, group: "exports_ui", risk: i === 1 ? "write" : "read",
+    title: ["预览研究数据包","创建 BagIt 研究数据包","验证研究数据包"][i], description: "用 SHA-256 与 SHA-512 清单检查所选文件。",
+    required: i === 2 ? ["bundle_path"] : i ? ["run_dir", "files", "bundle_path"] : ["run_dir", "files"],
+    workflow: "预览后用 manifestSha256 固定文件内容，创建再校验。", guardrail: "仅选定文件，分享前核查内容和再分发许可。",
+    exampleArgs: i === 2 ? { action, bundle_path: "" } : { action, files: [], run_dir: "", ...(i ? { bundle_path: "" } : {}) },
+  })),
+);

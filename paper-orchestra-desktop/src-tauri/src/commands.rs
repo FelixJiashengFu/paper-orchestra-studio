@@ -796,6 +796,64 @@ pub fn save_library_item(
 }
 
 #[tauri::command]
+pub async fn import_library_items(
+    state: State<'_, DbState>,
+    items: Vec<SaveLibraryItemInput>,
+) -> Result<Vec<String>, String> {
+    let mut conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    db::import_library_items(&mut conn, &items)
+}
+
+/// Only the native dialog supplies a path. The renderer cannot direct writes.
+/// https://docs.rs/tauri-plugin-dialog/2.8.4/tauri_plugin_dialog/struct.FileDialogBuilder.html#method.blocking_save_file
+#[tauri::command]
+pub async fn save_reference_export(app: AppHandle, format: String, text: String) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let ext = match format.as_str() {
+        "bibtex" => "bib",
+        "gb7714" => "txt",
+        "csl-json" => "json",
+        "ris" => "ris",
+        _ => return Err("不支持的文献格式。".into()),
+    };
+    let Some(file) = app.dialog().file()
+        .set_file_name(format!("references.{ext}"))
+        .add_filter(format.to_uppercase(), &[ext])
+        .blocking_save_file() else {
+        return Ok(false);
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    write_reference_export(&path, ext, &text)?;
+    Ok(true)
+}
+
+fn write_reference_export(path: &Path, ext: &str, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    if !path.extension().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(ext)) {
+        return Err(format!("请使用 .{ext} 扩展名。"));
+    }
+    let mut out = fs::File::create_new(path)
+        .map_err(|e| format!("请另选新文件，无法创建文献导出文件：{e}"))?;
+    if let Err(e) = out.write_all(text.as_bytes()).and_then(|_| out.sync_all()) {
+        drop(out);
+        let _ = fs::remove_file(path);
+        return Err(format!("写入文献导出文件失败：{e}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn reference_export_writes_utf8_to_new_files_only() {
+    let path = std::env::temp_dir().join(format!("{}.ris", Uuid::new_v4()));
+    assert!(write_reference_export(&path, "bib", "bad extension").is_err());
+    write_reference_export(&path, "ris", "TI  - 数据").unwrap();
+    assert!(write_reference_export(&path, "ris", "replacement").is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "TI  - 数据");
+    fs::remove_file(path).unwrap();
+}
+
+#[tauri::command]
 pub fn delete_library_item(state: State<'_, DbState>, id: String) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::delete_library_item(&conn, &id)

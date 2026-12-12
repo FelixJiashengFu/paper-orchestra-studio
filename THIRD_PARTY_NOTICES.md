@@ -102,3 +102,12 @@ configured them. Their own licences apply to their use.
 Product names are trademarks of their owners. This project is not affiliated
 with or endorsed by Anthropic, OpenAI, Google, Alibaba (Qoder), Tencent
 (CodeBuddy / WorkBuddy) or Meta.
+
+## Research toolkit and reference exchange (v1.5)
+
+The desktop reference converter bundles [Citation.js](https://github.com/citation-js/citation-js) core and its BibTeX and RIS plugins (MIT). Copyright and dependency licenses ship in [reference-exchange-licenses.txt](paper-orchestra-desktop/public/reference-exchange-licenses.txt).
+
+- The optional external commands [bibtex-tidy](https://github.com/FlamingTempura/bibtex-tidy) (MIT), [latexindent.pl](https://github.com/cmhughes/latexindent.pl) (GPL-3.0), [arxiv-latex-cleaner](https://github.com/google-research/arxiv-latex-cleaner) (Apache-2.0) and [Vale](https://github.com/vale-cli/vale) (MIT) run as separate processes. These executables are not distributed with Studio.
+- OpenCitations and OpenAlex supply public metadata under CC0. Their API terms and rate limits apply. See [the citation trail guide](docs/CITATION_TRAIL.md).
+- The offline skill catalog records names, upstream links and hashes from [Google DeepMind](https://github.com/google-deepmind/science-skills) (Apache-2.0) and [K-Dense](https://github.com/K-Dense-AI/scientific-agent-skills) (MIT). It does not include their prompts or scripts. Individual data and service terms still apply.
+- The research ZIP implements [RFC 8493](https://www.rfc-editor.org/rfc/rfc8493.html) using the Python standard library. The independent [bagit-python](https://github.com/LibraryOfCongress/bagit-python) package is optional for interoperability tests.
