@@ -23,3 +23,7 @@ description: >
    - Draft data/code availability, AI-use disclosure (grounded in `usage_report.json` from `po_inspect_run`), competing interests, ethics, and funding strictly from supplied facts, leaving unknowns as explicit `TODO`.
 
 Deliver a ledger table (`claim`, `grade`, `evidence`, `fix`) plus the statements; export via `po_export_document` if requested.
+
+For selected local originals, use po_evidence_search before grading. Report
+physical PDF page numbers or line ranges and inspect every match for negation.
+Use po_prose_lint for possible overclaims and statistical qualifiers.

@@ -1,12 +1,22 @@
 # PaperOrchestra Studio
 
-**English** · [简体中文](README.md) · [Download v1.4.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.4.0) · [Installation guide](docs/INSTALL.md#english-quick-guide)
+**English** · [简体中文](README.md) · [Download v1.5.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.0) · [Installation guide](docs/INSTALL.md#english-quick-guide)
 
 PaperOrchestra Studio turns research ideas, experimental notes and figures into an editable LaTeX manuscript. Use the desktop Studio to choose a template, track a run, check citations and compile a PDF, or run the same Python pipeline from an agent or the command line. The project builds on Google Research’s open-source PaperOrchestra. [Upstream project](https://github.com/google-research/paper-orchestra)
 
 [![GitHub Release](https://img.shields.io/github/v/release/FelixJiashengFu/paper-orchestra-studio?label=Release)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest)
 [![Plugin parity](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml/badge.svg)](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
+## New in v1.5.0
+
+Desktop Studio can now import BibTeX, RIS and CSL-JSON in batches of up to 500 records. Preview duplicate DOIs, select a folder and commit the batch in one transaction. Export filtered records as RIS or CSL-JSON. The example below uses synthetic data.
+
+![Local reference import preview with two selected records and one duplicate DOI](docs/screenshots/13-reference-exchange.png)
+
+The six agent bundles add five tools and six workflows. Try asking your agent to trace references and citing papers for 10.1162/qss_a_00023 and 10.3233/ds-190016, then list shared references separately from papers citing both. OpenCitations receives the seed DOIs. Optional OpenAlex metadata checks also send the shortlisted DOIs.
+
+[Reference exchange](docs/REFERENCE_EXCHANGE.md) · [Evidence search](docs/EVIDENCE_SEARCH.md) · [Citation trails](docs/CITATION_TRAIL.md) · [Prose checks](docs/PROSE_LINT.md) · [Source cleanup](docs/SOURCE_CLEANUP.md) · [BagIt archives](docs/RESEARCH_BUNDLE.md) · [Science skills](docs/OPEN_SOURCE_TOOLS.md)
 
 ## From experimental notes to a draft
 
@@ -46,16 +56,16 @@ An offline run with real TeX produced a two-page draft with two embedded figures
 
 ## Download and quickstart
 
-These are the **v1.4.0** release assets. The desktop app in that release has its own version, **0.2.0**, which appears in the installer filenames. [All release assets](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.4.0) · [Release notes](docs/releases/v1.4.0.md)
+These are the **v1.5.0** release assets. The desktop app in that release has its own version, **0.3.0**, which appears in the installer filenames. [All release assets](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.0) · [Release notes](docs/releases/v1.5.0.md)
 
 | Entry point | Requirements | Download |
 | --- | --- | --- |
-| Windows Studio | Windows 10/11 x64 | [Windows installer](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Studio_0.2.0_x64-setup.exe) |
-| macOS Studio | macOS 11+, Apple Silicon and Intel | [Universal DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Studio_0.2.0_universal.dmg) |
-| Python backend | Python 3.11+, TeX for PDF compilation | [Backend and setup scripts](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-Backend-v1.4.0.zip) |
-| Browser workbench | Node.js 22+ | [Live Workbench ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/PaperOrchestra-LiveWorkbench-v1.4.0.zip) |
-| Claude Desktop extension | Claude Desktop | [MCPB bundle](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0.mcpb) |
-| Checksums | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/SHA256SUMS.txt) |
+| Windows Studio | Windows 10/11 x64 | [Windows installer](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Studio_0.3.0_x64-setup.exe) |
+| macOS Studio | macOS 11+, Apple Silicon and Intel | [Universal DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Studio_0.3.0_universal.dmg) |
+| Python backend | Python 3.11+, TeX for PDF compilation | [Backend and setup scripts](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Backend-v1.5.0.zip) |
+| Browser workbench | Node.js 22+ | [Live Workbench ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-LiveWorkbench-v1.5.0.zip) |
+| Claude Desktop extension | Claude Desktop | [MCPB bundle](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0.mcpb) |
+| Checksums | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/SHA256SUMS.txt) |
 
 ### Desktop Studio and browser workbench
 
@@ -63,7 +73,7 @@ These are the **v1.4.0** release assets. The desktop app in that release has its
 2. Install and open Studio. In Environment, confirm the backend directory and Python interpreter. Configure an API key, a local model or a subscription as described below.
 3. For browser monitoring, extract the Live Workbench ZIP and run `node server.mjs --open` from that folder. With Studio running, the browser reads projects and runs through the local bridge. To monitor subscription calls by themselves, open the Subscription Models page.
 
-The v1.4.0 installers may require first-launch confirmation because they are unsigned or unnotarized. The installation guide covers that step and custom backend paths. The integration guide covers the workbench’s double-click launchers and terminal logs. [Installation guide](docs/INSTALL.md#english-quick-guide) · [Live Workbench and integrations](integrations/README.md)
+The v1.5.0 installers may require first-launch confirmation because they are unsigned or unnotarized. The installation guide covers that step and custom backend paths. The integration guide covers the workbench’s double-click launchers and terminal logs. [Installation guide](docs/INSTALL.md#english-quick-guide) · [Live Workbench and integrations](integrations/README.md)
 
 ### Agent plugins
 
@@ -80,7 +90,7 @@ codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 
 Ask the agent to run `po_check_environment`, then give it your idea and experimental log paths, target template and model configuration. The plugin guide lists the bundles and commands for every host, the MCP tools, and Coder workspace deployment. [Claude Code, Antigravity, Codex, Qoder, WorkBuddy / CodeBuddy, Muse](plugins/README.md)
 
-v1.4.0 plugin ZIPs · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.4.0/paper-orchestra-studio-1.4.0-muse.zip)
+v1.5.0 plugin ZIPs · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-muse.zip)
 
 ### Use a local subscription
 

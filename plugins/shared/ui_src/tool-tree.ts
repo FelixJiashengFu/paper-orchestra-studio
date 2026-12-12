@@ -7,7 +7,7 @@ import {
 } from "./shared-app";
 import { TOOL_GROUPS, TOOL_NODES } from "./tool-catalog";
 
-const bridge = new ServerBridge("PaperOrchestra Tool Tree", "1.1.0");
+const bridge = new ServerBridge("PaperOrchestra Tool Tree", "1.5.0");
 
 interface TreeState {
   search: string;

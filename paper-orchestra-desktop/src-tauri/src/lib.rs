@@ -102,6 +102,8 @@ pub fn run() {
             commands::run_custom_skill,
             commands::list_library_items,
             commands::save_library_item,
+            commands::import_library_items,
+            commands::save_reference_export,
             commands::delete_library_item,
             commands::run_library_tool,
             commands::run_latex_copilot,

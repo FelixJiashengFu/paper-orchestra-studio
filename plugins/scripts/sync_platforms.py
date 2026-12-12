@@ -43,11 +43,14 @@ def plan() -> List[Tuple[Path, bytes, bool]]:
     """Return (destination, content, executable) for every managed file."""
     out: List[Tuple[Path, bytes, bool]] = []
     server = P.SHARED_SERVER.read_bytes()
+    modules = {m.name: m.read_bytes() for m in sorted(P.SHARED_SERVER.parent.glob("po_*.py"))}
     ui = {fn: (P.SHARED_UI_DIR / fn).read_bytes() for fn in P.UI_FILES}
     bridge = {fn: (P.BRIDGE_SRC_DIR / fn).read_bytes() for fn in P.BRIDGE_FILES}
 
     for root in [p.root for p in P.PLATFORMS.values()] + list(P.EXTRA_SERVER_TARGETS):
         out.append((root / "server" / P.SHARED_SERVER.name, server, True))
+        for fn, data in modules.items():
+            out.append((root / "server" / fn, data, False))
         for fn, data in ui.items():
             out.append((root / "assets" / "ui" / fn, data, False))
 

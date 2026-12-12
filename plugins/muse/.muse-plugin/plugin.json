@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "paper-orchestra-studio",
   "displayName": "PaperOrchestra Studio",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "End-to-end AI scientific paper workbench: multi-agent paper pipeline, 19 venue LaTeX templates, XeLaTeX/SyncTeX workbench, 8-source literature graph, Research Studio SOPs, figure studio, Nature and Lean 4 audits, reviewer response, venue preflight, claim-evidence audit, talk and poster kits, HTML/Word/PDF export and SSH/GPU management. Muse edition: every model call runs on your own Muse sign-in, no other LLM API.",
   "compat": {
     "source": "native",
@@ -16,6 +16,11 @@
         "enabledDefault": true
       },
       {
+        "id": "po-citation-trail",
+        "path": "skills/po-citation-trail/SKILL.md",
+        "enabledDefault": true
+      },
+      {
         "id": "po-claim-evidence-audit",
         "path": "skills/po-claim-evidence-audit/SKILL.md",
         "enabledDefault": true
@@ -23,6 +28,11 @@
       {
         "id": "po-compute-memory",
         "path": "skills/po-compute-memory/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "po-evidence-search",
+        "path": "skills/po-evidence-search/SKILL.md",
         "enabledDefault": true
       },
       {
@@ -46,6 +56,16 @@
         "enabledDefault": true
       },
       {
+        "id": "po-prose-lint",
+        "path": "skills/po-prose-lint/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "po-research-bundle",
+        "path": "skills/po-research-bundle/SKILL.md",
+        "enabledDefault": true
+      },
+      {
         "id": "po-research-studio",
         "path": "skills/po-research-studio/SKILL.md",
         "enabledDefault": true
@@ -53,6 +73,16 @@
       {
         "id": "po-reviewer-response",
         "path": "skills/po-reviewer-response/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "po-science-skills",
+        "path": "skills/po-science-skills/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "po-source-cleanup",
+        "path": "skills/po-source-cleanup/SKILL.md",
         "enabledDefault": true
       },
       {

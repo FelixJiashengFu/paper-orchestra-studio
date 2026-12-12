@@ -975,6 +975,35 @@ pub fn list_library_items(conn: &Connection) -> Result<Vec<LibraryItem>, String>
 }
 
 pub fn save_library_item(conn: &Connection, input: &SaveLibraryItemInput) -> Result<LibraryItem, String> {
+    let id = write_library_item(conn, input)?;
+    list_library_items(conn)?
+        .into_iter()
+        .find(|x| x.id == id)
+        .ok_or_else(|| "Saved library item not found".to_string())
+}
+
+/// Import is insert-only. The source's citation keys are never database IDs.
+/// https://docs.rs/rusqlite/0.43.0/rusqlite/struct.Transaction.html
+pub fn import_library_items(
+    conn: &mut Connection,
+    items: &[SaveLibraryItemInput],
+) -> Result<Vec<String>, String> {
+    if items.is_empty() || items.len() > 500 {
+        return Err("请一次导入 1 至 500 条文献。".into());
+    }
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let mut ids = Vec::with_capacity(items.len());
+    for item in items {
+        if item.id.is_some() || !item.pdf_path.is_empty() {
+            return Err("批量导入不允许指定已有条目 ID 或附件路径。".into());
+        }
+        ids.push(write_library_item(&tx, item)?);
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(ids)
+}
+
+fn write_library_item(conn: &Connection, input: &SaveLibraryItemInput) -> Result<String, String> {
     let title = input.title.trim();
     if title.is_empty() {
         return Err("文献标题不能为空。".to_string());
@@ -1037,10 +1066,7 @@ pub fn save_library_item(conn: &Connection, input: &SaveLibraryItemInput) -> Res
     )
     .map_err(|e| format!("Failed to save library item: {e}"))?;
 
-    list_library_items(conn)?
-        .into_iter()
-        .find(|x| x.id == id)
-        .ok_or_else(|| "Saved library item not found".to_string())
+    Ok(id)
 }
 
 pub fn delete_library_item(conn: &Connection, id: &str) -> Result<(), String> {
@@ -1407,6 +1433,33 @@ mod tests {
 
         drop(conn);
         let _ = fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn library_import_is_atomic_and_never_updates_existing_items() {
+        let path = temp_db_path("reference_exchange");
+        let mut conn = init_db(&path).unwrap();
+        let input = |title: &str| SaveLibraryItemInput {
+            title: title.into(),
+            ..Default::default()
+        };
+        let ids = import_library_items(&mut conn, &[input("甲"), input("B")]).unwrap();
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        for invalid in [
+            input("  "),
+            SaveLibraryItemInput { id: Some(ids[0].clone()), ..input("replace") },
+            SaveLibraryItemInput { pdf_path: "file.pdf".into(), ..input("attachment") },
+        ] {
+            assert!(import_library_items(&mut conn, &[input("C"), invalid]).is_err());
+        }
+        assert!(import_library_items(&mut conn, &[]).is_err());
+        assert!(import_library_items(&mut conn, &vec![input("D"); 501]).is_err());
+        let saved = list_library_items(&conn).unwrap();
+        assert_eq!(saved.len(), 2);
+        assert!(saved.iter().any(|item| item.id == ids[0] && item.title == "甲"));
+        drop(conn);
+        let _ = fs::remove_file(path);
     }
 
     #[test]

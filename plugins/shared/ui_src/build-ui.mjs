@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
-// Folder with `npm install esbuild zod @modelcontextprotocol/ext-apps @modelcontextprotocol/sdk` done in it.
-const BUILD_DIR = process.env.PO_UI_BUILD_DIR || "/tmp/po-ui-build";
+// Run npm ci in this directory, or supply a separate dependency directory.
+const BUILD_DIR = process.env.PO_UI_BUILD_DIR || path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(BUILD_DIR, "package.json"));
 const esbuild = require("esbuild");
 

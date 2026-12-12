@@ -38,6 +38,7 @@ done
 
 mkdir -p "${INSTALL_BASE}/server" "${INSTALL_BASE}/data" "${INSTALL_BASE}/assets/ui" "${DIST_DST}"
 cp "${SHARED_SERVER}" "${SERVER_DST}"
+cp "${PLUGINS_ROOT}/shared/mcp_server/"po_*.py "${INSTALL_BASE}/server/"
 chmod +x "${SERVER_DST}"
 
 for ui_html in workbench.html tool-tree.html; do

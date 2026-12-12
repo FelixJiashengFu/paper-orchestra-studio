@@ -1,6 +1,6 @@
 # PaperOrchestra Studio — OpenAI Codex Plugin
 
-The Codex plugin (v1.4.0) includes the shared zero-dependency Python MCP server (**24 model tools + 1 app-only snapshot, 6 resources, and 5 prompts**), the Studio desktop bridge server (71 tools, Node), and **13 workflow skills**.
+The Codex plugin (v1.5.0) includes the shared zero-dependency Python MCP server (**29 model tools + 1 app-only snapshot, 6 resources, and 5 prompts**), the Studio desktop bridge server (71 tools, Node), and **19 workflow skills**.
 
 ## Layout
 
@@ -8,10 +8,10 @@ The Codex plugin (v1.4.0) includes the shared zero-dependency Python MCP server 
 plugins/codex/
 ├── .codex-plugin/plugin.json   # manifest (skills + mcpServers + interface)
 ├── .mcp.json                   # two stdio servers, paths relative to the plugin root
-├── server/paper_orchestra_mcp.py
+├── server/ (paper_orchestra_mcp.py + po_*.py)
 ├── mcp/{server,studio,tools}.mjs
 ├── assets/ui/{workbench,tool-tree}.html
-└── skills/<13 skills>/SKILL.md
+└── skills/<19 skills>/SKILL.md
 ```
 
 ## Install

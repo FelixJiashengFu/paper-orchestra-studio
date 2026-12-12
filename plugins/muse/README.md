@@ -1,6 +1,6 @@
 # PaperOrchestra Studio for Meta Muse（用 Muse 自己的额度，不调其他 LLM API）
 
-PaperOrchestra Studio v1.4.0 的 Muse 插件面向 Meta **Muse Code**（Muse for Mac 附带的 `muse` 命令行）。插件提供 24 个模型可见的 `po_*` 工具、71 个桌面桥接工具、13 个共享工作流技能和 Muse 专用的 `po-muse-host` 技能。
+PaperOrchestra Studio v1.5.0 的 Muse 插件面向 Meta **Muse Code**（Muse for Mac 附带的 `muse` 命令行）。插件提供 29 个模型可见的 `po_*` 工具、71 个桌面桥接工具、19 个共享工作流技能和 Muse 专用的 `po-muse-host` 技能。
 
 > **所有需要大模型的步骤都交给你已登录的 Muse 自己完成**，不调用 OpenAI、Anthropic、Gemini、DeepSeek 等任何其他 LLM API，也不需要任何 API Key。
 

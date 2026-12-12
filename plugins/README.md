@@ -1,19 +1,21 @@
 # PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse)
 
-Six agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.4.0, **24 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **13 shared workflow skills**.
+Six agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.5.0, **29 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **19 shared workflow skills**.
 
-In v1.4.0, background jobs keep their exit status when an agent session closes. Project runs save their model and template settings for resume in Studio or through MCP. Windows plugins look for the Studio database under `%LOCALAPPDATA%`.
+In v1.5.0, the [research toolkit](../docs/OPEN_SOURCE_TOOLS.md) adds citation tracing, local passage retrieval, manuscript checks, copy-only cleanup, BagIt archives and offline discovery of 18 external science skills.
+
+Since v1.4.0, background jobs keep their exit status when an agent session closes. Project runs save their model and template settings for resume in Studio or through MCP. Windows plugins look for the Studio database under `%LOCALAPPDATA%`.
 
 ## Six-Platform Parity
 
 | Platform (`key`) | Bundle | Manifest | MCP registration | Skills | Auditor subagent | Marketplace file (repo root) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Claude Code** (`claude-code`, Claude Desktop Cowork) | `plugins/claude-desktop/cowork-plugin/` | `.claude-plugin/plugin.json` | `.mcp.json` (`${CLAUDE_PLUGIN_ROOT}`) | 13 | agent | `.claude-plugin/marketplace.json` |
-| **Google Antigravity** (`antigravity`) | `plugins/antigravity/` | `plugin.json` | `mcp_config.json` (`${PLUGIN_ROOT}`) | 13 | agent | (install by path) |
-| **OpenAI Codex** (`codex`) | `plugins/codex/` | `.codex-plugin/plugin.json` | `.mcp.json` (relative `cwd`) | 13 | as skill `po-submission-auditor` | `.agents/plugins/marketplace.json` |
-| **Qoder** (`qoder`) | `integrations/qoder-plugin/` | `.qoder-plugin/plugin.json` | `.mcp.json` (`${QODER_PLUGIN_ROOT}`) | 13 | agent | (install by path or zip) |
-| **WorkBuddy / CodeBuddy** (`workbuddy`) | `plugins/workbuddy/` | `.codebuddy-plugin/plugin.json` | `.mcp.json` (`${CODEBUDDY_PLUGIN_ROOT}`) | 13 | agent | `.codebuddy-plugin/marketplace.json` |
-| **Meta Muse** (`muse`, Muse Code) | `plugins/muse/` | `.muse-plugin/plugin.json` | in the manifest (`capabilities.mcpServers`, argv; Python server via `server/muse_launcher.py`) | 13 + `po-muse-host` | as skill `po-submission-auditor` | (install by path: `muse plugins install`) |
+| **Claude Code** (`claude-code`, Claude Desktop Cowork) | `plugins/claude-desktop/cowork-plugin/` | `.claude-plugin/plugin.json` | `.mcp.json` (`${CLAUDE_PLUGIN_ROOT}`) | 19 | agent | `.claude-plugin/marketplace.json` |
+| **Google Antigravity** (`antigravity`) | `plugins/antigravity/` | `plugin.json` | `mcp_config.json` (`${PLUGIN_ROOT}`) | 19 | agent | (install by path) |
+| **OpenAI Codex** (`codex`) | `plugins/codex/` | `.codex-plugin/plugin.json` | `.mcp.json` (relative `cwd`) | 19 | as skill `po-submission-auditor` | `.agents/plugins/marketplace.json` |
+| **Qoder** (`qoder`) | `integrations/qoder-plugin/` | `.qoder-plugin/plugin.json` | `.mcp.json` (`${QODER_PLUGIN_ROOT}`) | 19 | agent | (install by path or zip) |
+| **WorkBuddy / CodeBuddy** (`workbuddy`) | `plugins/workbuddy/` | `.codebuddy-plugin/plugin.json` | `.mcp.json` (`${CODEBUDDY_PLUGIN_ROOT}`) | 19 | agent | `.codebuddy-plugin/marketplace.json` |
+| **Meta Muse** (`muse`, Muse Code) | `plugins/muse/` | `.muse-plugin/plugin.json` | in the manifest (`capabilities.mcpServers`, argv; Python server via `server/muse_launcher.py`) | 19 + `po-muse-host` | as skill `po-submission-auditor` | (install by path: `muse plugins install`) |
 
 **Muse edition: its own allowance, no other LLM API.** The Muse bundle starts the same server with `PO_HOST_AGENT=muse`. Every backend LLM step then runs as a headless `muse exec` call on the user's own Muse sign-in; provider keys in `.env` are ignored, other providers' model names are served by Muse, and model-based web search and image generation are off. Nothing changes for the other five platforms (the verifier checks that host-agent mode is off there). Details and settings: [`plugins/muse/README.md`](muse/README.md).
 
@@ -36,11 +38,14 @@ The check starts both MCP servers of every bundle the way the host would (placeh
 
 ```bash
 # edit plugins/shared/{mcp_server,skills,agents,ui_src} ...
+(cd plugins/shared/ui_src && npm ci && npm run build)  # when editing MCP Apps
 python3 plugins/scripts/sync_platforms.py            # copy into all six bundles (never deletes)
 python3 plugins/scripts/install.py --platform all    # build per-platform zips in plugins/dist/ and print install steps
 ```
 
 ### Workflow skills (shared across all six platforms)
+
+New in v1.5.0 are po-citation-trail, po-evidence-search, po-prose-lint, po-source-cleanup, po-research-bundle and po-science-skills. They complement the existing workflows.
 
 `po-paper-pipeline`, `po-research-studio`, `po-figure-studio`, `po-literature-graph`, `po-submission-latex`, `po-compute-memory`, `paper-orchestra-studio` (desktop bridge), `po-reviewer-response`, `po-venue-preflight`, `po-claim-evidence-audit`, `po-talk-poster`, `po-submission-auditor`, and `po-subscription-mode` (plus `po-muse-host` on Muse).
 
@@ -48,11 +53,11 @@ python3 plugins/scripts/install.py --platform all    # build per-platform zips i
 
 | Platform | Bundle Format | Location | Included Components |
 | --- | --- | --- | --- |
-| **Antigravity** | `plugin.json` + `mcp_config.json` + MCP Apps | `plugins/antigravity/` | 24 MCP Tools + `ui://` Workbench & Tool Tree (`aux_pane` / `global`), 6 Resources, 5 Prompts, 13 shared skills, Subagent, SVG Logo |
-| **Claude Desktop Cowork / Code** | `.claude-plugin/plugin.json` + `.mcp.json` (`.plugin` zip) | `plugins/claude-desktop/cowork-plugin/` & `dist/paper-orchestra-studio.plugin` | 24 MCP Tools, 6 Resources, 5 Prompts, 13 shared skills, `paper-orchestra-auditor` Subagent |
+| **Antigravity** | `plugin.json` + `mcp_config.json` + MCP Apps | `plugins/antigravity/` | 29 MCP Tools + `ui://` Workbench & Tool Tree (`aux_pane` / `global`), 6 Resources, 5 Prompts, 19 shared skills, Subagent, SVG Logo |
+| **Claude Desktop Cowork / Code** | `.claude-plugin/plugin.json` + `.mcp.json` (`.plugin` zip) | `plugins/claude-desktop/cowork-plugin/` & `dist/paper-orchestra-studio.plugin` | 29 MCP Tools, 6 Resources, 5 Prompts, 19 shared skills, `paper-orchestra-auditor` Subagent |
 | **Claude Desktop Extension** | MCPB `manifest_version: "0.3"` (`.mcpb` zip) | `plugins/claude-desktop/desktop-extension/` & `dist/paper-orchestra-studio.mcpb` | One-click GUI-configurable MCP extension (`user_config` overrides) |
 | **Claude Desktop Chat** | `claude_desktop_config.json` | `plugins/claude-desktop/scripts/install-claude-desktop.sh` | Safe atomic registration on internal disk (`~/.local/share/paper-orchestra-studio-plugin/`) |
-| **Qoder Desktop** *(companion)* | `.qoder-plugin/plugin.json` + `.mcp.json` | `integrations/qoder-plugin/` | Bridge-powered Qoder Desktop plugin (`mcp/server.mjs`) & 13 shared skills |
+| **Qoder Desktop** *(companion)* | `.qoder-plugin/plugin.json` + `.mcp.json` | `integrations/qoder-plugin/` | Bridge-powered Qoder Desktop plugin (`mcp/server.mjs`) & 19 shared skills |
 
 ## Shared MCP Tool Groups (Source of Truth: `paper_orchestra_mcp.py` & `po_open_tool_tree`)
 
@@ -60,6 +65,7 @@ Tool descriptions and parameter schemas live in [`plugins/shared/mcp_server/pape
 - **Environment & Projects**: `po_check_environment`, `po_check_providers`, `po_list_templates`, `po_parse_intake_form`, `po_projects`, `po_settings_and_setup`
 - **Pipeline, SOPs & Compute**: `po_start_paper_run`, `po_job_manage`, `po_inspect_run`, `po_data_analysis`, `po_run_sop`, `po_custom_skills`, `po_compute_and_memory`
 - **Figures, Literature & LaTeX**: `po_figure_studio`, `po_literature_library`, `po_latex_copilot`, `po_latex_workbench`
+- **Research toolkit** · po_citation_trail, po_evidence_search, po_source_cleanup, po_prose_lint, po_research_bundle and po_custom_skills(action="discover")
 - **Audits, Sync & Export**: `po_submission_audit`, `po_revision_toolkit`, `po_reference_sync`, `po_export_document`
 - **Interactive UI & Desktop Bridge**: `po_studio_bridge`, `po_open_workbench`, `po_open_tool_tree` (+ app-only `po_ui_snapshot`)
 

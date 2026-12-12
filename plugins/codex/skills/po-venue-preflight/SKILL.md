@@ -26,3 +26,7 @@ description: >
    - Retarget by updating `template_name` on `po_projects` (keep prior runs untouched). For camera-ready, de-anonymize using only user-supplied acknowledgements/funding, re-audit, package via `arxiv` / `export_overleaf` / `copy_pdf`, and draft a one-page factual cover letter.
 
 Report findings as **Blocking (desk-reject risk)**, **Warnings**, and **Ready** with file, line, and requirement checked.
+
+For decomposed Unicode in .bib files, try po_source_cleanup(action="bib_nfc")
+in preview mode. For an arXiv source copy use action="arxiv_clean". Recompile
+the resulting copy and check missing figures. Never replace the author's source.

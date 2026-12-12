@@ -429,8 +429,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 
 | 文件 | 位置 |
 |---|---|
-| 安装程序（推荐） | `src-tauri\target\release\bundle\nsis\PaperOrchestra Studio_0.2.0_x64-setup.exe` |
-| MSI 安装包 | `src-tauri\target\release\bundle\msi\PaperOrchestra Studio_0.2.0_x64_en-US.msi` |
+| 安装程序（推荐） | `src-tauri\target\release\bundle\nsis\PaperOrchestra Studio_0.3.0_x64-setup.exe` |
+| MSI 安装包 | `src-tauri\target\release\bundle\msi\PaperOrchestra Studio_0.3.0_x64_en-US.msi` |
 | 免安装 exe | `src-tauri\target\release\` 下的 `.exe`（需要电脑上有 WebView2） |
 
 **创建桌面快捷方式：**
@@ -456,7 +456,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 **产物位置：**
 
 - 应用：`src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app`
-- 安装镜像（`PO_MAC_DMG=1` 时）：`src-tauri/target/release/bundle/dmg/PaperOrchestra Studio_0.2.0_<架构>.dmg`
+- 安装镜像（`PO_MAC_DMG=1` 时）：`src-tauri/target/release/bundle/dmg/PaperOrchestra Studio_0.3.0_<架构>.dmg`
 - 通用版在 `src-tauri/target/universal-apple-darwin/release/bundle/` 下。
 
 安装：`ditto "src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app" "/Applications/PaperOrchestra Studio.app"`，

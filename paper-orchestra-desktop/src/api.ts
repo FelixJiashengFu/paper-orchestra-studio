@@ -242,6 +242,9 @@ export const api = {
 
   listLibraryItems: () => invoke<LibraryItem[]>("list_library_items"),
   saveLibraryItem: (input: SaveLibraryItemInput) => invoke<LibraryItem>("save_library_item", { input }),
+  importLibraryItems: (items: SaveLibraryItemInput[]) => invoke<string[]>("import_library_items", { items }),
+  saveReferenceExport: (format: "bibtex" | "gb7714" | "ris" | "csl-json", text: string) =>
+    invoke<boolean>("save_reference_export", { format, text }),
   deleteLibraryItem: (id: string) => invoke<void>("delete_library_item", { id }),
   searchLibraryOnline: (query: string, limit = 15, expand = true) =>
     invoke<{ ok: boolean; query: string; expandedQueries: string[]; items: Array<Partial<LibraryItem>> }>(

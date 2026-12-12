@@ -2,6 +2,7 @@ import {
   BookMarked,
   Check,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -18,6 +19,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { KnowledgeGraph, KnowledgeGraphNode, LibraryItem } from "../types";
 import { DocumentArtifactView } from "./DocumentArtifactView";
+import { ReferenceExchange } from "./ReferenceExchange";
+import type { ExportFormat } from "../referenceExchange";
 import "./studio.css";
 
 interface LibraryViewProps {
@@ -35,12 +38,12 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
   const [onlineQuery, setOnlineQuery] = useState("");
   const [onlineHits, setOnlineHits] = useState<Array<Partial<LibraryItem>>>([]);
   const [doiInput, setDoiInput] = useState("");
-  const [busy, setBusy] = useState<"" | "search" | "pdf" | "doi" | "graph" | "export">("");
+  const [busy, setBusy] = useState<"" | "search" | "pdf" | "doi" | "graph" | "export" | "exchange">("");
 
   const [graph, setGraph] = useState<KnowledgeGraph | null>(null);
   const [selectedNode, setSelectedNode] = useState<KnowledgeGraphNode | null>(null);
   const [editingNotes, setEditingNotes] = useState<boolean>(false);
-  const [exportText, setExportText] = useState<{ format: string; text: string } | null>(null);
+  const [exportText, setExportText] = useState<{ format: "gb7714" | "bibtex" | ExportFormat; text: string } | null>(null);
 
   const [notesDraft, setNotesDraft] = useState("");
   const [folderDraft, setFolderDraft] = useState("默认文献夹");
@@ -94,6 +97,10 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
     });
   }, [items, folderFilter, activeProjectId, searchText]);
 
+  useEffect(() => {
+    setExportText(null);
+  }, [filteredItems]);
+
   async function savePartialItem(raw: Partial<LibraryItem>, customFolder?: string) {
     const saved = await api.saveLibraryItem({
       projectId: activeProjectId,
@@ -120,7 +127,7 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
   }
 
   async function handleSearchOnline() {
-    if (!onlineQuery.trim()) return;
+    if (!onlineQuery.trim() || busy) return;
     setBusy("search");
     try {
       const res = await api.searchLibraryOnline(onlineQuery.trim(), 12, true);
@@ -164,14 +171,13 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
   }
 
   async function handleBuildGraph() {
-    const scope = filteredItems.length > 0 ? filteredItems : items;
-    if (scope.length === 0) {
+    if (filteredItems.length === 0) {
       onToast("请先入库至少 1 篇文献。", true);
       return;
     }
     setBusy("graph");
     try {
-      const res = await api.buildLibraryGraph(scope);
+      const res = await api.buildLibraryGraph(filteredItems);
       setGraph(res.graph);
       setSelectedNode(null);
       onToast("知识图谱、阅读路线与文献对比矩阵已生成");
@@ -183,11 +189,10 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
   }
 
   async function handleExport(fmt: "bibtex" | "gb7714") {
-    const scope = filteredItems.length > 0 ? filteredItems : items;
-    if (scope.length === 0) return;
+    if (filteredItems.length === 0) return;
     setBusy("export");
     try {
-      const res = await api.exportLibraryBib(scope, fmt);
+      const res = await api.exportLibraryBib(filteredItems, fmt);
       setExportText({ format: fmt, text: res.text });
     } catch (e) {
       onToast(`导出失败：${e}`, true);
@@ -273,16 +278,28 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
           <button type="button" className="btn btn-sm" disabled={busy !== ""} onClick={() => void handleImportPdf()}>
             {busy === "pdf" ? <Loader2 size={13} className="spin" /> : <Upload size={13} />} 导入 PDF 自动精读
           </button>
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy !== "" || items.length === 0} onClick={() => void handleBuildGraph()}>
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy !== "" || filteredItems.length === 0} onClick={() => void handleBuildGraph()}>
             {busy === "graph" ? <Loader2 size={13} className="spin" /> : <Network size={13} />} 生成知识图谱与对比矩阵
           </button>
-          <button type="button" className="btn btn-sm" disabled={busy !== "" || items.length === 0} onClick={() => void handleExport("gb7714")}>
-            导出 GB/T 7714
-          </button>
-          <button type="button" className="btn btn-sm" disabled={busy !== "" || items.length === 0} onClick={() => void handleExport("bibtex")}>
-            导出 .bib
-          </button>
         </div>
+
+        <ReferenceExchange
+          items={items}
+          filtered={filteredItems}
+          folder={folderFilter}
+          projectId={activeProjectId}
+          busy={loading || busy !== ""}
+          setWorking={working => setBusy(working ? "exchange" : "")}
+          onImported={async (firstId, folder) => {
+            setSearchText("");
+            setFolderFilter(folder);
+            setSelectedId(firstId);
+            await refresh();
+          }}
+          onExported={(format, text) => setExportText({ format, text })}
+          onExportLegacy={handleExport}
+          onToast={onToast}
+        />
 
         {onlineHits.length > 0 && (
           <div className="callout stack" style={{ maxHeight: 220, overflowY: "auto" }}>
@@ -320,9 +337,32 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(exportText.text);
-                    onToast("已复制到剪贴板");
+                  disabled={busy !== ""}
+                  onClick={async () => {
+                    setBusy("export");
+                    try {
+                      if (await api.saveReferenceExport(exportText.format, exportText.text)) {
+                        onToast("文献文件已保存");
+                      }
+                    } catch (error) {
+                      onToast(`保存失败：${error}`, true);
+                    } finally {
+                      setBusy("");
+                    }
+                  }}
+                >
+                  <Download size={12} /> 另存为
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(exportText.text);
+                      onToast("已复制到剪贴板");
+                    } catch {
+                      onToast("无法写入剪贴板，请使用另存为。", true);
+                    }
                   }}
                 >
                   <Copy size={12} /> 复制
@@ -494,7 +534,7 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
             ) : filteredItems.length === 0 ? (
               <div className="empty-state">
                 <FileText size={20} />
-                <p>当前文献夹暂无文献。请使用上方「在线检索」「DOI 入库」或「导入 PDF 自动精读」。</p>
+                <p>当前没有匹配的文献。可调整筛选，或使用上方「批量导入」读取本地题录。</p>
               </div>
             ) : (
               filteredItems.map((it) => (
