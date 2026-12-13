@@ -1,6 +1,8 @@
 # PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse · DSH)
 
-Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.5.0, **29 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **19 shared workflow skills**.
+Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.5.1, **29 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **19 shared workflow skills**.
+
+In v1.5.1, DeepSeek Harness (`dsh`) joins as the 7th official platform with strict Cordis service injection, synchronous schema loading, left-sidebar Workbench & Tool Tree UI panel, default `toolLoading: "on-demand"` on DSH `0.3.0+`, and `/po-status`.
 
 In v1.5.0, the [research toolkit](../docs/OPEN_SOURCE_TOOLS.md) adds citation tracing, local passage retrieval, manuscript checks, copy-only cleanup, BagIt archives and offline discovery of 18 external science skills.
 

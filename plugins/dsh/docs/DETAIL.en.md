@@ -1,6 +1,6 @@
 # PaperOrchestra Studio for DeepSeek Harness (DSH)
 
-Brings the full **PaperOrchestra Studio v1.5.0** scientific writing & research toolkit and interactive UI natively into DeepSeek Harness:
+Brings the full **PaperOrchestra Studio v1.5.1** scientific writing & research toolkit and interactive UI natively into DeepSeek Harness:
 
 - **Left-Sidebar Workbench & Tool Tree**: open **PaperOrchestra** directly from DSH's left sidebar to switch between the interactive **Workbench** and **Tool Tree** UIs.
 - **Core Python MCP Server (`paper_orchestra`, 29 model-visible tools + resources)**: end-to-end paper pipeline, 8-source academic literature search, bidirectional citation trails (`po_citation_trail`), local evidence search (`po_evidence_search`), prose lint (`po_prose_lint`), source cleanup, BagIt bundles, LaTeX workbench, and Nature/venue submission audits.

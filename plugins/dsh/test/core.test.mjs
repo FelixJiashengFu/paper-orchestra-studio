@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -228,7 +229,10 @@ test("buildGuidance and formatStatusReport reflect config and live mcpManager st
   assert.match(report, /connected, 71 tools/);
 });
 
-test("plugin entrypoint loads in plain Node, registers host services, and serves live UI RPC", async () => {
+test("plugin entrypoint supports synchronous require(), strict Cordis service injection, and live UI RPC", async () => {
+  const req = createRequire(import.meta.url);
+  const syncPluginEntry = req("../lib/index.js");
+  assert.equal(syncPluginEntry.name, PLUGIN_ID);
   assert.equal(pluginEntry.name, PLUGIN_ID);
 
   const registeredServers = new Map();
@@ -238,80 +242,91 @@ test("plugin entrypoint loads in plain Node, registers host services, and serves
   const commands = new Map();
   let skillProviderFactory = null;
 
+  const SERVICE_NAMES = new Set([
+    "mcpManager",
+    "webServer",
+    "connection",
+    "skills",
+    "systemPrompt",
+    "commands",
+    "logger",
+    "profileContext",
+  ]);
+
   const tmpData = mkdtempSync(join(tmpdir(), "po-dsh-test-"));
   try {
-    const ctx = {
-      get(key) {
-        if (key === "mcpManager") {
-          return {
-            register(name, entry) {
-              registeredServers.set(name, entry);
-              return () => registeredServers.delete(name);
-            },
-            list() {
-              return Array.from(registeredServers.keys()).map((name) => ({
-                name,
-                status: { state: "connected" },
-              }));
-            },
-          };
-        }
-        if (key === "profileContext") return { name: "desktop" };
-        return undefined;
+    const services = {
+      mcpManager: {
+        register(name, entry) {
+          registeredServers.set(name, entry);
+          return () => registeredServers.delete(name);
+        },
+        list() {
+          return Array.from(registeredServers.keys()).map((name) => ({
+            name,
+            status: { state: "connected" },
+          }));
+        },
       },
-      effect(fn) {
-        const res = fn();
-        if (typeof res === "function") cleanups.push(res);
-        return res;
+      profileContext: { name: "desktop" },
+      skills: {
+        registerProvider(factory) {
+          skillProviderFactory = factory;
+          return () => {};
+        },
       },
-      inject(deps, fn) {
-        if (deps.includes("skills")) {
-          fn({
-            skills: {
-              registerProvider(factory) {
-                skillProviderFactory = factory;
-                return () => {};
-              },
-            },
-          });
-        }
-        if (deps.includes("webServer")) {
-          fn({
-            webServer: {
-              register(route) {
-                routes.set(route.path, route.handler);
-                return () => routes.delete(route.path);
-              },
-            },
-            connection: {
-              requestRejection() {
-                return undefined;
-              },
-            },
-            effect(fn2) {
-              const res = fn2();
-              if (typeof res === "function") cleanups.push(res);
-              return res;
-            },
-          });
-        }
-        if (deps.includes("systemPrompt")) {
-          fn({
-            systemPrompt: {
-              getSectionOrder: () => 10100,
-              section: (s) => promptSections.push(s),
-            },
-          });
-        }
-        if (deps.includes("commands")) {
-          fn({
-            commands: {
-              register: (c) => commands.set(c.name, c),
-            },
-          });
-        }
+      webServer: {
+        register(route) {
+          routes.set(route.path, route.handler);
+          return () => routes.delete(route.path);
+        },
+      },
+      connection: {
+        requestRejection() {
+          return undefined;
+        },
+      },
+      systemPrompt: {
+        getSectionOrder: () => 10100,
+        section: (s) => promptSections.push(s),
+      },
+      commands: {
+        register: (c) => commands.set(c.name, c),
+      },
+      logger: {
+        warn() {},
       },
     };
+
+    const makeStrictScope = (injectedDeps = []) => {
+      const injected = new Set(injectedDeps);
+      const base = {
+        get(key) {
+          return Object.hasOwn(services, key) ? services[key] : undefined;
+        },
+        effect(fn) {
+          const res = fn();
+          if (typeof res === "function") cleanups.push(res);
+          return res;
+        },
+        inject(deps, fn) {
+          fn(makeStrictScope(deps));
+        },
+      };
+      return new Proxy(base, {
+        get(target, prop, receiver) {
+          if (typeof prop === "string" && SERVICE_NAMES.has(prop)) {
+            if (!injected.has(prop)) {
+              throw new Error(`cannot get property "${prop}" without inject`);
+            }
+            return services[prop];
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+    };
+
+    const ctx = makeStrictScope([]);
 
     pluginEntry.apply(ctx, { pluginDataDir: tmpData });
 
@@ -320,6 +335,7 @@ test("plugin entrypoint loads in plain Node, registers host services, and serves
     const listedSkills = await skillProviderFactory({}).list({});
     assert.equal(listedSkills.candidates.length, 19);
     assert.equal(promptSections.length, 1);
+    assert.equal(promptSections[0].interpolate, false);
     assert.ok(commands.has("po-status"));
     assert.match(commands.get("po-status").handler().text, /Bundled skills: 19 enabled/);
 
@@ -351,6 +367,12 @@ test("plugin entrypoint loads in plain Node, registers host services, and serves
     assert.match(wbRes.headers["content-type"], /text\/html/);
     assert.match(wbRes.body, /PaperOrchestra/);
 
+    const healthRes = await invokeRoute("/paper-orchestra-studio/health", { method: "GET" });
+    assert.equal(healthRes.statusCode, 200);
+    const healthPayload = JSON.parse(healthRes.body);
+    assert.equal(healthPayload.ok, true);
+    assert.equal(healthPayload.skillCount, 19);
+
     const badRpc = await invokeRoute("/paper-orchestra-studio/rpc", {
       method: "POST",
       body: { id: 1, method: "shutdown", params: {} },
@@ -379,31 +401,65 @@ test("plugin entrypoint loads in plain Node, registers host services, and serves
   }
 });
 
-test("client.js registers left-sidebar panellist and main workbench panel", () => {
+test("client.js registers sidebar slots, resolves dsh-app/web route URLs, and handles UI postMessage bridge", async () => {
   const clientCode = readFileSync(join(PLUGIN_ROOT, "lib", "client.js"), "utf8");
   let loaded = null;
+  let effects = [];
+  let refs = [];
+  const listeners = new Map();
+  const fetchCalls = [];
+  const frameMessages = [];
+
   const mockReact = {
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState: (init) => [typeof init === "function" ? init() : init, () => {}],
-    useRef: (init) => ({ current: init }),
-    useEffect: () => {},
+    useRef: (init) => {
+      const ref = { current: init };
+      refs.push(ref);
+      return ref;
+    },
+    useEffect: (fn) => {
+      effects.push(fn);
+    },
   };
   const mockWindow = {
+    location: { protocol: "dsh-app:", origin: "dsh-app://app", href: "dsh-app://app/sessions/123" },
     __ModuleLoader__: {
       load(mod) {
         loaded = mod;
       },
     },
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      listeners.set(type, fn);
+    },
+    removeEventListener(type, fn) {
+      if (listeners.get(type) === fn) listeners.delete(type);
+    },
   };
   const mockDocument = {
-    baseURI: "dsh-app://app/",
+    baseURI: "dsh-app://app/sessions/123",
     documentElement: { dataset: { theme: "dark" }, classList: { contains: () => true } },
   };
+  const mockFetch = async (url, init) => {
+    fetchCalls.push({ url, init });
+    if (String(url).endsWith("/health")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "application/json; charset=utf-8" },
+        json: async () => ({ ok: true, version: "1.5.1" }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json; charset=utf-8" },
+      text: async () => JSON.stringify({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: '{"ok":true}' }] } }),
+    };
+  };
 
-  const fn = new Function("window", "document", clientCode);
-  fn(mockWindow, mockDocument);
+  const fn = new Function("window", "document", "fetch", clientCode);
+  fn(mockWindow, mockDocument, mockFetch);
 
   assert.equal(loaded.id, PLUGIN_ID);
   const plugin = loaded.factory((id) => {
@@ -432,7 +488,53 @@ test("client.js registers left-sidebar panellist and main workbench panel", () =
   assert.equal(nav.meta.label(), "PaperOrchestra");
   assert.equal(main.meta.key, "paper-orchestra-studio");
   assert.equal(nav.component({ size: 20 }).type, "svg");
-  assert.equal(main.component().type, "div");
+
+  // 1. Desktop origin resolution (`dsh-app://app/sessions/123` -> `dsh-app://app/paper-orchestra-studio/workbench`)
+  effects = [];
+  refs = [];
+  const treeDesktop = main.component();
+  assert.equal(treeDesktop.type, "div");
+  const iframeDesktop = treeDesktop.children[1].children[0];
+  assert.equal(iframeDesktop.type, "iframe");
+  assert.equal(iframeDesktop.props.src, "dsh-app://app/paper-orchestra-studio/workbench");
+
+  // Run hooks and test `ui/initialize` + `tools/call` RPC forwarding
+  const frameWin = {
+    postMessage(msg, targetOrigin) {
+      frameMessages.push({ msg, targetOrigin });
+    },
+  };
+  refs[0].current = { contentWindow: frameWin };
+  const cleanups = effects.map((eff) => eff()).filter((c) => typeof c === "function");
+  const onMessage = listeners.get("message");
+  assert.equal(typeof onMessage, "function");
+
+  await onMessage({
+    source: frameWin,
+    data: { jsonrpc: "2.0", id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26" } },
+  });
+  assert.equal(frameMessages[0].msg.id, 1);
+  assert.equal(frameMessages[0].msg.result.protocolVersion, "2026-01-26");
+  assert.equal(frameMessages[0].msg.result.hostInfo.name, "DeepSeek Harness");
+  assert.ok(frameMessages[0].msg.result.hostCapabilities);
+  assert.equal(frameMessages[0].msg.result.hostContext.displayMode, "fullscreen");
+
+  await onMessage({
+    source: frameWin,
+    data: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "po_ui_snapshot", arguments: { action: "snapshot" } } },
+  });
+  assert.ok(fetchCalls.some((c) => c.url === "dsh-app://app/paper-orchestra-studio/rpc"));
+  assert.equal(frameMessages[1].msg.id, 2);
+  assert.ok(frameMessages[1].msg.result);
+
+  for (const cleanup of cleanups) cleanup();
+
+  // 2. Web reverse-proxy resolution (`https://host/dsh/` -> `https://host/dsh/paper-orchestra-studio/workbench`)
+  mockWindow.location = { protocol: "https:", origin: "https://host", href: "https://host/dsh/" };
+  mockDocument.baseURI = "https://host/dsh/";
+  const treeWeb = main.component();
+  const iframeWeb = treeWeb.children[1].children[0];
+  assert.equal(iframeWeb.props.src, "https://host/dsh/paper-orchestra-studio/workbench");
 });
 
 test("DSH plugin package manifest, cordis patch, icon, and locales are valid", () => {

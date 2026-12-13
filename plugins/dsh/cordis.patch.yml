@@ -6,3 +6,4 @@
 - insert:
     - id: paper-orchestra-studio
       name: dsh-paper-orchestra-studio
+      config: {}

@@ -11,6 +11,9 @@ window.__ModuleLoader__.load({
         workbench: '工作台',
         toolTree: '工具树',
         refresh: '刷新',
+        hostUnavailable: 'PaperOrchestra Studio 后端面板路由未就绪',
+        hostHint: '请确认 DSH 插件 `dsh-paper-orchestra-studio` 已启用并重启 DeepSeek Harness，或运行 `/po-status` 查看诊断详情。',
+        retry: '重新检测',
       },
       en: {
         panel: 'PaperOrchestra',
@@ -18,6 +21,9 @@ window.__ModuleLoader__.load({
         workbench: 'Workbench',
         toolTree: 'Tool Tree',
         refresh: 'Refresh',
+        hostUnavailable: 'PaperOrchestra Studio host route is not ready',
+        hostHint: 'Ensure the `dsh-paper-orchestra-studio` bundle is enabled and restart DeepSeek Harness, or run `/po-status` for diagnostics.',
+        retry: 'Retry',
       },
     }
 
@@ -66,14 +72,18 @@ window.__ModuleLoader__.load({
     }
 
     function routeUrl(relPath) {
+      const clean = String(relPath || '').replace(/^\/+/, '')
       try {
+        if (typeof window !== 'undefined' && window.location?.protocol === 'dsh-app:') {
+          return new URL(`/${clean}`, window.location.origin).href
+        }
         const base = new URL(document.baseURI || 'http://dsh.internal/')
         base.search = ''
         base.hash = ''
         if (!base.pathname.endsWith('/')) base.pathname += '/'
-        return new URL(relPath, base.href).href
+        return new URL(clean, base.href).href
       } catch {
-        return `/${relPath}`
+        return `/${clean}`
       }
     }
 
@@ -95,7 +105,43 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = React.useState('workbench')
       const [reloadKey, setReloadKey] = React.useState(0)
       const [theme, setTheme] = React.useState(detectTheme)
+      const [healthError, setHealthError] = React.useState('')
       const iframeRef = React.useRef(null)
+
+      React.useEffect(() => {
+        let cancelled = false
+        setHealthError('')
+        if (typeof fetch !== 'function') return undefined
+
+        fetch(routeUrl('paper-orchestra-studio/health'), { cache: 'no-store' })
+          .then(async (resp) => {
+            if (cancelled) return
+            if (!resp.ok) {
+              const body = await resp.text().catch(() => '')
+              setHealthError(`HTTP ${resp.status}${body ? `: ${body.slice(0, 160)}` : ''}`)
+              return
+            }
+            const ct = resp.headers?.get?.('content-type') || ''
+            if (ct && !ct.includes('json')) {
+              setHealthError(`Unexpected content-type: ${ct}`)
+              return
+            }
+            const data = await resp.json().catch(() => null)
+            if (cancelled) return
+            if (!data || data.ok !== true) {
+              setHealthError('Health endpoint returned invalid payload')
+            }
+          })
+          .catch((err) => {
+            if (!cancelled) {
+              setHealthError(err instanceof Error ? err.message : String(err))
+            }
+          })
+
+        return () => {
+          cancelled = true
+        }
+      }, [reloadKey])
 
       React.useEffect(() => {
         const syncTheme = () => {
@@ -185,7 +231,22 @@ window.__ModuleLoader__.load({
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ id, method, params: params ?? {} }),
               })
-              const data = await resp.json()
+              const rawText = await resp.text()
+              let data = null
+              try {
+                data = rawText ? JSON.parse(rawText) : null
+              } catch {
+                data = null
+              }
+              if (!resp.ok) {
+                reply(frameWin, id, {
+                  error: {
+                    code: data?.error?.code ?? -32603,
+                    message: data?.error?.message || `HTTP ${resp.status}: ${rawText.slice(0, 200)}`,
+                  },
+                })
+                return
+              }
               if (data && typeof data === 'object' && ('result' in data || 'error' in data)) {
                 frameWin.postMessage({ jsonrpc: '2.0', id, ...data }, '*')
               } else {
@@ -297,21 +358,90 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: { position: 'relative', flex: 1, minHeight: 0 } },
-          h('iframe', {
-            key: `${tab}:${reloadKey}`,
-            ref: iframeRef,
-            src,
-            title: t('title'),
-            style: {
-              position: 'absolute',
-              inset: 0,
-              display: 'block',
-              width: '100%',
-              height: '100%',
-              border: 0,
-              background: dark ? '#0e131d' : '#ffffff',
-            },
-          }),
+          healthError
+            ? h(
+                'div',
+                {
+                  role: 'alert',
+                  style: {
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '24px',
+                    background: dark ? '#0e131d' : '#f2f3ee',
+                    color: titleColor,
+                  },
+                },
+                h(
+                  'div',
+                  {
+                    style: {
+                      maxWidth: '460px',
+                      width: '100%',
+                      padding: '20px',
+                      borderRadius: '10px',
+                      background: barBg,
+                      border: `1px solid ${barBorder}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    },
+                  },
+                  h('div', { style: { fontSize: '15px', fontWeight: 600 } }, t('hostUnavailable')),
+                  h(
+                    'div',
+                    {
+                      style: {
+                        fontSize: '12px',
+                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                        color: dark ? '#fca5a5' : '#b91c1c',
+                        wordBreak: 'break-word',
+                      },
+                    },
+                    healthError,
+                  ),
+                  h('div', { style: { fontSize: '13px', color: mutedColor, lineHeight: 1.5 } }, t('hostHint')),
+                  h(
+                    'div',
+                    { style: { display: 'flex', justifyContent: 'flex-end', marginTop: '4px' } },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        onClick: () => setReloadKey((k) => k + 1),
+                        style: {
+                          border: 'none',
+                          borderRadius: '6px',
+                          padding: '6px 14px',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          background: activeBg,
+                          color: activeText,
+                        },
+                      },
+                      t('retry'),
+                    ),
+                  ),
+                ),
+              )
+            : h('iframe', {
+                key: `${tab}:${reloadKey}`,
+                ref: iframeRef,
+                src,
+                title: t('title'),
+                style: {
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'block',
+                  width: '100%',
+                  height: '100%',
+                  border: 0,
+                  background: dark ? '#0e131d' : '#f2f3ee',
+                },
+              }),
         ),
       )
     }

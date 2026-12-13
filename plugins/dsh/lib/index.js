@@ -3,6 +3,7 @@
 // DSH Desktop's bundled Cordis host and plain Node environments.
 
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -19,11 +20,19 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_RPC_BODY_BYTES = 2 * 1024 * 1024;
-const PLUGIN_VERSION = "1.5.0";
+const PLUGIN_VERSION = "1.5.1";
 
-const z = await import("@deepseek-ai/schemastery")
-  .then((m) => m.default ?? m)
-  .catch(() => null);
+function loadSchemastery() {
+  try {
+    const req = createRequire(import.meta.url);
+    const mod = req("@deepseek-ai/schemastery");
+    return mod?.default ?? mod ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const z = loadSchemastery();
 
 export const name = PLUGIN_ID;
 
@@ -115,19 +124,10 @@ function registerWithManager(manager, spec) {
 
 function mountServer(ctx, spec) {
   const profileName = ctx.get?.("profileContext")?.name;
-  const existingManager = ctx.mcpManager ?? ctx.get?.("mcpManager");
+  const hasManager = Boolean(ctx.get?.("mcpManager"));
   const label = `${PLUGIN_ID}:${spec.serverName}`;
 
-  if (existingManager) {
-    if (typeof ctx.effect === "function") {
-      ctx.effect(() => registerWithManager(existingManager, spec), label);
-    } else {
-      registerWithManager(existingManager, spec);
-    }
-    return;
-  }
-
-  if ((profileName === "desktop" || profileName === "web") && typeof ctx.inject === "function") {
+  if ((hasManager || profileName === "desktop" || profileName === "web") && typeof ctx.inject === "function") {
     ctx.inject(["mcpManager"], (scope) => {
       const manager = scope.mcpManager ?? scope.get?.("mcpManager");
       if (!manager) return;
@@ -137,6 +137,16 @@ function mountServer(ctx, spec) {
         registerWithManager(manager, spec);
       }
     });
+    return;
+  }
+
+  if (hasManager) {
+    const manager = ctx.get("mcpManager");
+    if (typeof ctx.effect === "function") {
+      ctx.effect(() => registerWithManager(manager, spec), label);
+    } else {
+      registerWithManager(manager, spec);
+    }
     return;
   }
 
@@ -156,7 +166,7 @@ function mountServer(ctx, spec) {
       });
     })
     .catch((err) => {
-      ctx.logger?.warn?.(`${PLUGIN_ID}: mcp-client fallback unavailable for ${spec.serverName}: ${String(err)}`);
+      ctx.get?.("logger")?.warn?.(`${PLUGIN_ID}: mcp-client fallback unavailable for ${spec.serverName}: ${String(err)}`);
     });
 }
 
@@ -165,7 +175,7 @@ function admitted(verdict) {
 }
 
 function checkConnection(scope, req) {
-  const conn = scope.connection ?? scope.get?.("connection");
+  const conn = scope.get?.("connection");
   if (!conn) return true;
   if (typeof conn.requestRejection === "function") {
     return conn.requestRejection(req) === undefined;
@@ -211,7 +221,7 @@ function sendJson(res, statusCode, payload) {
 }
 
 function mountSidebarRoutes(ctx, specs) {
-  ctx.inject?.(["webServer", "connection"], (scope) => {
+  ctx.inject?.(["webServer"], (scope) => {
     const webServer = scope.webServer ?? scope.get?.("webServer");
     if (!webServer?.register) return;
 
@@ -222,15 +232,6 @@ function mountSidebarRoutes(ctx, specs) {
         uiCache.set(fileName, await readFile(join(root, "assets", "ui", fileName), "utf8"));
       }
       return uiCache.get(fileName);
-    };
-
-    const registerRoute = (routePath, label, handler) => {
-      const doRegister = () => webServer.register({ kind: "exact", path: routePath, handler });
-      if (typeof scope.effect === "function") {
-        scope.effect(doRegister, `${PLUGIN_ID}:${label}`);
-      } else {
-        doRegister();
-      }
     };
 
     if (typeof scope.effect === "function") {
@@ -264,10 +265,7 @@ function mountSidebarRoutes(ctx, specs) {
       }
     };
 
-    registerRoute("/paper-orchestra-studio/workbench", "workbench", serveHtml("workbench.html"));
-    registerRoute("/paper-orchestra-studio/tool-tree", "tool-tree", serveHtml("tool-tree.html"));
-
-    registerRoute("/paper-orchestra-studio/health", "health", (req, res) => {
+    const healthHandler = (req, res) => {
       if (!checkConnection(scope, req)) {
         res.writeHead(403);
         res.end("forbidden");
@@ -287,9 +285,9 @@ function mountSidebarRoutes(ctx, specs) {
         skillCount: listBundledSkills(root).length,
         mcpServers: ctx.get?.("mcpManager")?.list?.() ?? [],
       });
-    });
+    };
 
-    registerRoute("/paper-orchestra-studio/rpc", "rpc", async (req, res) => {
+    const rpcHandler = async (req, res) => {
       if (!checkConnection(scope, req)) {
         res.writeHead(403);
         res.end("forbidden");
@@ -339,7 +337,41 @@ function mountSidebarRoutes(ctx, specs) {
           error: { code: -32603, message: err instanceof Error ? err.message : String(err) },
         });
       }
-    });
+    };
+
+    const routeTable = [
+      ["/paper-orchestra-studio/workbench", serveHtml("workbench.html")],
+      ["/paper-orchestra-studio/tool-tree", serveHtml("tool-tree.html")],
+      ["/paper-orchestra-studio/health", healthHandler],
+      ["/paper-orchestra-studio/rpc", rpcHandler],
+    ];
+
+    const registerRoutes = () => {
+      const disposers = [];
+      for (const [routePath, handler] of routeTable) {
+        try {
+          const off = webServer.register({ kind: "exact", path: routePath, handler });
+          if (typeof off === "function") disposers.push(off);
+        } catch (err) {
+          scope.get?.("logger")?.warn?.(`${PLUGIN_ID}: failed to register route ${routePath}: ${String(err)}`);
+        }
+      }
+      return () => {
+        for (const off of disposers) {
+          try {
+            off();
+          } catch {
+            // Ignore cleanup errors during teardown.
+          }
+        }
+      };
+    };
+
+    if (typeof scope.effect === "function") {
+      scope.effect(registerRoutes, `${PLUGIN_ID}:ui-routes`);
+    } else {
+      registerRoutes();
+    }
   });
 }
 
@@ -355,7 +387,7 @@ export function apply(ctx, rawConfig = {}) {
     ctx.inject?.(["skills"], (scope) => {
       const skills = scope.skills ?? scope.get?.("skills");
       if (!skills?.registerProvider) return;
-      skills.registerProvider(createSkillProvider(root, { logger: scope.logger }));
+      skills.registerProvider(createSkillProvider(root, { logger: scope.get?.("logger") }));
     });
   }
 
@@ -368,6 +400,7 @@ export function apply(ctx, rawConfig = {}) {
     scope.systemPrompt.section({
       name: "paper-orchestra-studio:guidance",
       order,
+      interpolate: false,
       text: buildGuidance(specs.config),
     });
   });

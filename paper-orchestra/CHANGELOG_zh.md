@@ -12,6 +12,10 @@
 
 ---
 
+## v1.5.1 · DeepSeek Harness (DSH) 原生插件与工作台面板
+
+新增第 7 个官方智能体宿主平台 **DeepSeek Harness (`plugins/dsh/`)**：提供零外部依赖 Cordis 插件与原生左侧边栏交互式 **PaperOrchestra Studio** 工作台及工具树面板、DSH `0.3.0+` 默认 `toolLoading: "on-demand"` 按需加载、29 个模型可见 Python MCP 工具 + 71 个桌面端桥接工具、19 个共享 `po-*` 科研技能，以及 `/po-status` 诊断命令；修复 Cordis `ctx.inject` 严格代理与同步加载兼容性。[DSH 插件文档](../plugins/dsh/README.md)
+
 ## v1.5.0 · 证据追溯与科研资料交接
 
 桌面 0.3.0 新增本地批量题录导入、去重预览、事务写入与四种格式另存为。插件加入 DOI 追引、原文定位、措辞检查、源码副本清理、BagIt 数据包和外部科研技能发现。修复桥接响应、数据目录和附件字段兼容性。订阅测试隔离本机 CLI 的回退路径。[使用示例](../docs/OPEN_SOURCE_TOOLS.md)

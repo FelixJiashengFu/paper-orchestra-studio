@@ -1,6 +1,6 @@
 # PaperOrchestra Studio — WorkBuddy / CodeBuddy Plugin
 
-The Tencent WorkBuddy and CodeBuddy plugin (v1.5.0) includes the shared zero-dependency Python MCP server (**29 model tools + 1 app-only snapshot, 6 resources, and 5 prompts**), the Studio desktop bridge server (71 tools, Node), **19 workflow skills**, and the `paper-orchestra-auditor` subagent.
+The Tencent WorkBuddy and CodeBuddy plugin (v1.5.1) includes the shared zero-dependency Python MCP server (**29 model tools + 1 app-only snapshot, 6 resources, and 5 prompts**), the Studio desktop bridge server (71 tools, Node), **19 workflow skills**, and the `paper-orchestra-auditor` subagent.
 
 ## 目录结构 / Layout
 

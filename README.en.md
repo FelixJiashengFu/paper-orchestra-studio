@@ -1,6 +1,6 @@
 # PaperOrchestra Studio
 
-**English** · [简体中文](README.md) · [Download v1.5.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.0) · [Installation guide](docs/INSTALL.md#english-quick-guide)
+**English** · [简体中文](README.md) · [Download v1.5.1](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.1) · [Installation guide](docs/INSTALL.md#english-quick-guide)
 
 PaperOrchestra Studio turns research ideas, experimental notes and figures into an editable LaTeX manuscript. Use the desktop Studio to choose a template, track a run, check citations and compile a PDF, or run the same Python pipeline from an agent or the command line. The project builds on Google Research’s open-source PaperOrchestra. [Upstream project](https://github.com/google-research/paper-orchestra)
 
@@ -8,13 +8,21 @@ PaperOrchestra Studio turns research ideas, experimental notes and figures into 
 [![Plugin parity](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml/badge.svg)](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
+## New in v1.5.1
+
+PaperOrchestra Studio now adds **DeepSeek Harness (DSH)** (`plugins/dsh/`, `dsh-paper-orchestra-studio`) as the seventh official agent platform:
+
+- **Native Left-Sidebar Workbench & Tool Tree**: open **PaperOrchestra Studio** directly from DSH's left sidebar to switch between the interactive **Workbench** and **Tool Tree**, with automatic light/dark theme sync over a local JSON-RPC bridge.
+- **Zero-Dependency Cordis Integration**: auto-probes Python/Node paths for GUI environments, defaults to `toolLoading: "on-demand"` on DSH `0.3.0+`, and registers 29 model-visible MCP tools, 71 optional Desktop bridge tools, all 19 shared `po-*` skills, and `/po-status`.
+- **One-line install**: `dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"` ([DSH guide](plugins/dsh/README.md)).
+
 ## New in v1.5.0
 
 Desktop Studio can now import BibTeX, RIS and CSL-JSON in batches of up to 500 records. Preview duplicate DOIs, select a folder and commit the batch in one transaction. Export filtered records as RIS or CSL-JSON. The example below uses synthetic data.
 
 ![Local reference import preview with two selected records and one duplicate DOI](docs/screenshots/13-reference-exchange.png)
 
-The six agent bundles add five tools and six workflows. Try asking your agent to trace references and citing papers for 10.1162/qss_a_00023 and 10.3233/ds-190016, then list shared references separately from papers citing both. OpenCitations receives the seed DOIs. Optional OpenAlex metadata checks also send the shortlisted DOIs.
+The seven agent bundles add five tools and six workflows. Try asking your agent to trace references and citing papers for 10.1162/qss_a_00023 and 10.3233/ds-190016, then list shared references separately from papers citing both. OpenCitations receives the seed DOIs. Optional OpenAlex metadata checks also send the shortlisted DOIs.
 
 [Reference exchange](docs/REFERENCE_EXCHANGE.md) · [Evidence search](docs/EVIDENCE_SEARCH.md) · [Citation trails](docs/CITATION_TRAIL.md) · [Prose checks](docs/PROSE_LINT.md) · [Source cleanup](docs/SOURCE_CLEANUP.md) · [BagIt archives](docs/RESEARCH_BUNDLE.md) · [Science skills](docs/OPEN_SOURCE_TOOLS.md)
 
@@ -56,16 +64,16 @@ An offline run with real TeX produced a two-page draft with two embedded figures
 
 ## Download and quickstart
 
-These are the **v1.5.0** release assets. The desktop app in that release has its own version, **0.3.0**, which appears in the installer filenames. [All release assets](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.0) · [Release notes](docs/releases/v1.5.0.md)
+These are the **v1.5.1** release assets. The desktop app in that release has its own version, **0.3.0**, which appears in the installer filenames. [All release assets](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.1) · [Release notes](docs/releases/v1.5.1.md)
 
 | Entry point | Requirements | Download |
 | --- | --- | --- |
-| Windows Studio | Windows 10/11 x64 | [Windows installer](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Studio_0.3.0_x64-setup.exe) |
-| macOS Studio | macOS 11+, Apple Silicon and Intel | [Universal DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Studio_0.3.0_universal.dmg) |
-| Python backend | Python 3.11+, TeX for PDF compilation | [Backend and setup scripts](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Backend-v1.5.0.zip) |
-| Browser workbench | Node.js 22+ | [Live Workbench ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-LiveWorkbench-v1.5.0.zip) |
-| Claude Desktop extension | Claude Desktop | [MCPB bundle](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0.mcpb) |
-| Checksums | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/SHA256SUMS.txt) |
+| Windows Studio | Windows 10/11 x64 | [Windows installer](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/PaperOrchestra-Studio_0.3.0_x64-setup.exe) |
+| macOS Studio | macOS 11+, Apple Silicon and Intel | [Universal DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/PaperOrchestra-Studio_0.3.0_universal.dmg) |
+| Python backend | Python 3.11+, TeX for PDF compilation | [Backend and setup scripts](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/PaperOrchestra-Backend-v1.5.1.zip) |
+| Browser workbench | Node.js 22+ | [Live Workbench ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/PaperOrchestra-LiveWorkbench-v1.5.1.zip) |
+| Claude Desktop extension | Claude Desktop | [MCPB bundle](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1.mcpb) |
+| Checksums | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/SHA256SUMS.txt) |
 
 ### Desktop Studio and browser workbench
 
@@ -73,7 +81,7 @@ These are the **v1.5.0** release assets. The desktop app in that release has its
 2. Install and open Studio. In Environment, confirm the backend directory and Python interpreter. Configure an API key, a local model or a subscription as described below.
 3. For browser monitoring, extract the Live Workbench ZIP and run `node server.mjs --open` from that folder. With Studio running, the browser reads projects and runs through the local bridge. To monitor subscription calls by themselves, open the Subscription Models page.
 
-The v1.5.0 installers may require first-launch confirmation because they are unsigned or unnotarized. The installation guide covers that step and custom backend paths. The integration guide covers the workbench’s double-click launchers and terminal logs. [Installation guide](docs/INSTALL.md#english-quick-guide) · [Live Workbench and integrations](integrations/README.md)
+The v1.5.1 installers may require first-launch confirmation because they are unsigned or unnotarized. The installation guide covers that step and custom backend paths. The integration guide covers the workbench’s double-click launchers and terminal logs. [Installation guide](docs/INSTALL.md#english-quick-guide) · [Live Workbench and integrations](integrations/README.md)
 
 ### Agent plugins
 
@@ -93,7 +101,7 @@ dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#
 
 Ask the agent to run `po_check_environment`, then give it your idea and experimental log paths, target template and model configuration. The plugin guide lists the bundles and commands for every host, the MCP tools, and Coder workspace deployment. [Claude Code, Antigravity, Codex, Qoder, WorkBuddy / CodeBuddy, Muse, DeepSeek Harness (DSH)](plugins/README.md)
 
-v1.5.0 plugin ZIPs · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-muse.zip)
+v1.5.1 plugin ZIPs · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-muse.zip) · [DeepSeek Harness (DSH)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-dsh.zip)
 
 ### Use a local subscription
 
@@ -206,7 +214,7 @@ cargo test --manifest-path paper-orchestra-desktop/src-tauri/Cargo.toml
 | Python unit tests and offline end-to-end runs | Model routing, subscription adapters and manuscript and report contracts. End-to-end scenarios use model and scholarly-service fixtures, with a real compile by default when TeX is available. [Harness and scenarios](paper-orchestra/tests/e2e/run_e2e.py) |
 | End-to-end source verification | Real TeX passed six offline scenarios covering legacy configuration, supplied figures, report write errors, custom providers, automatic routing and subscriptions, plus provider diagnostics. |
 | Python regression CI | Backend tests and offline runs for legacy configuration, supplied figures and a custom provider. [CI workflow](.github/workflows/pipeline.yml) |
-| Plugin parity and CI | Manifests, skills and MCP handshakes for six hosts on Ubuntu, macOS and Windows. Installation and sign-in use the actual host. [CI workflow](.github/workflows/plugin-parity.yml) |
+| Plugin parity and CI | Manifests, skills and MCP handshakes for seven hosts on Ubuntu, macOS and Windows. Installation and sign-in use the actual host. [CI workflow](.github/workflows/plugin-parity.yml) |
 | Published subscription run | The v1.3.0 release notes document a Windows Antigravity run that produced a nine-page test manuscript and switched models mid-run. The verification notes record the status of other hosts. [v1.3.0 release notes](docs/releases/v1.3.0.md) |
 
 ## Documentation and license

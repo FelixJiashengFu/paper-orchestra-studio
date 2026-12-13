@@ -1,6 +1,6 @@
 # PaperOrchestra Studio（DeepSeek Harness 插件）
 
-将完整的 **PaperOrchestra Studio v1.5.0** 科研工具链与交互工作台原生接入 DeepSeek Harness（DSH）：
+将完整的 **PaperOrchestra Studio v1.5.1** 科研工具链与交互工作台原生接入 DeepSeek Harness（DSH）：
 
 - **左侧边栏交互式工作台与工具树**：在 DSH 左侧导航栏直接打开 **PaperOrchestra** 面板，切换 **工作台（Workbench）** 与 **工具树（Tool Tree）**，查看课题、运行阶段与工具指南。
 - **主 Python MCP 服务（`paper_orchestra`，29 个模型可见工具 + 资源）**：论文生成流水线、8 源学术检索、双向引文追踪（`po_citation_trail`）、本地原文证据检索（`po_evidence_search`）、中英文措辞与规范检查（`po_prose_lint`）、LaTeX 编译与双盲/投稿预检（`po_submission_audit` / `po_revision_toolkit`）等。

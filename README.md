@@ -1,12 +1,20 @@
 # PaperOrchestra Studio
 
-**简体中文** · [English](README.en.md) · [下载 v1.5.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.0) · [安装指南](docs/INSTALL.md)
+**简体中文** · [English](README.en.md) · [下载 v1.5.1](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.1) · [安装指南](docs/INSTALL.md)
 
 PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续编辑的 LaTeX 稿件。你可以在桌面工作台选模板、跟踪写作、核对引文并编译 PDF，也可以在智能体或命令行里运行同一套 Python 流水线。项目基于 Google Research 开源的 PaperOrchestra。[上游项目](https://github.com/google-research/paper-orchestra)
 
 [![GitHub Release](https://img.shields.io/github/v/release/FelixJiashengFu/paper-orchestra-studio?label=Release)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest)
 [![Plugin parity](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml/badge.svg)](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
+## v1.5.1 · DeepSeek Harness (DSH) 原生插件与左侧边栏工作台
+
+PaperOrchestra Studio 现已将 **DeepSeek Harness (DSH)** 接入为第 7 个官方智能体宿主（`plugins/dsh/`，`dsh-paper-orchestra-studio`）：
+
+- **左侧边栏原生工作台与工具树**：在 DSH 桌面端与网页端左侧导航栏直接打开 **PaperOrchestra Studio**，一键切换 **工作台** 与 **工具树**，支持主题自适应和 `/paper-orchestra-studio/rpc` 本地直连。
+- **开箱即用的 Cordis 零依赖集成**：自动探测 GUI 环境下的 Python/Node 路径，默认在 DSH `0.3.0+` 开启 `toolLoading: "on-demand"` 按需加载，同时注入 **29 个模型可见 MCP 工具**、**71 个可选桌面端桥接工具**、**19 个 `po-*` 科研技能** 与 `/po-status` 诊断命令。
+- **一行安装**：`dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"`（详情见 [`plugins/dsh/README.md`](plugins/dsh/README.md)）。
 
 ## v1.5.0 · 文献与证据
 
@@ -59,16 +67,16 @@ PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续�
 
 ## 下载与快速开始
 
-以下文件来自 **v1.5.0** 正式发布。该发布中的桌面应用版本为 **0.3.0**，文件名按桌面应用版本生成。[全部发布文件](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.0) · [版本说明](docs/releases/v1.5.0.md)
+以下文件来自 **v1.5.1** 正式发布。该发布中的桌面应用版本为 **0.3.0**，文件名按桌面应用版本生成。[全部发布文件](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.1) · [版本说明](docs/releases/v1.5.1.md)
 
 | 入口 | 环境 | 下载 |
 | --- | --- | --- |
-| Windows 桌面端 | Windows 10/11 x64 | [Windows 安装程序](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Studio_0.3.0_x64-setup.exe) |
-| macOS 桌面端 | macOS 11+，Apple 芯片与 Intel | [通用 DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Studio_0.3.0_universal.dmg) |
-| Python 后端 | Python 3.11+，编译 PDF 需要 TeX | [后端及安装脚本](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-Backend-v1.5.0.zip) |
-| 浏览器实时工作台 | Node.js 22+ | [实时工作台 ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/PaperOrchestra-LiveWorkbench-v1.5.0.zip) |
-| Claude Desktop 扩展 | Claude Desktop | [MCPB 扩展包](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0.mcpb) |
-| 文件校验 | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/SHA256SUMS.txt) |
+| Windows 桌面端 | Windows 10/11 x64 | [Windows 安装程序](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/PaperOrchestra-Studio_0.3.0_x64-setup.exe) |
+| macOS 桌面端 | macOS 11+，Apple 芯片与 Intel | [通用 DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/PaperOrchestra-Studio_0.3.0_universal.dmg) |
+| Python 后端 | Python 3.11+，编译 PDF 需要 TeX | [后端及安装脚本](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/PaperOrchestra-Backend-v1.5.1.zip) |
+| 浏览器实时工作台 | Node.js 22+ | [实时工作台 ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/PaperOrchestra-LiveWorkbench-v1.5.1.zip) |
+| Claude Desktop 扩展 | Claude Desktop | [MCPB 扩展包](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1.mcpb) |
+| 文件校验 | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/SHA256SUMS.txt) |
 
 ### 桌面与浏览器工作台
 
@@ -76,7 +84,7 @@ PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续�
 2. 安装并打开桌面应用。在「环境与算力」确认后端目录与 Python 解释器，配置模型 API Key、本地模型或下文的订阅模式。
 3. 需要浏览器工作台时，解压对应 ZIP，在其中运行 `node server.mjs --open`。桌面应用打开后，浏览器可以通过本地桥接读取课题与运行。单独监控订阅调用时，直接打开「订阅模型」页即可。
 
-系统可能会提示确认启动未签名或未公证的 v1.5.0 安装包，具体操作与非默认后端路径配置见[完整安装指南](docs/INSTALL.md)。工作台还有双击启动器、终端日志接入等选项。[实时工作台与集成](integrations/README.md)
+系统可能会提示确认启动未签名或未公证的 v1.5.1 安装包，具体操作与非默认后端路径配置见[完整安装指南](docs/INSTALL.md)。工作台还有双击启动器、终端日志接入等选项。[实时工作台与集成](integrations/README.md)
 
 ### 智能体插件
 
@@ -96,7 +104,7 @@ dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#
 
 安装后，请智能体先调用 `po_check_environment`，再提供想法和实验记录的路径、目标模板和模型配置。七个宿主的安装包、命令、工具清单和 Coder 工作区部署见插件文档。[Claude Code、Antigravity、Codex、Qoder、WorkBuddy／CodeBuddy、Muse、DeepSeek Harness (DSH)](plugins/README.md)
 
-v1.5.0 插件 ZIP · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-muse.zip)
+v1.5.1 插件 ZIP · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-muse.zip) · [DeepSeek Harness (DSH)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-dsh.zip)
 
 ### 使用本机订阅
 
@@ -209,7 +217,7 @@ cargo test --manifest-path paper-orchestra-desktop/src-tauri/Cargo.toml
 | Python 单元测试与离线端到端测试 | 模型路由、订阅适配、稿件和报告契约。端到端用例使用模拟模型和学术数据源，默认在检测到 TeX 时进行实际编译。[用例与运行方式](paper-orchestra/tests/e2e/run_e2e.py) |
 | 源码端到端核验 | 使用真实 TeX 通过旧配置、自带图表、报告写入故障、自定义服务商、自动路由、订阅六种离线场景，另外核验了服务商诊断。 |
 | Python 回归 CI | 后端测试和离线示例覆盖旧配置、已有图表与自定义服务商三条路径。[CI 工作流](.github/workflows/pipeline.yml) |
-| 插件一致性检查与 CI | 六个平台的清单、技能和 MCP 握手，覆盖 Ubuntu、macOS、Windows。实际安装与登录依赖对应宿主。[CI 工作流](.github/workflows/plugin-parity.yml) |
+| 插件一致性检查与 CI | 七个平台的清单、技能和 MCP 握手，覆盖 Ubuntu、macOS、Windows。实际安装与登录依赖对应宿主。[CI 工作流](.github/workflows/plugin-parity.yml) |
 | 已公开的真实订阅实跑 | v1.3.0 发布说明记录了 Windows 上用 Antigravity 完成的一篇 9 页示例稿及其中途模型切换。各宿主的登录、安装与长跑验证范围以实测记录为准。[v1.3.0 发布记录](docs/releases/v1.3.0.md) |
 
 ## 文档与许可

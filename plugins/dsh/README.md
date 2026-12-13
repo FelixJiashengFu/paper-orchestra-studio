@@ -1,6 +1,6 @@
 # PaperOrchestra Studio for DeepSeek Harness (DSH)
 
-Native DeepSeek Harness (`dsh`) bundle for **PaperOrchestra Studio v1.5.0**.
+Native DeepSeek Harness (`dsh`) bundle for **PaperOrchestra Studio v1.5.1**.
 
 ## What It Includes
 

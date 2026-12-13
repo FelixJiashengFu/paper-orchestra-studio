@@ -626,7 +626,7 @@ export class McpStdioBridge {
         {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "dsh-paper-orchestra-ui", version: "1.5.0" },
+          clientInfo: { name: "dsh-paper-orchestra-ui", version: "1.5.1" },
         },
         startupMs,
       );
@@ -748,7 +748,7 @@ function commandExists(command, exists) {
 /**
  * Format a human-readable diagnostics report for the `/po-status` command.
  */
-export function formatStatusReport({ config, specs, rootDir, mcpServers, exists = existsSync, version = "1.5.0" }) {
+export function formatStatusReport({ config, specs, rootDir, mcpServers, exists = existsSync, version = "1.5.1" }) {
   const cfg = specs.config ?? { ...DEFAULT_CONFIG, ...(config ?? {}) };
   const skills = listBundledSkills(rootDir);
   const pyScript = specs.python.args[0];
