@@ -70,13 +70,13 @@ test("Desktop authenticates the panel and loads both MCP servers through the nat
   assert.equal(health.status, 200);
   const servers = (await health.json()).mcpServers;
   assert.deepEqual(Object.fromEntries(servers.map(({ name, status }) => [name, status.toolCount])),
-    { paper_orchestra: 29, paper_orchestra_bridge: 71 });
+    { paper_orchestra: 42, paper_orchestra_bridge: 71 });
   const exec = { agent: {}, signal };
   const status = ctx.commands.find(exec.agent, "po-status").handler();
-  assert.match(status.text, /connected, 29 tools/);
+  assert.match(status.text, /connected, 42 tools/);
   assert.match(status.text, /connected, 71 tools/);
   const skills = await ctx.skills.list();
-  assert.equal(skills.length, 19);
+  assert.equal(skills.length, 23);
   for (const skill of skills) assert.ok((await ctx.skills.get(skill.name)).content);
 
   for (const [server, name] of [["paper_orchestra", "po_check_environment"], ["paper_orchestra_bridge", "studio_status"]]) {
@@ -87,4 +87,12 @@ test("Desktop authenticates the panel and loads both MCP servers through the nat
     if (name === "po_check_environment") assert.equal(result.structuredContent.ok, true);
     else assert.equal(result.structuredContent.connected, false); // no Studio app in the test directory
   }
+  const prefix = "mcp__paper_orchestra__";
+  const loader = ctx.tools.get(prefix + "load_tools", exec.agent);
+  await loader.execute({ tools: ["po_numeric_changes", "po_workspace_overview"] }, exec);
+  const numbers = await ctx.tools.get(prefix + "po_numeric_changes", exec.agent)
+    .execute({ before: "12 ms", after: "18 ms" }, exec);
+  assert.equal(numbers.structuredContent.differenceCount, 2);
+  const overview = await ctx.tools.get(prefix + "po_workspace_overview", exec.agent).execute({}, exec);
+  assert.equal(overview.structuredContent.counts.projects, 0);
 });

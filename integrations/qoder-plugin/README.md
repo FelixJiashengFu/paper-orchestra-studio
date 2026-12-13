@@ -2,14 +2,16 @@
 
 This Qoder Desktop plugin connects Qoder to the local PaperOrchestra Studio application. It reuses Studio's projects, model routing, providers, literature library, research workflows, figures, LaTeX tools, audits and exports.
 
+Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
+
 ## Two MCP servers, same feature set as the other platforms
 
 Since v1.2.0 this plugin registers two servers in `.mcp.json`:
 
 - `paper_orchestra_studio` (Node, unchanged): the bridge to the running Studio desktop app described below.
-- `paper_orchestra` (Python): the shared zero-dependency server with the 29 `po_*` tools, 6 resources and 5 prompts that the Claude Code, Antigravity, Codex and WorkBuddy bundles use. It works without the desktop app running and needs `python3` on `PATH`.
+- `paper_orchestra` (Python): the shared zero-dependency server with the 42 `po_*` tools, 8 resources and 8 prompts that the Claude Code, Antigravity, Codex and WorkBuddy bundles use. It works without the desktop app running and needs `python3` on `PATH`.
 
-It also ships the 19 workflow skills (including the Qoder-specific Studio entry) and the `paper-orchestra-auditor` agent. Run `python3 plugins/scripts/verify_platforms.py` from the repository root to check parity.
+It also ships the 23 workflow skills (including the Qoder-specific Studio entry) and the `paper-orchestra-auditor` agent. Run `python3 plugins/scripts/verify_platforms.py` from the repository root to check parity.
 
 ## Requirements
 
@@ -22,7 +24,7 @@ The standard Windows installation is `%LOCALAPPDATA%\PaperOrchestra Studio\paper
 
 ## Use
 
-Install `paper-orchestra-studio-1.5.1-qoder.zip` as a local Plugin. In a new Qoder session, make sure the Plugin and its `paper-orchestra-studio` Skill are selected for the active Agent. Then ask, for example:
+Install `paper-orchestra-studio-1.6.0-qoder.zip` as a local Plugin. In a new Qoder session, make sure the Plugin and its `paper-orchestra-studio` Skill are selected for the active Agent. Then ask, for example:
 
 - List my PaperOrchestra Studio projects.
 - Check Studio's templates, model routing and TeX environment.

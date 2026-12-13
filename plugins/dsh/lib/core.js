@@ -605,15 +605,18 @@ export class McpStdioBridge {
       });
 
       const cleanupProc = (err) => {
-        if (this._proc === proc) {
-          this._proc = null;
-          this._rl = null;
-          this._starting = null;
-        }
         try { rl.close(); } catch {}
+        // A delayed exit from an older process must not cancel new requests.
+        if (this._proc !== proc) return;
+        this._proc = null;
+        this._rl = null;
         this._failAllPending(err);
       };
 
+      proc.stdin.on("error", (err) => {
+        cleanupProc(err);
+        if (!proc.killed) proc.kill();
+      });
       proc.on("error", (err) => cleanupProc(err));
       proc.on("exit", (code, signal) => {
         const detail = this._stderrTail.trim();
@@ -626,7 +629,7 @@ export class McpStdioBridge {
         {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "dsh-paper-orchestra-ui", version: "1.5.1" },
+          clientInfo: { name: "dsh-paper-orchestra-ui", version: "1.6.0" },
         },
         startupMs,
       );
@@ -680,8 +683,8 @@ export function buildGuidance(config) {
   const lines = [
     "PaperOrchestra Studio is active:",
     onDemand
-      ? "- Core server (`mcp__paper_orchestra__*`, 29 scientific writing, literature graph, citation trail, evidence search, LaTeX, and audit tools): call `mcp__paper_orchestra__load_tools` first with the exact tool names listed under \"On-demand tools from MCP server paper_orchestra\" (start with `po_check_environment` when inspecting setup)."
-      : "- Core server (`mcp__paper_orchestra__*`): 29 scientific writing, literature graph, citation trail, evidence search, LaTeX, and audit tools are loaded (start with `po_check_environment` when inspecting setup).",
+      ? "- Core server (`mcp__paper_orchestra__*`, 42 local workspace analysis, manuscript comparison, scientific writing, literature graph, citation trail, evidence search, LaTeX, and audit tools): call `mcp__paper_orchestra__load_tools` first with the exact tool names listed under \"On-demand tools from MCP server paper_orchestra\" (start with `po_check_environment` when inspecting setup)."
+      : "- Core server (`mcp__paper_orchestra__*`): 42 local workspace analysis, manuscript comparison, scientific writing, literature graph, citation trail, evidence search, LaTeX, and audit tools are loaded (start with `po_check_environment` when inspecting setup).",
   ];
 
   if (cfg.enableDesktopBridge !== false) {
@@ -694,7 +697,7 @@ export function buildGuidance(config) {
 
   if (cfg.enableSkills !== false) {
     lines.push(
-      "- 19 bundled `po-*` workflow skills (such as `po-paper-pipeline`, `po-research-studio`, `po-citation-trail`, `po-evidence-search`, `po-submission-audit`, `po-submission-latex`) are available in the skill catalog.",
+      "- 23 bundled `po-*` workflow skills (such as `po-paper-pipeline`, `po-research-studio`, `po-citation-trail`, `po-evidence-search`, `po-submission-auditor`, `po-submission-latex`) are available in the skill catalog.",
     );
   }
 
@@ -748,7 +751,7 @@ function commandExists(command, exists) {
 /**
  * Format a human-readable diagnostics report for the `/po-status` command.
  */
-export function formatStatusReport({ config, specs, rootDir, mcpServers, exists = existsSync, version = "1.5.1" }) {
+export function formatStatusReport({ config, specs, rootDir, mcpServers, exists = existsSync, version = "1.6.0" }) {
   const cfg = specs.config ?? { ...DEFAULT_CONFIG, ...(config ?? {}) };
   const skills = listBundledSkills(rootDir);
   const pyScript = specs.python.args[0];

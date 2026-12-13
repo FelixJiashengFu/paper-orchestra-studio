@@ -352,6 +352,11 @@ def check_platform(plat: P.Platform, baseline: Dict[str, Any], static: bool, dat
                 add(label, "skip", f"`{command[0]}` is not installed on this machine")
                 continue
             fp = fingerprint(command, cwd, env)
+            if plat.key == "antigravity":
+                prefix = f"mcp_{expected_name}_{key}_"
+                too_long = [name for name in fp["tools"] if len(prefix + name) > 64]
+                if too_long:
+                    raise ValueError(f"Antigravity tool IDs exceed 64 characters: {too_long}")
             ref = baseline[kind]
             diffs = [k for k in ref if fp.get(k) != ref[k]]
             ui_ok = all(v > 1000 for v in fp.get("ui_bytes", {}).values())

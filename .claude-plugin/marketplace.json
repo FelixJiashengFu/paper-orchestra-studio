@@ -10,7 +10,7 @@
       "name": "paper-orchestra-studio",
       "source": "./plugins/claude-desktop/cowork-plugin",
       "description": "End-to-end AI scientific paper workbench: multi-agent paper pipeline, 19 venue LaTeX templates, XeLaTeX/SyncTeX workbench, 8-source literature graph, Research Studio SOPs, figure studio, Nature and Lean 4 audits, reviewer response, venue preflight, claim-evidence audit, talk and poster kits, HTML/Word/PDF export and SSH/GPU management.",
-      "version": "1.5.1",
+      "version": "1.6.0",
       "category": "productivity",
       "tags": [
         "research",
@@ -22,7 +22,7 @@
       "name": "paper-orchestra-pane",
       "source": "./plugins/claude-code-pane",
       "description": "Sidebar pane for Claude Code (/po-pane): Studio status, projects, runs, jobs, literature library and environment checks, driven by the paper-orchestra-studio plugin's tools.",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "category": "productivity",
       "tags": [
         "research",

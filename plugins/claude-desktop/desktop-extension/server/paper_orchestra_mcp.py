@@ -49,7 +49,7 @@ import uuid
 import zipfile
 
 SERVER_NAME = "paper-orchestra-studio"
-SERVER_VERSION = "1.5.1"
+SERVER_VERSION = "1.6.0"
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 # Sent in the MCP `initialize` result so every host receives the same guardrails once.
@@ -2641,6 +2641,7 @@ _citations = _companion("po_citation_trail")
 _cleanup = _companion("po_source_cleanup")
 _bundle = _companion("po_research_bundle")
 _prose = _companion("po_prose_lint")
+_workspace = _companion("po_workspace")
 
 
 def tool_evidence_search(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -5180,6 +5181,21 @@ def tool_reference_sync(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, 
 
 def tool_export_document(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "export").strip().lower()
+    if action == "workspace":
+        output = Path(str(args.get("out_path") or "")).expanduser()
+        if not output.is_absolute() or output.suffix.lower() != ".html" or not output.parent.is_dir():
+            raise ValueError("Supply an absolute out_path ending in .html inside an existing directory.")
+        _reject_secret_path(output)
+        include_titles = args.get("include_titles") is True
+        data = _redact_obj(_workspace.report_data(ctx, include_titles), ctx.secrets)
+        template = _load_ui_html("workspace-report.html", "PO_WORKSPACE_REPORT_HTML")
+        marker = "__PO_REPORT_DATA__"
+        if template.count(marker) != 1:
+            raise RuntimeError("Invalid workspace report template. Reinstall the complete plugin.")
+        payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        with output.open("x", encoding="utf-8") as out:
+            out.write(template.replace(marker, payload))
+        return {"ok": True, "path": str(output), "includedTitles": include_titles, "counts": data["counts"]}
     if action == "status":
         pdf_dir = _clean_env("PO_DEFAULT_PDF_DIR")
         html_dir = _clean_env("PO_DEFAULT_HTML_DIR")
@@ -6287,12 +6303,12 @@ def tool_open_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, 
 def tool_open_tool_tree(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "ok": True,
-        "groupCount": 10,
+        "groupCount": 11,
         "modelToolCount": sum(not _app_only(t[4]) for t in TOOLS),
         "group": str(args.get("group") or ""),
         "search": str(args.get("search") or ""),
         "risk": str(args.get("risk") or "all"),
-        "summary": "Interactive PaperOrchestra Studio Tool Tree opened (10 workflow groups).",
+        "summary": "Interactive PaperOrchestra Studio Tool Tree opened (11 workflow groups).",
     }
 
 
@@ -6821,9 +6837,10 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
     ),
     (
         "po_export_document",
-        "Export Markdown reports to offline Claude Artifacts-style interactive HTML (TOC sidebar, themes, provenance pills, MathML, SVG Mermaid), styled Word (.docx), publication PDF, or Google Drive (`status` / `export` / `export_google_drive`).",
+        "Export Markdown to interactive HTML, Word, PDF or Google Drive. Use action=workspace with a new absolute .html out_path for an offline project map, run filters and activity charts. Project titles are hidden by default.",
         _schema({
-            "action": {"type": "string", "enum": ["export", "export_google_drive", "status"]},
+            "action": {"type": "string", "enum": ["export", "export_google_drive", "status", "workspace"]},
+            "include_titles": {"type": "boolean", "description": "Include project titles in the offline workspace report only with permission.", "default": False},
             "input_md": {"type": "string"},
             "markdown_content": {"type": "string"},
             "format": {"type": "string", "enum": ["html", "docx", "pdf"]},
@@ -6920,7 +6937,7 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
         "po_open_workbench",
         "Open the native interactive PaperOrchestra Studio Workbench UI (projects, pipeline monitor, Canvas collaboration intervention, Figure Review Bench bbox editor, LaTeX XeLaTeX editor, library, audit/export, skills & safe tools console).",
         _schema({
-            "tab": {"type": "string", "enum": ["overview", "projects", "runs", "library", "figures", "latex", "exports", "skills", "tools"]},
+            "tab": {"type": "string", "enum": ["overview", "insights", "projects", "runs", "library", "figures", "latex", "exports", "skills", "tools"]},
             "tool_node_id": {"type": "string", "description": "Select a tool in the console without executing it."},
             "project_id": {"type": "string"},
             "run_id": {"type": "string"},
@@ -6940,7 +6957,7 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
     ),
     (
         "po_open_tool_tree",
-        "Open the interactive PaperOrchestra Studio Tool Tree UI showing all 10 workflow groups, parameter requirements, risk tiers, and quick delegation to chat.",
+        "Open the interactive PaperOrchestra Studio Tool Tree UI showing all 11 workflow groups, parameter requirements, risk tiers, and quick delegation to chat.",
         _schema({
             "group": {"type": "string"},
             "search": {"type": "string"},
@@ -6973,6 +6990,8 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
     ),
 ]
 
+TOOLS.extend(_workspace.TOOLS)
+_READ_ONLY_ANALYSIS = frozenset(t[0] for t in _workspace.TOOLS)
 TOOL_MAP = {name: (desc, schema, fn, meta) for name, desc, schema, fn, meta in TOOLS}
 
 
@@ -6981,6 +7000,10 @@ TOOL_MAP = {name: (desc, schema, fn, meta) for name, desc, schema, fn, meta in T
 # ---------------------------------------------------------------------------
 
 RESOURCES = [
+    {"uri": "paper-orchestra://workspace", "name": "Workspace activity and project map",
+     "description": "Local project and run summaries, stage and status counts, and library years.", "mimeType": "application/json"},
+    {"uri": "paper-orchestra://analysis-tools", "name": "Read-only analysis tools",
+     "description": "Input schemas for workspace, literature, data and revision checks.", "mimeType": "application/json"},
     {
         "uri": "paper-orchestra://templates",
         "name": "PaperOrchestra LaTeX Templates",
@@ -7015,7 +7038,7 @@ RESOURCES = [
     {
         "uri": "ui://paper-orchestra/tool-tree.html",
         "name": "PaperOrchestra Interactive Tool Tree UI",
-        "description": "Interactive 10-group PaperOrchestra tool map UI (SEP-1865 MCP App).",
+        "description": "Interactive 11-group PaperOrchestra tool map UI (SEP-1865 MCP App).",
         "mimeType": "text/html;profile=mcp-app",
         "_meta": {"ui": {"prefersBorder": False}},
     },
@@ -7053,12 +7076,15 @@ PROMPTS = [
     },
     {
         "name": "open-live-workbench",
-        "description": "Open the interactive PaperOrchestra Workbench UI in Antigravity or Claude Desktop (or inspect/open the Desktop Studio bridge).",
+        "description": "Open the interactive PaperOrchestra Workbench UI in an MCP Apps host, or use the DSH sidebar.",
         "arguments": [
-            {"name": "tab", "description": "Initial workbench tab: overview, projects, runs, library, figures, latex, exports, skills, tools", "required": False},
+            {"name": "tab", "description": "Initial workbench tab: overview, insights, projects, runs, library, figures, latex, exports, skills, tools", "required": False},
         ],
     },
 ]
+
+
+PROMPTS.extend({"name": name, "description": text, "arguments": []} for name, text in _workspace.PROMPT_GUIDES.items())
 
 
 def _read_resource(ctx: RuntimeContext, uri: str) -> Dict[str, Any]:
@@ -7084,7 +7110,12 @@ def _read_resource(ctx: RuntimeContext, uri: str) -> Dict[str, Any]:
                 }
             ]
         }
-    if uri == "paper-orchestra://templates":
+    if uri == "paper-orchestra://workspace":
+        data = _redact_obj(_workspace.workspace_overview(ctx, {}), ctx.secrets)
+    elif uri == "paper-orchestra://analysis-tools":
+        data = [{"name": name, "description": desc, "inputSchema": schema}
+                for name, desc, schema, _, _ in _workspace.TOOLS]
+    elif uri == "paper-orchestra://templates":
         data = tool_list_templates(ctx, {})
     elif uri == "paper-orchestra://memories":
         data = tool_compute_and_memory(ctx, {"action": "list_memories"})
@@ -7098,7 +7129,9 @@ def _read_resource(ctx: RuntimeContext, uri: str) -> Dict[str, Any]:
 
 
 def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    if name == "deep-read-paper":
+    if name in _workspace.PROMPT_GUIDES:
+        text = _workspace.PROMPT_GUIDES[name]
+    elif name == "deep-read-paper":
         pp = args.get("paper_path", "<paper_path>")
         fq = args.get("focus_question", "")
         text = (
@@ -7130,7 +7163,7 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         tab = args.get("tab", "overview")
         text = (
             f"Call `po_open_workbench` with `tab='{tab}'` to launch the interactive PaperOrchestra Studio workbench UI, "
-            "or `po_open_tool_tree` to display the 10-group tool map, or `po_studio_bridge(action='open_studio')` for the Desktop app."
+            "or `po_open_tool_tree` to display the 11-group tool map, or `po_studio_bridge(action='open_studio')` for the Desktop app."
         )
     else:
         raise KeyError(f"Unknown prompt: {name}")
@@ -7185,6 +7218,8 @@ def _handle_request(ctx: RuntimeContext, req: Dict[str, Any], *, model_only: boo
                 if model_only and _app_only(meta):
                     continue
                 entry: Dict[str, Any] = {"name": name, "description": desc, "inputSchema": schema}
+                if name in _READ_ONLY_ANALYSIS:
+                    entry["annotations"] = {"readOnlyHint": True, "openWorldHint": False}
                 if meta:
                     entry["_meta"] = meta
                 tools_list.append(entry)

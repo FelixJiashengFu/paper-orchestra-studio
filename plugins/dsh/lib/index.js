@@ -20,7 +20,7 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_RPC_BODY_BYTES = 2 * 1024 * 1024;
-const PLUGIN_VERSION = "1.5.1";
+const PLUGIN_VERSION = "1.6.0";
 
 function loadSchemastery() {
   try {
@@ -57,7 +57,7 @@ export const Config = z
       enableSkills: z
         .boolean()
         .default(DEFAULT_CONFIG.enableSkills)
-        .description("Register the 19 bundled po-* scientific writing, audit, and research skills."),
+        .description("Register the 23 bundled po-* scientific writing, audit, and research skills."),
       enableSidebarPanel: z
         .boolean()
         .default(DEFAULT_CONFIG.enableSidebarPanel)

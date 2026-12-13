@@ -69,7 +69,7 @@ def main() -> int:
         print(f"Synced MCP server -> {tgt}")
 
     ui_dist = plugins_root / "shared" / "ui_dist"
-    ui_files = ["workbench.html", "tool-tree.html"]
+    ui_files = ["workbench.html", "tool-tree.html", "workspace-report.html"]
     ui_targets = [
         plugins_root / "antigravity" / "assets" / "ui",
         claude_dir / "cowork-plugin" / "assets" / "ui",

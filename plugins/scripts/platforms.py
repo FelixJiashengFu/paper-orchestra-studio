@@ -20,7 +20,7 @@ SHARED_SERVER = SHARED / "mcp_server" / "paper_orchestra_mcp.py"
 SHARED_UI_DIR = SHARED / "ui_dist"
 SHARED_SKILLS_DIR = SHARED / "skills"
 SHARED_AGENTS_DIR = SHARED / "agents"
-UI_FILES = ("workbench.html", "tool-tree.html")
+UI_FILES = ("workbench.html", "tool-tree.html", "workspace-report.html")
 
 # The loopback bridge to the running Studio desktop app (Node, zero deps).
 # integrations/qoder-plugin/mcp is where it was first shipped and stays canonical.
@@ -78,8 +78,9 @@ PLATFORMS: Dict[str, Platform] = {
         manifests=("plugin.json",),
         mcp_config="mcp_config.json",
         root_var="${PLUGIN_ROOT}",
-        python_server_key="paper_orchestra",
-        bridge_server_key="paper_orchestra_bridge",
+        # Antigravity counts the plugin and server prefixes in its 64-character tool limit.
+        python_server_key="po",
+        bridge_server_key="app",
         agents="minimal",
         tuned_skills=ANTIGRAVITY_TUNED_SKILLS,
         host_vars={"${PLUGIN_DATA}": "{data}"},

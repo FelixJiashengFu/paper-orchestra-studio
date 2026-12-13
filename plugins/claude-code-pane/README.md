@@ -2,7 +2,7 @@
 
 A Claude Code mod that keeps a PaperOrchestra panel beside the chat: Studio connection status, projects, runs (cost, tokens, stage timings, citation audit), background jobs, the literature library with DOI import, and environment / provider checks. It refreshes every 60 seconds and shows a toast when a run changes state.
 
-The pane has no logic of its own. Every number comes from the `paper-orchestra-studio` MCP server's tools (`po_studio_bridge`, `po_projects`, `po_job_manage`, `po_literature_library`, `po_inspect_run`, `po_check_environment`, `po_check_providers`), so the main plugin must be installed first.
+The **分析台** tab uses the main plugin's local MCP tools to search projects, compare the two latest runs, inspect library quality, and prioritize unread papers. These checks only read local records. They require the 1.6 server. For a graphical view, export an offline project map with `po_export_document` and `action=workspace`.
 
 ## Install
 

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "PaperOrchestra Studio",
-    "description": "Scientific paper generation, 8-source literature search, citation trails, evidence retrieval, LaTeX workbench, and submission audits for DeepSeek Harness: native left-sidebar Workbench & Tool Tree panel, 29 Python MCP tools, 71 optional Desktop bridge tools, 19 bundled workflow skills, on-demand loading, and /po-status.",
+    "description": "Scientific paper generation, 8-source literature search, citation trails, evidence retrieval, LaTeX workbench, and submission audits for DeepSeek Harness: native left-sidebar Workbench & Tool Tree panel, 42 Python MCP tools, 71 optional Desktop bridge tools, 23 bundled workflow skills, on-demand loading, and /po-status.",
     "detail": "docs/DETAIL.en.md"
   }
 }

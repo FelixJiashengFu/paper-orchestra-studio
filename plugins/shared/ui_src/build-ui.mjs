@@ -12,7 +12,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = process.env.PO_UI_OUT_DIR || path.resolve(HERE, "../ui_dist");
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
-const cssText = fs.readFileSync(path.join(HERE, "styles.css"), "utf8");
+const cssText = ["styles.css", "studio.css"].map(file => fs.readFileSync(path.join(HERE, file), "utf8")).join("\n");
 
 function buildSingleHtml(entryFile, outFile, title) {
   const result = esbuild.buildSync({
@@ -33,12 +33,14 @@ function buildSingleHtml(entryFile, outFile, title) {
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+${entryFile==="report.ts"?`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`:""}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title}</title>
   <style>${safeCss}</style>
 </head>
 <body>
   <div id="root"><div style="padding:24px;font-family:system-ui,sans-serif;color:#58635c">正在初始化 PaperOrchestra Studio 工作台…</div></div>
+${entryFile==="report.ts"?'<script type="application/json" id="po-report">__PO_REPORT_DATA__</script>':""}
   <script>${safeJs}</script>
 </body>
 </html>
@@ -58,3 +60,4 @@ function buildSingleHtml(entryFile, outFile, title) {
 
 buildSingleHtml("workbench.ts", "workbench.html", "PaperOrchestra Studio · 实时论文工作台");
 buildSingleHtml("tool-tree.ts", "tool-tree.html", "PaperOrchestra Studio · 工具树地图");
+buildSingleHtml("report.ts", "workspace-report.html", "PaperOrchestra Studio · 工作区报告");

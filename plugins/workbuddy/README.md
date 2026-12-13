@@ -1,6 +1,8 @@
 # PaperOrchestra Studio — WorkBuddy / CodeBuddy Plugin
 
-The Tencent WorkBuddy and CodeBuddy plugin (v1.5.1) includes the shared zero-dependency Python MCP server (**29 model tools + 1 app-only snapshot, 6 resources, and 5 prompts**), the Studio desktop bridge server (71 tools, Node), **19 workflow skills**, and the `paper-orchestra-auditor` subagent.
+The Tencent WorkBuddy and CodeBuddy plugin (v1.6.0) includes the shared zero-dependency Python MCP server (**42 model tools + 1 app-only snapshot, 8 resources, and 8 prompts**), the Studio desktop bridge server (71 tools, Node), **23 workflow skills**, and the `paper-orchestra-auditor` subagent.
+
+Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
 
 ## 目录结构 / Layout
 
@@ -12,7 +14,7 @@ plugins/workbuddy/
 ├── mcp/{server,studio,tools}.mjs
 ├── assets/ui/{workbench,tool-tree}.html
 ├── agents/paper-orchestra-auditor.md
-└── skills/<19 skills>/SKILL.md
+└── skills/<23 skills>/SKILL.md
 ```
 
 ## 安装 / Install

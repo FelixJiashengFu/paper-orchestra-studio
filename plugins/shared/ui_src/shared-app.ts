@@ -1,3 +1,4 @@
+import { hostTheme } from "./studio";
 import {
   App,
   applyDocumentTheme,
@@ -69,6 +70,7 @@ export function applyThemeFromHost(ctx?: McpUiHostContext): void {
   } else if (!document.documentElement.dataset.theme) {
     document.documentElement.dataset.theme = "light";
   }
+  hostTheme(ctx.theme);
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
   }
@@ -80,7 +82,7 @@ export class ServerBridge {
   private readonly queue: Array<() => void> = [];
   private readonly maxConcurrent = 2;
 
-  constructor(name: string, version = "1.5.1") {
+  constructor(name: string, version = "1.6.0") {
     this.app = new App({ name, version }, {});
   }
 

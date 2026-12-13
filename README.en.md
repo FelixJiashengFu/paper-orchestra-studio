@@ -8,13 +8,17 @@ PaperOrchestra Studio turns research ideas, experimental notes and figures into 
 [![Plugin parity](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml/badge.svg)](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-## New in v1.5.1
+## Plugin 1.6 · Workspace map and analysis
 
-PaperOrchestra Studio now adds **DeepSeek Harness (DSH)** (`plugins/dsh/`, `dsh-paper-orchestra-studio`) as the seventh official agent platform:
+All seven bundles offer **42 model tools, 23 shared skills, 8 resources and 8 prompts**. Open PaperOrchestra in the DeepSeek Harness sidebar or call `po_open_workbench` in an MCP Apps host. Text-only clients can use the tools directly and export an offline HTML report.
 
-- **Native Left-Sidebar Workbench & Tool Tree**: open **PaperOrchestra Studio** directly from DSH's left sidebar to switch between the interactive **Workbench** and **Tool Tree**, with automatic light/dark theme sync over a local JSON-RPC bridge.
-- **Zero-Dependency Cordis Integration**: auto-probes Python/Node paths for GUI environments, defaults to `toolLoading: "on-demand"` on DSH `0.3.0+`, and registers 29 model-visible MCP tools, 71 optional Desktop bridge tools, all 19 shared `po-*` skills, and `/po-status`.
-- **Desktop installation** Use the Plugins page to add `github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh` or use the [CLI bundled with Desktop](plugins/dsh/README.md).
+![PaperOrchestra workspace map using sample data](docs/assets/studio-workspace-1.6.png)
+
+- Search projects and references, compare runs, check readiness, review duplicate candidates and explore a term co-occurrence graph.
+- Compare numbers, citation keys, review replies and tabular data with 13 new local analysis tools. No model call is required.
+- Choose from 30 palettes inspired by [Particle HIVE](https://github.com/FelixJiashengFu/particle-rust), dock the inspector and search with `⌘K` or `Ctrl+K`. The DSH fix restores authenticated sidebar requests and tool navigation.
+
+[1.6 guide](docs/STUDIO_PLUGINS_1.6.md) · [Seven-platform setup](plugins/README.md) · [DeepSeek Harness](plugins/dsh/README.md)
 
 ## New in v1.5.0
 
@@ -101,7 +105,7 @@ codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 
 Ask the agent to run `po_check_environment`, then give it your idea and experimental log paths, target template and model configuration. The plugin guide lists the bundles and commands for every host, the MCP tools, and Coder workspace deployment. [Claude Code, Antigravity, Codex, Qoder, WorkBuddy / CodeBuddy, Muse, DeepSeek Harness (DSH)](plugins/README.md)
 
-v1.5.1 plugin ZIPs · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-muse.zip) · [DeepSeek Harness (DSH)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-dsh.zip)
+Archived v1.5.1 ZIPs follow. Use the source installation above for 1.6. [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-muse.zip) · [DeepSeek Harness (DSH)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-dsh.zip)
 
 ### Use a local subscription
 

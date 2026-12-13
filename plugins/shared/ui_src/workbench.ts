@@ -1,3 +1,6 @@
+import { bindAnalysis, chooseAnalysis, renderAnalysis } from "./analysis-panel";
+import { action, bindStudio, icon, recall, remember } from "./studio";
+import { bindOrbit, focusProject, renderOrbit } from "./orbit";
 import { researchPanel, skillPanel, selectPdf, bindResearch } from "./research-tools";
 import {
   esc,
@@ -11,6 +14,7 @@ import { operationKey, TOOL_GROUPS, TOOL_NODES } from "./tool-catalog";
 
 type TabId =
   | "overview"
+  | "insights"
   | "projects"
   | "runs"
   | "library"
@@ -20,7 +24,7 @@ type TabId =
   | "skills"
   | "tools";
 
-const bridge = new ServerBridge("PaperOrchestra Workbench", "1.5.1");
+const bridge = new ServerBridge("PaperOrchestra Workbench", "1.6.0");
 
 const STAGE_ORDER = [
   "outline",
@@ -285,6 +289,7 @@ function lineRangeOffsets(text: string, targetLine: number): { start: number; en
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: string }> = [
   { id: "overview", label: "总览与干预", icon: `<path d="M3 13h8V3H3zM13 21h8v-6h-8zM13 3v8h8V3zM3 21h8v-4H3z"/>` },
+  { id: "insights", label: "分析台", icon: `<path d="M3 4v17h18M7 15l5-6 4 3 5-8"/>` },
   { id: "projects", label: "项目与材料", icon: `<path d="M3 7h7l2 2h9v11H3zM3 7V4h7l2 3"/>` },
   { id: "runs", label: "运行与产物", icon: `<path d="M4 5h16v14H4zM8 9h8M8 13h5"/>` },
   { id: "library", label: "文献与引文", icon: `<path d="M4 4h6v16H4zM14 4h6v16h-6z"/>` },
@@ -306,6 +311,7 @@ function selectTool(id: unknown): void {
 function applySnapshot(data: Record<string, any>): void {
   const snap = (data.snapshot && typeof data.snapshot === "object" ? data.snapshot : data) as Record<string, any>;
   state.snapshot = snap;
+  if (data.tab==="insights" && typeof data.tool_node_id==="string") chooseAnalysis(data.tool_node_id);
   if (typeof data.tab === "string" && NAV_ITEMS.some((n) => n.id === data.tab)) {
     state.tab = data.tab as TabId;
     if (data.tab === "tools") selectTool(data.tool_node_id);
@@ -330,7 +336,9 @@ function applySnapshot(data: Record<string, any>): void {
   }
 }
 
+let snapshotRequest = 0;
 async function refreshSnapshot(silent = false): Promise<void> {
+  const request = ++snapshotRequest;
   if (!silent) {
     state.loading = true;
     state.error = "";
@@ -343,16 +351,21 @@ async function refreshSnapshot(silent = false): Promise<void> {
       run_id: state.selectedRunId || undefined,
       run_dir: state.selectedRunDir || undefined,
     });
+    if (request !== snapshotRequest) return;
+    state.error = "";
     applySnapshot(res);
     if (state.selectedProjectId && res.selectedProject) state.selectedProject = res.selectedProject as Record<string, any>;
     if (res.runSummary) state.runSummary = res.runSummary as Record<string, any>;
     if (Array.isArray(res.runLogs)) state.runLogs = res.runLogs as any[];
   } catch (err) {
+    if (request !== snapshotRequest) return;
     state.error = String(err);
     if (!silent) showToast(state.error, true);
   } finally {
-    state.loading = false;
-    render();
+    if (request === snapshotRequest) {
+      state.loading = false;
+      render();
+    }
   }
 }
 
@@ -380,6 +393,7 @@ function projectTitleById(pid?: string): string {
 
 function tabCount(id: TabId): string {
   const counts = state.snapshot.env?.counts || {};
+  if (id === "insights") return String(TOOL_NODES.filter(n=>n.group==="analysis").length);
   if (id === "projects") return String(counts.projects ?? (state.snapshot.projects || []).length ?? 0);
   if (id === "runs") return String(counts.runs ?? (state.snapshot.runs || []).length ?? 0);
   if (id === "library") return String(counts.library_items ?? 0);
@@ -398,18 +412,14 @@ function renderOverview(): string {
   const prompt = interventionText();
 
   return `
-    <div class="page-head">
-      <div>
-        <div class="eyebrow">PAPERORCHESTRA STUDIO × ${esc(bridge.hostName().toUpperCase())}</div>
-        <h1>把论文流水线变成可实时干预的控制台</h1>
-        <p>实时读取本机 PaperOrchestra 项目、运行阶段、后台作业与产物；任何环节不满意，直接在此生成并发送结构化干预指令。</p>
-      </div>
+    ${renderOrbit(state.snapshot, state.selectedProjectId)}
+    <div class="page-head current-activity">
+      <div><div class="eyebrow">ACTIVITY</div><h2>运行与干预</h2></div>
       <div class="btn-row">
-        <button class="btn small" id="ov-open-tree" type="button">查看工具树</button>
-        <button class="btn small" id="ov-open-desktop" type="button">唤起 Desktop App</button>
+        <button class="btn small" id="ov-open-desktop" type="button">打开桌面应用</button>
+        <button class="btn small" data-lab="run_compare" type="button">对比运行</button>
       </div>
     </div>
-
     ${
       run
         ? `
@@ -1390,6 +1400,7 @@ function render(): void {
 
   const tabContentMap: Record<TabId, () => string> = {
     overview: renderOverview,
+    insights: () => renderAnalysis(state.snapshot,state.selectedProjectId),
     projects: renderProjects,
     runs: renderRuns,
     library: renderLibrary,
@@ -1401,24 +1412,30 @@ function render(): void {
   };
 
   root.innerHTML = `
-    <div class="po-shell">
+    <div class="po-shell" data-nav="${recall("nav","full")==="compact"?"compact":"full"}">
       <aside class="po-sidebar">
         <div class="po-brand">
-          <div class="po-brand-mark">PO</div>
-          <div><strong>PaperOrchestra</strong><span>实时论文工作台 v1.5</span></div>
+          <div class="po-brand-mark">${icon("network",22)}</div>
+          <div><strong>PaperOrchestra</strong><span>STUDIO · 1.6</span></div>
         </div>
         <nav class="po-nav">
           ${NAV_ITEMS.map((item) => {
             const cnt = tabCount(item.id);
-            return `<button class="po-nav-btn ${state.tab === item.id ? "active" : ""}" data-tab="${item.id}" type="button">
+            return `<button class="po-nav-btn ${state.tab === item.id ? "active" : ""}" data-tab="${item.id}" title="${esc(item.label)}" aria-label="${esc(item.label)}" aria-pressed="${state.tab===item.id}" type="button">
               <span class="po-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${item.icon}</svg></span>
               <span>${esc(item.label)}</span>
               ${cnt ? `<span class="po-nav-count">${esc(cnt)}</span>` : ""}
             </button>`;
           }).join("")}
         </nav>
+        <div class="studio-rail">
+          <span>快捷入口</span>
+          <button data-lab="workspace_search">${icon("search",14)} 查找工作区</button>
+          <button data-lab="numeric_changes">${icon("swap",14)} 核对数值</button>
+          <button data-lab="review_matrix">${icon("chart",14)} 审稿回复</button>
+        </div>
         <div class="po-sidebar-foot">
-          <strong>原生 ${esc(bridge.hostName())} MCP App</strong>
+          <strong>${esc(bridge.hostName())}</strong>
           <div class="mono" style="font-size:11px">DB: ${esc((state.snapshot.env?.dbPath || "").split("/").slice(-2).join("/"))}</div>
         </div>
       </aside>
@@ -1430,21 +1447,25 @@ function render(): void {
             <span class="pill ${bridgeOnline ? "green" : ""}">${bridgeOnline ? "Desktop 在线" : "直连后端"}</span>
           </div>
           <div class="po-compact-tabs">
-            ${NAV_ITEMS.map((item) => `<button class="po-nav-btn ${state.tab === item.id ? "active" : ""}" data-tab="${item.id}" type="button">${esc(item.label)}</button>`).join("")}
+            ${NAV_ITEMS.map((item) => `<button class="po-nav-btn ${state.tab === item.id ? "active" : ""}" data-tab="${item.id}" title="${esc(item.label)}" aria-label="${esc(item.label)}" aria-pressed="${state.tab===item.id}" type="button">${esc(item.label)}</button>`).join("")}
           </div>
         </div>
 
-        <header class="po-topbar">
-          <div class="po-topbar-title">
-            <strong>${esc(NAV_ITEMS.find((n) => n.id === state.tab)?.label || "工作台")}</strong>
-            <span>${state.selectedRunDir ? esc(state.selectedRunDir) : esc(state.snapshot.env?.repoDir || "本地直连 PaperOrchestra Studio")}</span>
+        <header class="studio-top">
+          <div class="studio-cluster">
+            ${action("nav-toggle","menu","折叠或展开导航")}
+            <strong>${esc(NAV_ITEMS.find(n=>n.id===state.tab)?.label || "工作台")}</strong>
+            ${action("tb-refresh","refresh","刷新状态")}
           </div>
-          <div class="po-topbar-actions">
-            <span class="pill ${bridgeOnline ? "green" : ""}">${bridgeOnline ? "Desktop 桥接在线" : "MCP 直连模式"}</span>
-            <button class="btn small" id="tb-refresh" type="button" ${state.loading ? "disabled" : ""}>${state.loading ? "刷新中…" : "刷新状态"}</button>
+          <div class="studio-cluster">
+            <button class="studio-icon" id="ov-open-tree" type="button">${icon("tree")} 工具树</button>
+            <span class="connection-light ${bridgeOnline?'online':''}">${bridgeOnline?"Desktop 桥接在线":state.snapshot.env?"MCP 直连":"连接中…"}</span>
+          </div>
+          <div class="studio-cluster">
+            ${action("studio-search","search","快速查找",'<span>查找</span><kbd>⌘ K</kbd>')}
+            ${action("studio-look","paint","外观")}
           </div>
         </header>
-
         <main class="po-content">
           ${state.notice ? `<div class="callout warning"><div>${esc(state.notice)}</div></div>` : ""}
           ${state.error ? `<div class="callout error"><div>${esc(state.error)}</div></div>` : ""}
@@ -1456,6 +1477,16 @@ function render(): void {
   `;
 
   bindEvents();
+  bindOrbit(render);
+  bindAnalysis(bridge,render);
+  bindStudio(()=>[
+    ...NAV_ITEMS.map(item=>({label:item.label,detail:"工作台",run:()=>jumpTo(item.id)})),
+    ...(state.snapshot.projects||[]).map((p:any)=>({label:p.title,detail:"项目",run:()=>openProject(p.id)})),
+    ...TOOL_NODES.map(n=>({label:n.title,detail:n.tool,keywords:n.action,run:()=>{
+      if(n.group==="analysis"){chooseAnalysis(n.id);jumpTo("insights");}
+      else {state.toolSearch="";selectTool(n.id);jumpTo("tools");}
+    }})),
+  ]);
 
   const nextEd = document.getElementById("ltx-editor") as HTMLTextAreaElement | null;
   if (nextEd) {
@@ -1511,20 +1542,40 @@ async function runToolJson(name: string, args: Record<string, unknown>, targetKe
   return res;
 }
 
-function bindEvents(): void {
-  // Navigation
-  document.querySelectorAll<HTMLElement>("[data-tab], [data-jump]").forEach((el) => {
-    el.addEventListener("click", () => {
-      const next = (el.dataset.tab || el.dataset.jump) as TabId;
-      if (next) {
-        state.tab = next;
-        render();
-        if (next === "library" && !state.libPage) void loadLibraryPage();
-        if (next === "skills" && !state.readinessData) void loadEnvSetup();
-      }
-    });
-  });
+function jumpTo(next:TabId):void {
+  state.tab=next;
+  render();
+  window.scrollTo(0,0);
+  if(next==="library"&&!state.libPage)void loadLibraryPage();
+  if(next==="skills"&&!state.readinessData)void loadEnvSetup();
+}
 
+function openProject(id:string):void {
+  state.selectedProjectId=id;
+  state.selectedProject=null;
+  focusProject(id);
+  jumpTo("projects");
+  void refreshSnapshot(true);
+}
+
+function bindEvents(): void {
+  document.querySelectorAll<HTMLElement>("[data-tab], [data-jump]").forEach(el=>{
+    el.onclick=()=>jumpTo((el.dataset.tab||el.dataset.jump) as TabId);
+  });
+  document.querySelectorAll<HTMLElement>("[data-open-project]").forEach(el=>{
+    el.onclick=()=>openProject(el.dataset.openProject!);
+  });
+  document.querySelectorAll<HTMLElement>("[data-lab]").forEach(el=>{
+    el.onclick=()=>{
+      chooseAnalysis(el.dataset.lab!, el.dataset.projectHint?{project_id:el.dataset.projectHint}:{});
+      jumpTo("insights");
+    };
+  });
+  document.getElementById("nav-toggle")!.onclick=()=>{
+    const shell=document.querySelector<HTMLElement>(".po-shell")!;
+    shell.dataset.nav=shell.dataset.nav==="compact"?"full":"compact";
+    remember("nav",shell.dataset.nav);
+  };
   document.getElementById("tb-refresh")?.addEventListener("click", () => void refreshSnapshot(false));
 
   // Overview
@@ -1640,6 +1691,7 @@ function bindEvents(): void {
   document.querySelectorAll<HTMLElement>("[data-select-proj]").forEach((el) => {
     el.addEventListener("click", async () => {
       state.selectedProjectId = el.dataset.selectProj!;
+      focusProject(state.selectedProjectId);
       await refreshSnapshot(true);
     });
   });
@@ -2640,7 +2692,12 @@ async function syncLatexToPdf(opts?: { silent?: boolean }): Promise<void> {
     }
     state.latexHasSyncTeX = true;
     const lineLabel = startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`;
-    state.latexSyncHighlight = res.highlight ? { ...res.highlight, lineLabel } : null;
+    const highlight = res.highlight as Record<string, unknown> | undefined;
+    const coords = ["page","h","v","top","W","H"];
+    state.latexSyncHighlight = highlight && coords.every(k=>Number.isFinite(highlight[k]))
+      ? {page:Number(highlight.page), h:Number(highlight.h), v:Number(highlight.v),
+         top:Number(highlight.top), W:Number(highlight.W), H:Number(highlight.H), lineLabel}
+      : null;
     pendingScrollToHighlight = true;
     const targetPdf = String(res.pdfPath || state.latexPdfPath || "");
     const targetPage = Number(res.page);
@@ -2705,6 +2762,7 @@ async function syncPdfClickToLatex(ev: MouseEvent): Promise<void> {
 async function init(): Promise<void> {
   bridge.onToolInput((args) => {
     if (typeof args.tab === "string" && NAV_ITEMS.some((n) => n.id === args.tab)) state.tab = args.tab as TabId;
+    if (args.tab === "insights" && typeof args.tool_node_id==="string") chooseAnalysis(args.tool_node_id);
     if (args.tab === "tools") selectTool(args.tool_node_id);
     if (typeof args.project_id === "string") state.selectedProjectId = args.project_id;
     if (typeof args.run_id === "string") state.selectedRunId = args.run_id;

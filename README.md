@@ -8,13 +8,17 @@ PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续�
 [![Plugin parity](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml/badge.svg)](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-## v1.5.1 · DeepSeek Harness (DSH) 原生插件与左侧边栏工作台
+## 插件 1.6 · 项目地图与分析台
 
-PaperOrchestra Studio 现已将 **DeepSeek Harness (DSH)** 接入为第 7 个官方智能体宿主（`plugins/dsh/`，`dsh-paper-orchestra-studio`）：
+七个平台共用 **42 个模型工具、23 个工作流技能、8 个资源和 8 个提示模板**。DeepSeek Harness 可从左侧栏打开 PaperOrchestra。支持 MCP Apps 的客户端可调用 `po_open_workbench` 打开工作台，其余客户端可使用工具或导出离线 HTML。
 
-- **左侧边栏原生工作台与工具树**：在 DSH 桌面端与网页端左侧导航栏直接打开 **PaperOrchestra Studio**，一键切换 **工作台** 与 **工具树**，支持主题自适应和 `/paper-orchestra-studio/rpc` 本地直连。
-- **开箱即用的 Cordis 零依赖集成**：自动探测 GUI 环境下的 Python/Node 路径，默认在 DSH `0.3.0+` 开启 `toolLoading: "on-demand"` 按需加载，同时注入 **29 个模型可见 MCP 工具**、**71 个可选桌面端桥接工具**、**19 个 `po-*` 科研技能** 与 `/po-status` 诊断命令。
-- **桌面端安装**　打开 DeepSeek Harness 的插件管理页，添加 `github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh`。如果使用命令行，请使用[桌面版自带的 CLI](plugins/dsh/README.md)。
+![PaperOrchestra 项目地图，使用示例数据](docs/assets/studio-workspace-1.6.png)
+
+- **项目与文献**　按标题、作者或 DOI 搜索，检查研究材料，对比多次运行，查找重复文献，浏览主题共现图。
+- **稿件与数据**　对照数值和单位、引用键、审稿回复与 CSV 表格。13 个新增分析工具只在本地处理，不调用模型。
+- **工作台**　参考 [Particle HIVE](https://github.com/FelixJiashengFu/particle-rust) 的浮动面板，可选 30 套配色，使用 `⌘K` 或 `Ctrl+K` 搜索项目和工具。DeepSeek Harness 已修复侧栏 HTTP 400 和工具跳转问题。
+
+[1.6 使用指南](docs/STUDIO_PLUGINS_1.6.md) · [七平台安装](plugins/README.md) · [DeepSeek Harness 说明](plugins/dsh/README.md)
 
 ## v1.5.0 · 文献与证据
 
@@ -104,7 +108,7 @@ codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 
 安装后，请智能体先调用 `po_check_environment`，再提供想法和实验记录的路径、目标模板和模型配置。七个宿主的安装包、命令、工具清单和 Coder 工作区部署见插件文档。[Claude Code、Antigravity、Codex、Qoder、WorkBuddy／CodeBuddy、Muse、DeepSeek Harness (DSH)](plugins/README.md)
 
-v1.5.1 插件 ZIP · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-muse.zip) · [DeepSeek Harness (DSH)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-dsh.zip)
+以下是旧版 v1.5.1 插件 ZIP。需要新版功能请使用上方的源码安装方式。 [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-muse.zip) · [DeepSeek Harness (DSH)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.1/paper-orchestra-studio-1.5.1-dsh.zip)
 
 ### 使用本机订阅
 

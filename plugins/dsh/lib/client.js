@@ -351,6 +351,9 @@ window.__ModuleLoader__.load({
             flexDirection: 'column',
             width: '100%',
             height: '100%',
+            minWidth: 0,
+            containerType: 'inline-size',
+            fontFamily: 'system-ui, -apple-system, sans-serif',
             background: dark ? '#0e131d' : '#ffffff',
           },
         },
@@ -375,7 +378,7 @@ window.__ModuleLoader__.load({
               { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
               h(
                 'span',
-                { style: { fontSize: '13px', fontWeight: 600, color: titleColor } },
+                { className: 'po-dsh-title', style: { fontSize: '13px', fontWeight: 600, color: titleColor } },
                 t('title'),
               ),
               tabBtn('workbench', t('workbench')),
@@ -403,6 +406,9 @@ window.__ModuleLoader__.load({
           // when it is present. Do not move or hide another plugin's button.
           h('style', null, `
             .po-dsh-status { display: none }
+            @container (max-width: 450px) {
+              .po-dsh-title, .po-dsh-status > * { display: none !important }
+            }
             body:has(.rd-root[data-layout="floating"]) .po-dsh-status {
               display: flex; justify-content: space-between; align-items: center;
               height: 54px; padding: 0 12px; font-size: 12px;

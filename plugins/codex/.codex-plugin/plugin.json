@@ -1,7 +1,7 @@
 {
   "name": "paper-orchestra-studio",
-  "version": "1.5.1",
-  "description": "End-to-end AI scientific paper workbench: multi-agent paper pipeline, 19 venue LaTeX templates, XeLaTeX/SyncTeX workbench, 8-source literature graph, Research Studio SOPs, figure studio, Nature and Lean 4 audits, reviewer response, venue preflight, claim-evidence audit, talk and poster kits, HTML/Word/PDF export and SSH/GPU management.",
+  "version": "1.6.0",
+  "description": "Local scientific writing studio with a project map, 13 read-only analysis tools, manuscript and citation checks, library search, 19 LaTeX templates, SyncTeX, a multi-agent pipeline and offline HTML reports.",
   "author": {
     "name": "FelixJiashengFu",
     "url": "https://github.com/FelixJiashengFu"
@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "PaperOrchestra Studio",
     "shortDescription": "Write, audit and submit research papers with a local multi-agent LaTeX workbench.",
-    "longDescription": "End-to-end AI scientific paper workbench: multi-agent paper pipeline, 19 venue LaTeX templates, XeLaTeX/SyncTeX workbench, 8-source literature graph, Research Studio SOPs, figure studio, Nature and Lean 4 audits, reviewer response, venue preflight, claim-evidence audit, talk and poster kits, HTML/Word/PDF export and SSH/GPU management.",
+    "longDescription": "Local scientific writing studio with a project map, 13 read-only analysis tools, manuscript and citation checks, library search, 19 LaTeX templates, SyncTeX, a multi-agent pipeline and offline HTML reports.",
     "developerName": "FelixJiashengFu",
     "category": "Productivity",
     "capabilities": [
@@ -31,7 +31,7 @@
     ],
     "websiteURL": "https://github.com/FelixJiashengFu/paper-orchestra-studio",
     "defaultPrompt": [
-      "Check my PaperOrchestra environment, providers and templates",
+      "Check my workspace, compare recent runs and show what is missing before submission",
       "Run a full pre-submission audit on my latest paper run",
       "Triage these reviews and draft a point-by-point response letter"
     ],

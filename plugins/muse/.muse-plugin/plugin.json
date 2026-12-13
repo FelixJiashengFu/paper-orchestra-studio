@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "paper-orchestra-studio",
   "displayName": "PaperOrchestra Studio",
-  "version": "1.5.1",
-  "description": "End-to-end AI scientific paper workbench: multi-agent paper pipeline, 19 venue LaTeX templates, XeLaTeX/SyncTeX workbench, 8-source literature graph, Research Studio SOPs, figure studio, Nature and Lean 4 audits, reviewer response, venue preflight, claim-evidence audit, talk and poster kits, HTML/Word/PDF export and SSH/GPU management. Muse edition: every model call runs on your own Muse sign-in, no other LLM API.",
+  "version": "1.6.0",
+  "description": "Local scientific writing studio with a project map, 13 read-only analysis tools, manuscript and citation checks, library search, 19 LaTeX templates, SyncTeX, a multi-agent pipeline and offline HTML reports.",
   "compat": {
     "source": "native",
     "manifestDir": ".muse-plugin"
@@ -38,6 +38,11 @@
       {
         "id": "po-figure-studio",
         "path": "skills/po-figure-studio/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "po-library-curation",
+        "path": "skills/po-library-curation/SKILL.md",
         "enabledDefault": true
       },
       {
@@ -76,6 +81,11 @@
         "enabledDefault": true
       },
       {
+        "id": "po-revision-comparison",
+        "path": "skills/po-revision-comparison/SKILL.md",
+        "enabledDefault": true
+      },
+      {
         "id": "po-science-skills",
         "path": "skills/po-science-skills/SKILL.md",
         "enabledDefault": true
@@ -101,6 +111,11 @@
         "enabledDefault": true
       },
       {
+        "id": "po-table-quality",
+        "path": "skills/po-table-quality/SKILL.md",
+        "enabledDefault": true
+      },
+      {
         "id": "po-talk-poster",
         "path": "skills/po-talk-poster/SKILL.md",
         "enabledDefault": true
@@ -108,6 +123,11 @@
       {
         "id": "po-venue-preflight",
         "path": "skills/po-venue-preflight/SKILL.md",
+        "enabledDefault": true
+      },
+      {
+        "id": "po-workspace-triage",
+        "path": "skills/po-workspace-triage/SKILL.md",
         "enabledDefault": true
       }
     ],

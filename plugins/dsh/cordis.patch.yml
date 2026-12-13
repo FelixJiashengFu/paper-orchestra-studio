@@ -1,6 +1,6 @@
 # PaperOrchestra Studio bundle patch for DeepSeek Harness (DSH).
-# Mounts the zero-dependency Python MCP server (paper_orchestra: 29 model-visible tools + resources),
-# optional Studio Desktop bridge (paper_orchestra_bridge: 71 tools), all 19 shared workflow skills,
+# Mounts the zero-dependency Python MCP server (paper_orchestra: 42 model-visible tools + resources),
+# optional Studio Desktop bridge (paper_orchestra_bridge: 71 tools), all 23 shared workflow skills,
 # concise model guidance, and /po-status diagnostics.
 # Configure options from the DSH Plugins page or override under this row's config.
 - insert:

@@ -1,3 +1,4 @@
+import { ANALYSIS_NODES } from "./analysis-catalog";
 import type { ToolNodeMeta } from "./shared-app";
 
 export function operationKey(node: ToolNodeMeta): "sop" | "action" {
@@ -14,6 +15,11 @@ export interface ToolGroupMeta {
 }
 
 export const TOOL_GROUPS: ToolGroupMeta[] = [
+  {
+    id: "analysis", title: "分析台", en: "Workspace & Review",
+    color: "#3596c9", soft: "#def3ff",
+    summary: "工作区搜索、运行对比、文献整理、表格统计与稿件核查。",
+  },
   {
     id: "connection",
     title: "连接、环境与作业",
@@ -557,6 +563,12 @@ export const TOOL_NODES: ToolNodeMeta[] = [
 
   // 10. exports_ui
   {
+    id: "exp_workspace", tool:"po_export_document", action:"workspace", title:"导出离线项目地图", group:"exports_ui",risk:"write",
+    description:"生成可离线筛选运行记录的单文件 HTML，默认用项目编号替代标题。",
+    required:["out_path"],workflow:"填写新 HTML 文件的绝对路径，确认后导出。",guardrail:"不覆盖已有文件。报告含运行状态和时间，共享前先核对。",
+    exampleArgs:{action:"workspace",out_path:"",include_titles:false},
+  },
+  {
     id: "exp_status", tool: "po_export_document", action: "status", title: "检查导出环境与目录", group: "exports_ui", risk: "read",
     description: "检查默认 PDF / HTML / Google Drive 导出路径与 Pandoc / Chrome 就绪状态。",
     required: [], workflow: "决定导出路径前先查看默认目录。", guardrail: "只读。", exampleArgs: { action: "status" },
@@ -573,14 +585,15 @@ export const TOOL_NODES: ToolNodeMeta[] = [
   },
   {
     id: "ui_wb", tool: "po_open_workbench", title: "打开 PaperOrchestra 实时工作台", group: "exports_ui", risk: "read",
-    description: "打开论文工作台，可切换项目、运行记录、文献和工具控制台等 9 个页签。",
+    description: "打开论文工作台，可切换项目、运行记录、文献、工具控制台和分析台等 10 个页签。",
     required: [], workflow: "需要可视化监控、Canvas 协同干预、圈选图稿或编辑 LaTeX 时随时唤起。", guardrail: "支持空参数 {} 一键打开。", exampleArgs: {},
   },
   {
     id: "ui_tree", tool: "po_open_tool_tree", title: "打开 PaperOrchestra 工具树地图", group: "exports_ui", risk: "read",
-    description: "打开工具树，按 10 个工作组查看工具参数和使用注意事项。",
+    description: "打开工具树，按 11 个工作组查看工具参数和使用注意事项。",
     required: [], workflow: "新手上手或快速查找特定参数/调用链路时打开。", guardrail: "支持空参数 {} 一键打开。", exampleArgs: {},
   },
+  ...ANALYSIS_NODES,
 ];
 
 // Tools are also exposed via MCP tools/list. Examples default to read-only or preview mode.

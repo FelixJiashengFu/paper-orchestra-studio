@@ -41,7 +41,7 @@ cp "${SHARED_SERVER}" "${SERVER_DST}"
 cp "${PLUGINS_ROOT}/shared/mcp_server/"po_*.py "${INSTALL_BASE}/server/"
 chmod +x "${SERVER_DST}"
 
-for ui_html in workbench.html tool-tree.html; do
+for ui_html in workbench.html tool-tree.html workspace-report.html; do
   if [[ -f "${PLUGINS_ROOT}/shared/ui_dist/${ui_html}" ]]; then
     cp "${PLUGINS_ROOT}/shared/ui_dist/${ui_html}" "${INSTALL_BASE}/assets/ui/${ui_html}"
   fi

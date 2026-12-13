@@ -40,7 +40,7 @@ export type PoEnv = {
   providers: PoProvider[]; scholar: PoScholar[]
 }
 export type PoView = {
-  tab: 'home' | 'projects' | 'runs' | 'library' | 'env'
+  tab: 'home' | 'projects' | 'runs' | 'library' | 'insights' | 'env'
   projectId: string; runId: string
   projQuery: string; libQuery: string
   confirmStop: string
@@ -54,6 +54,7 @@ declare module 'claude-code' {
       view: Shaped<PoView>
       details: Shaped<Record<string, PoRunDetail>>
       env: Shaped<PoEnv | null>
+      insights: Shaped<{ title: string; lines: string[]; loading: boolean }>
     }
   }
 }

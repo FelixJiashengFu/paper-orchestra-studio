@@ -1,6 +1,8 @@
 # PaperOrchestra Studio — Claude Desktop / Cowork Plugin
 
-The Claude Desktop Cowork and Claude Code plugin (v1.5.1) includes **29 model-visible MCP tools and 1 app-only snapshot**, **6 resources** with the Workbench and Tool Tree MCP Apps, **5 prompts**, **19 workflow skills**, and the `paper-orchestra-auditor` subagent. Use the Workbench to edit LaTeX alongside a SyncTeX PDF preview, revise abstracts, and export reports.
+The Claude Desktop Cowork and Claude Code plugin (v1.6.0) includes **42 model-visible MCP tools and 1 app-only snapshot**, **8 resources** with the Workbench and Tool Tree MCP Apps, **8 prompts**, **23 workflow skills**, and the `paper-orchestra-auditor` subagent. Use the Workbench to edit LaTeX alongside a SyncTeX PDF preview, revise abstracts, and export reports.
+
+Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
 
 ## Installation Options
 

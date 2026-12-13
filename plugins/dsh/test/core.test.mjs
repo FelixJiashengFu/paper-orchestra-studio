@@ -180,7 +180,7 @@ test("buildServerSpecs constructs valid DSH mcpManager entries with on-demand de
   assert.equal(specs.bridge.toolLoading, "on-demand");
 });
 
-test("parseSkillMarkdown and createSkillProvider load all 19 bundled skills", async () => {
+test("parseSkillMarkdown and createSkillProvider load all 23 bundled skills", async () => {
   const parsed = parseSkillMarkdown("---\nname: demo-skill\ndescription: >-\n  First line\n  second line\n---\n\n# Body\nHello\n");
   assert.equal(parsed.name, "demo-skill");
   assert.equal(parsed.description, "First line second line");
@@ -194,7 +194,7 @@ test("parseSkillMarkdown and createSkillProvider load all 19 bundled skills", as
 
   const { candidates, complete } = await provider.list({});
   assert.equal(complete, true);
-  assert.equal(candidates.length, 19);
+  assert.equal(candidates.length, 23);
   for (const cand of candidates) {
     assert.equal(cand.rank, BUNDLED_SKILL_RANK);
     assert.equal(cand.source, "bundled");
@@ -220,13 +220,13 @@ test("buildGuidance and formatStatusReport reflect config and live mcpManager st
     specs,
     rootDir: PLUGIN_ROOT,
     mcpServers: [
-      { name: PYTHON_SERVER_NAME, status: { state: "connected", toolCount: 29 } },
+      { name: PYTHON_SERVER_NAME, status: { state: "connected", toolCount: 42 } },
       { name: BRIDGE_SERVER_NAME, status: { state: "connected", toolCount: 71 } },
     ],
   });
   assert.match(report, /PaperOrchestra Studio/);
   assert.match(report, /Left-sidebar panel: enabled/);
-  assert.match(report, /connected, 29 tools/);
+  assert.match(report, /connected, 42 tools/);
   assert.match(report, /connected, 71 tools/);
 });
 
@@ -336,7 +336,7 @@ test("plugin entrypoint supports synchronous require(), strict Cordis service in
     const chat = new McpStdioBridge(registeredServers.get(PYTHON_SERVER_NAME));
     try {
       const catalog = await chat.request("tools/list");
-      assert.equal(catalog.result.tools.length, 29);
+      assert.equal(catalog.result.tools.length, 42);
       assert.ok(!catalog.result.tools.some((tool) => tool.name === "po_ui_snapshot"));
       const denied = await chat.request("tools/call", { name: "po_ui_snapshot", arguments: {} });
       assert.equal(denied.error.code, -32601);
@@ -347,11 +347,11 @@ test("plugin entrypoint supports synchronous require(), strict Cordis service in
     }
     assert.ok(skillProviderFactory);
     const listedSkills = await skillProviderFactory({}).list({});
-    assert.equal(listedSkills.candidates.length, 19);
+    assert.equal(listedSkills.candidates.length, 23);
     assert.equal(promptSections.length, 1);
     assert.equal(promptSections[0].interpolate, false);
     assert.ok(commands.has("po-status"));
-    assert.match(commands.get("po-status").handler().text, /Bundled skills: 19 enabled/);
+    assert.match(commands.get("po-status").handler().text, /Bundled skills: 23 enabled/);
 
     assert.deepEqual(Array.from(routes.keys()).sort(), [
       "/paper-orchestra-studio/health",
@@ -422,7 +422,7 @@ test("plugin entrypoint supports synchronous require(), strict Cordis service in
     assert.equal(healthRes.statusCode, 200);
     const healthPayload = JSON.parse(healthRes.body);
     assert.equal(healthPayload.ok, true);
-    assert.equal(healthPayload.skillCount, 19);
+    assert.equal(healthPayload.skillCount, 23);
 
     const badRpc = await invokeRoute("/paper-orchestra-studio/rpc", {
       method: "POST",
@@ -500,7 +500,7 @@ test("client.js registers sidebar slots, resolves dsh-app/web route URLs, and ha
         ok: true,
         status: 200,
         headers: { get: () => "application/json; charset=utf-8" },
-        json: async () => ({ ok: true, version: "1.5.1" }),
+        json: async () => ({ ok: true, version: "1.6.0" }),
       };
     }
     return {

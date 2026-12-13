@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "paper-orchestra-studio",
   "display_name": "PaperOrchestra Studio",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Local AI scientific paper pipeline with Best-Paper L1-L8 narrative routing, 19 LaTeX venue templates, Overleaf-style side-by-side XeLaTeX & bidirectional SyncTeX workbench, abstract field diagnosis & sentence change-table copilot, author report.md delivery, Desktop TCP bridge, Nature + award-paper style/figure & Lean 4 audits, 8-source literature graph, 5+5 SOP skills, region-circle figure studio, interactive HTML/Word/PDF export, and SSH/GPU management.",
   "author": {
     "name": "FelixJiashengFu",
@@ -161,7 +161,7 @@
     },
     {
       "name": "po_export_document",
-      "description": "Export Markdown reports to interactive Claude Artifacts-style HTML, Word (.docx), PDF, or Google Drive."
+      "description": "Export Markdown or create a single-file offline workspace map with action=workspace and an unused absolute HTML path."
     },
     {
       "name": "po_compute_and_memory",
@@ -177,11 +177,63 @@
     },
     {
       "name": "po_open_workbench",
-      "description": "Open the interactive PaperOrchestra Studio Workbench UI (projects, pipeline monitor, Canvas intervention, Figure bbox bench, Overleaf-style side-by-side LaTeX/PDF SyncTeX editor, abstract polish change-table, and report.md export)."
+      "description": "Open the PaperOrchestra Workbench. Use tab=insights for local manuscript, data and library analysis."
     },
     {
       "name": "po_open_tool_tree",
-      "description": "Open the interactive PaperOrchestra Studio 10-group Tool Tree reference and delegation UI."
+      "description": "Open the interactive PaperOrchestra Studio 11-group Tool Tree reference and delegation UI."
+    },
+    {
+      "name": "po_workspace_overview",
+      "description": "Summarize local project relationships, run stages and status totals, activity days and literature years without opening source files."
+    },
+    {
+      "name": "po_workspace_search",
+      "description": "Find local projects, runs and literature by title, identifier and metadata. All search terms must match."
+    },
+    {
+      "name": "po_project_readiness",
+      "description": "Inspect one project's idea, evidence, template, model names, figure captions and references before starting a run."
+    },
+    {
+      "name": "po_run_compare",
+      "description": "Compare 2–8 saved runs, settings, elapsed time, PDF records and log counts by stage."
+    },
+    {
+      "name": "po_library_audit",
+      "description": "Find duplicate DOI/title candidates and missing library metadata. Never merges or modifies records."
+    },
+    {
+      "name": "po_library_network",
+      "description": "Build a local paper-term co-occurrence graph using titles and tags, with source IDs. Not a citation graph."
+    },
+    {
+      "name": "po_reading_queue",
+      "description": "Rank local papers by query matches, unread flag and recorded PDF path, with transparent scores."
+    },
+    {
+      "name": "po_manuscript_outline",
+      "description": "Map Markdown or TeX headings to line numbers, length estimates, heading jumps and unresolved placeholders."
+    },
+    {
+      "name": "po_citation_crosscheck",
+      "description": "Compare LaTeX and Markdown citation keys with pasted BibTeX. Locate missing, duplicate and unused entries without online lookup."
+    },
+    {
+      "name": "po_revision_diff",
+      "description": "Compare two passages by line and return bounded, positioned change excerpts."
+    },
+    {
+      "name": "po_numeric_changes",
+      "description": "Flag changed frequencies of literal values, percentages and common scientific units across two drafts."
+    },
+    {
+      "name": "po_table_profile",
+      "description": "Inspect pasted CSV or TSV headers, malformed records, duplicate rows, missing values and numeric column summaries."
+    },
+    {
+      "name": "po_review_matrix",
+      "description": "Join reviewer comments with replies by explicit ID. Flag unanswered points, unmatched IDs and missing location cues."
     }
   ]
 }

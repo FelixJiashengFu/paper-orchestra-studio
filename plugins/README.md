@@ -1,6 +1,10 @@
 # PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse · DSH)
 
-Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.5.1, **29 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **19 shared workflow skills**.
+Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.6.0, **42 model-visible tools + 1 app-only snapshot tool**, **8 resources** including 2 SEP-1865 MCP Apps, **8 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **23 shared workflow skills**.
+
+## Workspace and review tools in 1.6
+
+[Open the guide](../docs/STUDIO_PLUGINS_1.6.md) for the project map, 30 themes, keyboard search, the 13 new read-only analysis tools and the offline report. For an MCP Apps client, open `po_open_workbench` with `{"tab":"insights"}`. For DeepSeek Harness use **PaperOrchestra → 分析台**. Text-only clients can use all 42 model tools directly.
 
 In v1.5.1, DeepSeek Harness (`dsh`) joins as the 7th official platform with strict Cordis service injection, synchronous schema loading, left-sidebar Workbench & Tool Tree UI panel, default `toolLoading: "on-demand"` on DSH `0.3.0+`, and `/po-status`.
 
@@ -12,13 +16,13 @@ Since v1.4.0, background jobs keep their exit status when an agent session close
 
 | Platform (`key`) | Bundle | Manifest | MCP registration | Skills | Auditor subagent | Marketplace file (repo root) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Claude Code** (`claude-code`, Claude Desktop Cowork) | `plugins/claude-desktop/cowork-plugin/` | `.claude-plugin/plugin.json` | `.mcp.json` (`${CLAUDE_PLUGIN_ROOT}`) | 19 | agent | `.claude-plugin/marketplace.json` |
-| **Google Antigravity** (`antigravity`) | `plugins/antigravity/` | `plugin.json` | `mcp_config.json` (`${PLUGIN_ROOT}`) | 19 | agent | (install by path) |
-| **OpenAI Codex** (`codex`) | `plugins/codex/` | `.codex-plugin/plugin.json` | `.mcp.json` (relative `cwd`) | 19 | as skill `po-submission-auditor` | `.agents/plugins/marketplace.json` |
-| **Qoder** (`qoder`) | `integrations/qoder-plugin/` | `.qoder-plugin/plugin.json` | `.mcp.json` (`${QODER_PLUGIN_ROOT}`) | 19 | agent | (install by path or zip) |
-| **WorkBuddy / CodeBuddy** (`workbuddy`) | `plugins/workbuddy/` | `.codebuddy-plugin/plugin.json` | `.mcp.json` (`${CODEBUDDY_PLUGIN_ROOT}`) | 19 | agent | `.codebuddy-plugin/marketplace.json` |
-| **Meta Muse** (`muse`, Muse Code) | `plugins/muse/` | `.muse-plugin/plugin.json` | in the manifest (`capabilities.mcpServers`, argv; Python server via `server/muse_launcher.py`) | 19 + `po-muse-host` | as skill `po-submission-auditor` | (install by path: `muse plugins install`) |
-| **DeepSeek Harness** (`dsh`, Desktop / Web / TUI) | `plugins/dsh/` | `package.json` + `cordis.patch.yml` | `lib/index.js` (`dsh-mcp-manager` / `dsh-mcp-client`, `on-demand` by default) + `lib/client.js` (left-sidebar Workbench & Tool Tree) | 19 (via `skills.registerProvider`) | as skill `po-submission-auditor` | [Desktop installation](dsh/README.md#install) |
+| **Claude Code** (`claude-code`, Claude Desktop Cowork) | `plugins/claude-desktop/cowork-plugin/` | `.claude-plugin/plugin.json` | `.mcp.json` (`${CLAUDE_PLUGIN_ROOT}`) | 23 | agent | `.claude-plugin/marketplace.json` |
+| **Google Antigravity** (`antigravity`) | `plugins/antigravity/` | `plugin.json` | `mcp_config.json` (`${PLUGIN_ROOT}`) | 23 | agent | (install by path) |
+| **OpenAI Codex** (`codex`) | `plugins/codex/` | `.codex-plugin/plugin.json` | `.mcp.json` (relative `cwd`) | 23 | as skill `po-submission-auditor` | `.agents/plugins/marketplace.json` |
+| **Qoder** (`qoder`) | `integrations/qoder-plugin/` | `.qoder-plugin/plugin.json` | `.mcp.json` (`${QODER_PLUGIN_ROOT}`) | 23 | agent | (install by path or zip) |
+| **WorkBuddy / CodeBuddy** (`workbuddy`) | `plugins/workbuddy/` | `.codebuddy-plugin/plugin.json` | `.mcp.json` (`${CODEBUDDY_PLUGIN_ROOT}`) | 23 | agent | `.codebuddy-plugin/marketplace.json` |
+| **Meta Muse** (`muse`, Muse Code) | `plugins/muse/` | `.muse-plugin/plugin.json` | in the manifest (`capabilities.mcpServers`, argv; Python server via `server/muse_launcher.py`) | 23 + `po-muse-host` | as skill `po-submission-auditor` | (install by path: `muse plugins install`) |
+| **DeepSeek Harness** (`dsh`, Desktop / Web / TUI) | `plugins/dsh/` | `package.json` + `cordis.patch.yml` | `lib/index.js` (`dsh-mcp-manager` / `dsh-mcp-client`, `on-demand` by default) + `lib/client.js` (left-sidebar Workbench & Tool Tree) | 23 (via `skills.registerProvider`) | as skill `po-submission-auditor` | [Desktop installation](dsh/README.md#install) |
 
 **DeepSeek Harness edition (`plugins/dsh/`):** ships as a zero-dependency Cordis plugin (`dsh-paper-orchestra-studio`) with a native left-sidebar **PaperOrchestra** Workbench & Tool Tree panel, `toolLoading: "on-demand"` enabled by default on DSH 0.3+, 15-minute tool call timeouts, GUI-safe Python/Node path probing, bilingual plugin metadata (`locale/zh.json`, `locale/en.json`), and a `/po-status` diagnostic command. Details: [`plugins/dsh/README.md`](dsh/README.md).
 
@@ -50,6 +54,8 @@ python3 plugins/scripts/install.py --platform all    # build per-platform zips i
 
 ### Workflow skills (shared across all seven platforms)
 
+The 1.6 workflows are `po-workspace-triage`, `po-library-curation`, `po-revision-comparison` and `po-table-quality`.
+
 New in v1.5.0 are po-citation-trail, po-evidence-search, po-prose-lint, po-source-cleanup, po-research-bundle and po-science-skills. They complement the existing workflows.
 
 `po-paper-pipeline`, `po-research-studio`, `po-figure-studio`, `po-literature-graph`, `po-submission-latex`, `po-compute-memory`, `paper-orchestra-studio` (desktop bridge), `po-reviewer-response`, `po-venue-preflight`, `po-claim-evidence-audit`, `po-talk-poster`, `po-submission-auditor`, and `po-subscription-mode` (plus `po-muse-host` on Muse).
@@ -58,11 +64,11 @@ New in v1.5.0 are po-citation-trail, po-evidence-search, po-prose-lint, po-sourc
 
 | Platform | Bundle Format | Location | Included Components |
 | --- | --- | --- | --- |
-| **Antigravity** | `plugin.json` + `mcp_config.json` + MCP Apps | `plugins/antigravity/` | 29 MCP Tools + `ui://` Workbench & Tool Tree (`aux_pane` / `global`), 6 Resources, 5 Prompts, 19 shared skills, Subagent, SVG Logo |
-| **Claude Desktop Cowork / Code** | `.claude-plugin/plugin.json` + `.mcp.json` (`.plugin` zip) | `plugins/claude-desktop/cowork-plugin/` & `dist/paper-orchestra-studio.plugin` | 29 MCP Tools, 6 Resources, 5 Prompts, 19 shared skills, `paper-orchestra-auditor` Subagent |
+| **Antigravity** | `plugin.json` + `mcp_config.json` + MCP Apps | `plugins/antigravity/` | 42 MCP Tools + `ui://` Workbench & Tool Tree (`aux_pane` / `global`), 8 Resources, 8 Prompts, 23 shared skills, Subagent, SVG Logo |
+| **Claude Desktop Cowork / Code** | `.claude-plugin/plugin.json` + `.mcp.json` (`.plugin` zip) | `plugins/claude-desktop/cowork-plugin/` & `dist/paper-orchestra-studio.plugin` | 42 MCP Tools, 8 Resources, 8 Prompts, 23 shared skills, `paper-orchestra-auditor` Subagent |
 | **Claude Desktop Extension** | MCPB `manifest_version: "0.3"` (`.mcpb` zip) | `plugins/claude-desktop/desktop-extension/` & `dist/paper-orchestra-studio.mcpb` | One-click GUI-configurable MCP extension (`user_config` overrides) |
 | **Claude Desktop Chat** | `claude_desktop_config.json` | `plugins/claude-desktop/scripts/install-claude-desktop.sh` | Safe atomic registration on internal disk (`~/.local/share/paper-orchestra-studio-plugin/`) |
-| **Qoder Desktop** *(companion)* | `.qoder-plugin/plugin.json` + `.mcp.json` | `integrations/qoder-plugin/` | Bridge-powered Qoder Desktop plugin (`mcp/server.mjs`) & 19 shared skills |
+| **Qoder Desktop** *(companion)* | `.qoder-plugin/plugin.json` + `.mcp.json` | `integrations/qoder-plugin/` | Bridge-powered Qoder Desktop plugin (`mcp/server.mjs`) & 23 shared skills |
 
 ## Shared MCP Tool Groups (Source of Truth: `paper_orchestra_mcp.py` & `po_open_tool_tree`)
 

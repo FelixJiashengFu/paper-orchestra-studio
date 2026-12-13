@@ -1,3 +1,4 @@
+import { action, bindStudio, icon, recall, remember } from "./studio";
 import {
   esc,
   ServerBridge,
@@ -7,7 +8,10 @@ import {
 } from "./shared-app";
 import { operationKey, TOOL_GROUPS, TOOL_NODES } from "./tool-catalog";
 
-const bridge = new ServerBridge("PaperOrchestra Tool Tree", "1.5.1");
+const favorites=new Set(recall("favorites").split(",").filter(Boolean));
+let favoritesOnly=false;
+let category="";
+const bridge = new ServerBridge("PaperOrchestra Tool Tree", "1.6.0");
 
 interface TreeState {
   search: string;
@@ -32,7 +36,7 @@ function riskPill(risk: RiskLevel): string {
 function visibleNodes(groupId: string): ToolNodeMeta[] {
   const q = state.search.trim().toLowerCase();
   return TOOL_NODES.filter((n) => {
-    if (n.group !== groupId) return false;
+    if (n.group !== groupId || (favoritesOnly && !favorites.has(n.id))) return false;
     if (state.risk !== "all" && n.risk !== state.risk) return false;
     if (!q) return true;
     return [n.tool, n.action || "", n.title, n.description, n.workflow, n.guardrail]
@@ -51,7 +55,7 @@ function render(): void {
 
   const groupsHtml = TOOL_GROUPS.map((g) => {
     const nodes = visibleNodes(g.id);
-    if (nodes.length === 0 && (state.search || state.risk !== "all")) return "";
+    if (!nodes.length || (category && category!==g.id)) return "";
     const collapsed = state.collapsed.has(g.id);
     return `
       <section class="tree-group" style="--group:${esc(g.color)};--group-soft:${esc(g.soft)}">
@@ -78,7 +82,7 @@ function render(): void {
                           (n) => `
                       <button class="tree-node" type="button" data-node-id="${esc(n.id)}">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%">
-                          <strong style="font-size:12.5px">${esc(n.title)}</strong>
+                          <strong style="font-size:12.5px">${favorites.has(n.id)?"★ ":""}${esc(n.title)}</strong>
                           ${riskPill(n.risk)}
                         </div>
                         <span class="mono" style="color:var(--green)">${esc(n.tool)}${n.action ? `.${esc(n.action)}` : ""}</span>
@@ -104,7 +108,7 @@ function render(): void {
               <div class="eyebrow">${esc(TOOL_GROUPS.find((g) => g.id === sel.group)?.title || sel.group)}</div>
               <h2 id="node-modal-title" style="margin:0;font-size:17px">${esc(sel.title)}</h2>
             </div>
-            <button class="btn small" id="node-close" type="button">关闭</button>
+            <button class="btn small" id="pin-tool" type="button">${favorites.has(sel.id)?"★ 已收藏":"☆ 收藏"}</button><button class="btn small" id="node-close" type="button">关闭</button>
           </div>
           <div class="btn-row" style="margin-bottom:12px">
             <span class="mono pill">${esc(sel.tool)}${sel.action ? ` · ${operationKey(sel)}="${esc(sel.action)}"` : ""}</span>
@@ -126,7 +130,7 @@ function render(): void {
     : "";
 
   root.innerHTML = `
-    <div class="po-content">
+    <div class="po-content tree-studio">
       <div class="page-head">
         <div>
           <div class="eyebrow">PAPERORCHESTRA STUDIO × ${esc(bridge.hostName().toUpperCase())}</div>
@@ -134,6 +138,8 @@ function render(): void {
           <p>点击节点查看参数和示例，${bridge.canSendMessage() ? "交给对话助手处理" : "复制调用提示词"}，或前往控制台手动执行。</p>
         </div>
         <div class="btn-row">
+          ${action("studio-search","search","快速查找",'<kbd>⌘ K</kbd>')}
+          ${action("studio-look","paint","外观")}
           <button class="btn small" id="expand-all" type="button">全部展开</button>
           <button class="btn small" id="collapse-all" type="button">全部折叠</button>
         </div>
@@ -146,11 +152,13 @@ function render(): void {
         <div class="stat-card"><span class="stat-label">高风险破坏性</span><strong class="stat-value" style="color:var(--red)">${destrCnt}</strong><span class="stat-note">删除 / 回滚 / 急停需二次确认</span></div>
       </div>
 
-      <div class="grid grid-2" style="margin-bottom:14px">
-        <div class="callout success" style="margin:0"><div><strong>回路 A · 后台长作业</strong><br>先用 <span class="mono">po_start_paper_run</span> / <span class="mono">po_data_analysis</span> 启动并返回 <span class="mono">job_id</span>，再通过 <span class="mono">po_job_manage</span> 与实时工作台轮询日志与 Token，不阻塞主对话。</div></div>
-        <div class="callout warning" style="margin:0"><div><strong>安全边界 · 原稿保护</strong><br>更新项目传 <span class="mono">expected_updated_at</span>，编辑 LaTeX 必须先 <span class="mono">read</span> 取 <span class="mono">mtimeMs</span> 再 <span class="mono">save</span>，首次改动自动备份到 <span class="mono">.edit_backup/</span>，文件导出绝不覆写旧稿。</div></div>
+      <div class="catalog-filter">
+        <button class="chip ${favoritesOnly?"active":""}" id="favorites-only">★ 收藏 ${favorites.size}</button>
+        <select id="group-menu" aria-label="筛选工具组"><option value="">全部 ${TOOL_GROUPS.length} 组</option>
+          ${TOOL_GROUPS.map(g=>`<option value="${g.id}" ${g.id===category?"selected":""}>${esc(g.title)}</option>`).join("")}
+        </select>
+        <span>${TOOL_GROUPS.filter(g=>!category||category===g.id).reduce((total,g)=>total+visibleNodes(g.id).length,0)} 个匹配节点</span>
       </div>
-
       <div class="card card-pad" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
         <input id="tree-search" type="text" placeholder="搜索工具名、中文标题、能力或参数（如 xelatex / bbox / cite / cvpr）…" value="${esc(state.search)}" style="max-width:420px;flex:1 1 240px">
         <div class="btn-row">
@@ -167,6 +175,14 @@ function render(): void {
   `;
 
   bindEvents();
+  bindStudio(()=>TOOL_NODES.map(n=>({label:n.title,detail:n.tool,keywords:n.action,run:()=>{state.selectedId=n.id;render();}})));
+  document.getElementById("favorites-only")!.onclick=()=>{favoritesOnly=!favoritesOnly;render()};
+  document.querySelector<HTMLSelectElement>("#group-menu")!.onchange=e=>{category=(e.target as HTMLSelectElement).value;render()};
+  const pin=document.getElementById("pin-tool");
+  if(pin&&sel)pin.onclick=()=>{
+    if(favorites.has(sel.id))favorites.delete(sel.id);else favorites.add(sel.id);
+    remember("favorites",Array.from(favorites).join(","));render();
+  };
 }
 
 function bindEvents(): void {
@@ -236,7 +252,7 @@ function bindEvents(): void {
     });
     document.getElementById("node-open-wb")?.addEventListener("click", async () => {
       try {
-        await bridge.callTool("po_open_workbench", { tab: "tools", tool_node_id: sel.id });
+        await bridge.callTool("po_open_workbench", { tab: sel.group==="analysis"?"insights":"tools", tool_node_id: sel.id });
         showToast("已请求打开实时工作台工具控制台");
       } catch (e) {
         showToast(String(e), true);

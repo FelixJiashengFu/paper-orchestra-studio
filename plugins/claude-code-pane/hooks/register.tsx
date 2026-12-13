@@ -15,6 +15,8 @@ const snapshot = atom({ plugin: 'paper-orchestra-pane', key: 'snapshot' } as con
 const busy = atom({ plugin: 'paper-orchestra-pane', key: 'busy' } as const, false, { shape: 'busy-1' })
 const view = atom({ plugin: 'paper-orchestra-pane', key: 'view' } as const, VIEW0, { shape: 'view-1' })
 const details = atom({ plugin: 'paper-orchestra-pane', key: 'details' } as const, {}, { shape: 'details-1' })
+const insights = atom({ plugin: 'paper-orchestra-pane', key: 'insights' } as const,
+  { title: '本地分析', lines: [] as string[], loading: false }, { shape: 'analysis-1' })
 const env = atom({ plugin: 'paper-orchestra-pane', key: 'env' } as const, null, { shape: 'env-1' })
 
 type Any = Record<string, any>
@@ -343,6 +345,17 @@ export const register: Register = on => {
     const v = await read($, view)
     const allDetails = await read($, details)
     const envInfo = await read($, env)
+    const result = await read($, insights)
+    const analyze = async (title: string, query: () => Promise<string[]>): Promise<void> => {
+      if ((await read($, insights)).loading) return
+      await update($, insights, () => ({ title, lines: [], loading: true }))
+      try {
+        const lines = await query()
+        await update($, insights, () => ({ title, lines, loading: false }))
+      } catch (err) {
+        await update($, insights, () => ({ title, lines: [msg(err)], loading: false }))
+      }
+    }
 
     const projects = snap?.projects ?? []
     const runs = snap?.runs ?? []
@@ -382,6 +395,7 @@ export const register: Register = on => {
     // ----- tabs -----
     const TABS: { id: PoView['tab']; label: string }[] = [
       { id: 'home', label: '总览' },
+      { id: 'insights', label: '分析台' },
       { id: 'projects', label: `项目 ${projects.length}` },
       { id: 'runs', label: `运行 ${runs.length}` },
       { id: 'library', label: `文献 ${snap?.libraryTotal ?? 0}` },
@@ -569,6 +583,48 @@ export const register: Register = on => {
           </Box>
         )
       }
+    } else if (v.tab === 'insights') {
+      const overview = () => analyze('工作区统计', async () => {
+        const data = await callJson($, 'po_workspace_overview', {})
+        return [`项目 ${data.counts.projects} · 运行 ${data.counts.runs} · 文献 ${data.counts.library_items}`,
+          ...Object.entries(data.statuses).map(([state, n]) => `${zh(state)}  ${n}`)]
+      })
+      const audit = () => analyze('文献检查', async () => {
+        const data = await callJson($, 'po_library_audit', { limit: 5 })
+        return [`检查 ${data.scanned} 篇 · 待核对 ${data.issueCount} 篇 · 重复候选 ${data.duplicateGroups} 组`,
+          ...data.issues.map((r: Any) => `${r.title} · ${r.fields.join(' / ')}`)]
+      })
+      const queue = () => analyze('阅读队列', async () => {
+        const data = await callJson($, 'po_reading_queue', { limit: 8 })
+        return data.results.map((r: Any) => `${r.score} 分 · ${r.title}`)
+      })
+      const compare = () => analyze('最近两次运行', async () => {
+        const data = await callJson($, 'po_run_compare', { run_ids: runs.slice(0,2).map(r => r.id) })
+        return data.runs.map((r: Any) =>
+          `${titleOf(r.project_id)} · ${zh(r.status)} · ${r.current_stage} · ${r.elapsedSeconds === null ? '耗时未知' : r.elapsedSeconds+' s'} · ${r.writer_model}`)
+      })
+      body = (
+        <Box flexDirection="column" gap={1}>
+          <Text dimColor size="caption">本地只读 · 不会调用模型、联网检索或修改项目</Text>
+          <Input key="po-lookup" placeholder="项目、运行阶段、文献或 DOI" submitLabel="查找"
+            onSubmit={(value: string) => analyze('跨项目搜索', async () => {
+              const data = await callJson($, 'po_workspace_search', { query: value, limit: 8 })
+              return data.results.map((r: Any) => `${r.kind} · ${r.title} · ${r.detail}`)
+            })} />
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            <Button key="stats" label="工作区统计" onPress={overview} />
+            <Button key="audit" label="文献检查" onPress={audit} />
+            <Button key="queue" label="阅读队列" onPress={queue} />
+            {runs.length >= 2 && <Button key="compare" label="对比最近两次运行" onPress={compare} />}
+          </Box>
+          {Card('analysis-result', [
+            <Text key="heading" weight="semibold">{result.title}</Text>,
+            result.loading ? <Text key="loading" dimColor>正在读取…</Text>
+              : result.lines.length ? result.lines.map((line,i) => <Text key={`item-${i}`} maxLines={3}>{line}</Text>)
+              : <Text key="hint" dimColor>{result.title === '本地分析' ? '选择上方操作，或输入关键词。' : '没有匹配记录。'}</Text>,
+          ])}
+        </Box>
+      )
     } else if (v.tab === 'library') {
       const lib = snap?.library ?? []
       const q = v.libQuery.trim().toLowerCase()
