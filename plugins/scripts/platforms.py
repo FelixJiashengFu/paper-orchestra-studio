@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single source of truth for the supported agent platforms (the original five plus Muse).
+"""Single source of truth for the supported agent platforms (the original five plus Muse & DSH).
 
 Imported by sync_platforms.py, verify_platforms.py and install.py. Standard
 library only, so it runs wherever the MCP server itself runs.
@@ -54,6 +54,8 @@ class Platform:
     python_entry: str = ""
     # Backend LLM routing the bundle turns on ("" = the providers in .env).
     host_agent: str = ""
+    # Manifest `name` when the host requires a package-level name (e.g. DSH).
+    manifest_name: str = ""
 
 
 PLATFORMS: Dict[str, Platform] = {
@@ -139,6 +141,22 @@ PLATFORMS: Dict[str, Platform] = {
         mcp_format="muse-manifest",
         python_entry="server/muse_launcher.py",
         host_agent="muse",
+    ),
+    # DeepSeek Harness (DSH): Cordis plugin bundle (package.json + cordis.patch.yml).
+    # Exposes both MCP servers via lib/index.js (dsh-mcp-manager / dsh-mcp-client)
+    # and all 19 shared workflow skills via dsh-skill-filesystem.
+    "dsh": Platform(
+        key="dsh",
+        label="DeepSeek Harness (DSH)",
+        root=PLUGINS_ROOT / "dsh",
+        manifests=("package.json",),
+        mcp_config="lib/index.js",
+        root_var="",
+        python_server_key="paper_orchestra",
+        bridge_server_key="paper_orchestra_bridge",
+        agents="none",
+        mcp_format="dsh-plugin",
+        manifest_name="dsh-paper-orchestra-studio",
     ),
 }
 

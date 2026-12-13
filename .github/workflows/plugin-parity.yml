@@ -1,6 +1,6 @@
-name: Plugin parity (5 platforms + Muse)
+name: Plugin parity (7 platforms incl. Muse & DSH)
 
-# Fails when the Claude Code, Antigravity, Codex, Qoder, WorkBuddy and Muse bundles
+# Fails when the Claude Code, Antigravity, Codex, Qoder, WorkBuddy, Muse and DSH bundles
 # stop exposing the same servers, tools, skills and agents.
 on:
   push:
@@ -36,3 +36,5 @@ jobs:
         run: python plugins/scripts/verify_platforms.py --strict
       - name: Unit tests
         run: python -m unittest discover -s plugins/tests -v
+      - name: DSH plugin JS unit tests
+        run: node --test plugins/dsh/test/core.test.mjs

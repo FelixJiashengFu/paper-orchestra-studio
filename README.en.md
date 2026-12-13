@@ -86,9 +86,12 @@ claude plugin install paper-orchestra-studio@paper-orchestra-studio
 
 # OpenAI Codex
 codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
+
+# DeepSeek Harness (DSH)
+dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"
 ```
 
-Ask the agent to run `po_check_environment`, then give it your idea and experimental log paths, target template and model configuration. The plugin guide lists the bundles and commands for every host, the MCP tools, and Coder workspace deployment. [Claude Code, Antigravity, Codex, Qoder, WorkBuddy / CodeBuddy, Muse](plugins/README.md)
+Ask the agent to run `po_check_environment`, then give it your idea and experimental log paths, target template and model configuration. The plugin guide lists the bundles and commands for every host, the MCP tools, and Coder workspace deployment. [Claude Code, Antigravity, Codex, Qoder, WorkBuddy / CodeBuddy, Muse, DeepSeek Harness (DSH)](plugins/README.md)
 
 v1.5.0 plugin ZIPs · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-muse.zip)
 

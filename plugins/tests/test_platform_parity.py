@@ -1,10 +1,11 @@
-"""Five-platform parity: every bundle must expose the same servers, tools, skills and agents.
+"""Seven-platform parity: every bundle must expose the same servers, tools, skills and agents.
 
     python3 -m unittest discover -s plugins/tests -v
 """
 
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import unittest
 
@@ -19,9 +20,9 @@ class PlatformParityTest(unittest.TestCase):
     def setUpClass(cls):
         cls.report = verify_platforms.run(static=False)
 
-    def test_five_platforms_registered(self):
-        # The original five, plus Muse (added later; nothing was removed).
-        self.assertEqual(sorted(P.PLATFORMS), ["antigravity", "claude-code", "codex", "muse", "qoder", "workbuddy"])
+    def test_seven_platforms_registered(self):
+        # The original five, plus Muse and DeepSeek Harness (DSH).
+        self.assertEqual(sorted(P.PLATFORMS), ["antigravity", "claude-code", "codex", "dsh", "muse", "qoder", "workbuddy"])
 
     def test_bundles_match_shared_source(self):
         self.assertEqual(sync_platforms.drift(), [])
@@ -102,6 +103,16 @@ class PlatformParityTest(unittest.TestCase):
     def test_pane_mod_is_checked(self):
         pane = self.report["platforms"]["claude-code-pane"]
         self.assertEqual([c["status"] for c in pane["checks"]], ["pass", "pass", "pass"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_dsh_plugin_core_unit_tests(self):
+        proc = subprocess.run(
+            ["node", "--test", str(P.PLUGINS_ROOT / "dsh" / "test" / "core.test.mjs")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
 if __name__ == "__main__":

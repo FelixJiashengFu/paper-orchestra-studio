@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "PaperOrchestra Studio 科研写作",
+    "description": "接入 PaperOrchestra Studio 科研写作与审校工具链：29 个 Python MCP 工具（论文生成、8 源文献图谱、引文追引、证据定位、LaTeX 编译与投稿核查）、71 个可选桌面端桥接工具、19 个内置科研技能，默认按需加载并支持 /po-status 自检。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Verify that every agent platform (the original five plus Muse) ships the same PaperOrchestra Studio feature set.
+"""Verify that every agent platform (the original five plus Muse and DSH) ships the same PaperOrchestra Studio feature set.
 
     python3 plugins/scripts/verify_platforms.py            # human-readable table
     python3 plugins/scripts/verify_platforms.py --json     # machine-readable report
     python3 plugins/scripts/verify_platforms.py --static   # skip launching servers
 
-For each of Claude Code, Antigravity, Codex, Qoder, WorkBuddy and Muse this checks the
+For each of Claude Code, Antigravity, Codex, Qoder, WorkBuddy, Muse and DSH this checks the
 manifest, the MCP registration, the bundled files, the skills and agents, the
 marketplace entry, and then starts both MCP servers exactly as the host would
 (placeholders resolved to the bundle directory) and compares the tools,
@@ -138,6 +138,39 @@ def launch_spec(entry: Dict[str, Any], plat: P.Platform, data_dir: Path) -> Tupl
 
 def load_servers(plat: P.Platform) -> Dict[str, Dict[str, Any]]:
     """The bundle's MCP servers as {key: {command, args, cwd?, env?}}, whatever the host's format."""
+    if plat.mcp_format == "dsh-plugin":
+        pkg = json.loads((plat.root / "package.json").read_text(encoding="utf-8"))
+        if pkg.get("dsh", {}).get("bundle", {}).get("patch") != "./cordis.patch.yml":
+            raise ValueError("package.json missing dsh.bundle.patch = ./cordis.patch.yml")
+        patch_text = (plat.root / "cordis.patch.yml").read_text(encoding="utf-8")
+        if pkg.get("name", "") not in patch_text:
+            raise ValueError("cordis.patch.yml does not reference the DSH package name")
+        core_path = plat.root / "lib" / "core.js"
+        entry_path = plat.root / plat.mcp_config
+        if not core_path.is_file() or not entry_path.is_file():
+            raise ValueError("DSH plugin lib/core.js or lib/index.js missing")
+        if shutil.which("node"):
+            snippet = (
+                "import { pathToFileURL } from 'node:url';"
+                "const { buildServerSpecs } = await import(pathToFileURL(process.argv[1]).href);"
+                "const specs = buildServerSpecs({ python: 'python3', node: 'node' }, process.argv[2], { env: {} });"
+                "console.log(JSON.stringify({ python: specs.python, bridge: specs.bridge }));"
+            )
+            proc = subprocess.run(
+                ["node", "--input-type=module", "-e", snippet, str(core_path), str(plat.root)],
+                capture_output=True, text=True, encoding="utf-8", timeout=20, check=True,
+            )
+            specs = json.loads(proc.stdout)
+            out: Dict[str, Dict[str, Any]] = {}
+            for kind, key in (("python", plat.python_server_key), ("bridge", plat.bridge_server_key)):
+                s = specs[kind]
+                env = {k: v for k, v in (s.get("env") or {}).items() if k != "PAPER_ORCHESTRA_PLUGIN_DATA"}
+                out[key] = {"command": s["command"], "args": s["args"], "env": env}
+            return out
+        return {
+            plat.python_server_key: {"command": "python3", "args": [str(plat.root / "server" / "paper_orchestra_mcp.py")]},
+            plat.bridge_server_key: {"command": "node", "args": [str(plat.root / "mcp" / "server.mjs")]},
+        }
     doc = json.loads((plat.root / plat.mcp_config).read_text(encoding="utf-8"))
     if plat.mcp_format == "muse-manifest":
         out: Dict[str, Dict[str, Any]] = {}
@@ -211,14 +244,41 @@ def check_platform(plat: P.Platform, baseline: Dict[str, Any], static: bool, dat
     version = server_version()
 
     # 1. Manifest(s)
+    expected_name = plat.manifest_name or P.PLUGIN_NAME
     for rel in plat.manifests:
         path = plat.root / rel
         try:
             man = json.loads(path.read_text(encoding="utf-8"))
-            ok = man.get("name") == P.PLUGIN_NAME and man.get("version") == version and bool(man.get("description"))
+            ok = man.get("name") == expected_name and man.get("version") == version and bool(man.get("description"))
             add(f"manifest {rel}", ok, f"name={man.get('name')} version={man.get('version')} (server {version})")
         except (OSError, ValueError) as exc:
             add(f"manifest {rel}", False, str(exc))
+
+    if plat.mcp_format == "dsh-plugin":
+        try:
+            req_files = ("cordis.patch.yml", "icon.svg", "locale/zh.json", "locale/en.json",
+                         "docs/DETAIL.zh.md", "docs/DETAIL.en.md", "lib/core.js", "lib/index.js")
+            missing = [f for f in req_files if not (plat.root / f).is_file()]
+            locale_bad = []
+            for loc in ("locale/zh.json", "locale/en.json"):
+                if (plat.root / loc).is_file():
+                    meta = json.loads((plat.root / loc).read_text(encoding="utf-8")).get("meta", {})
+                    if not (meta.get("title") and meta.get("description")):
+                        locale_bad.append(loc)
+            syntax_err = ""
+            if not missing and shutil.which("node"):
+                for js in ("lib/core.js", "lib/index.js"):
+                    proc = subprocess.run(["node", "--check", str(plat.root / js)], capture_output=True, text=True)
+                    if proc.returncode != 0:
+                        syntax_err = f"{js}: {proc.stderr.strip()[:120]}"
+                        break
+            ok = not missing and not locale_bad and not syntax_err
+            detail = "patch, locales, icon, docs, JS syntax OK" if ok else (
+                f"missing={missing} locale_bad={locale_bad} {syntax_err}".strip()
+            )
+            add("DSH bundle metadata & syntax", ok, detail)
+        except (OSError, ValueError) as exc:
+            add("DSH bundle metadata & syntax", False, repr(exc))
 
     # 2. Bundled files identical to the shared source
     prefix = plat.root.relative_to(P.REPO_ROOT).as_posix() + "/"
@@ -412,7 +472,7 @@ def run(static: bool = False) -> Dict[str, Any]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Verify platform parity (five platforms plus Muse) for PaperOrchestra Studio plugins.")
+    ap = argparse.ArgumentParser(description="Verify platform parity (seven platforms including Muse and DSH) for PaperOrchestra Studio plugins.")
     ap.add_argument("--json", action="store_true", help="print the full report as JSON")
     ap.add_argument("--static", action="store_true", help="do not launch the MCP servers")
     ap.add_argument("--strict", action="store_true", help="treat skipped checks (missing python3/node) as failures")

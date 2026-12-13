@@ -89,9 +89,12 @@ claude plugin install paper-orchestra-studio@paper-orchestra-studio
 
 # OpenAI Codex
 codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
+
+# DeepSeek Harness (DSH)
+dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"
 ```
 
-安装后，请智能体先调用 `po_check_environment`，再提供想法和实验记录的路径、目标模板和模型配置。六个宿主的安装包、命令、工具清单和 Coder 工作区部署见插件文档。[Claude Code、Antigravity、Codex、Qoder、WorkBuddy／CodeBuddy、Muse](plugins/README.md)
+安装后，请智能体先调用 `po_check_environment`，再提供想法和实验记录的路径、目标模板和模型配置。七个宿主的安装包、命令、工具清单和 Coder 工作区部署见插件文档。[Claude Code、Antigravity、Codex、Qoder、WorkBuddy／CodeBuddy、Muse、DeepSeek Harness (DSH)](plugins/README.md)
 
 v1.5.0 插件 ZIP · [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.5.0/paper-orchestra-studio-1.5.0-muse.zip)
 

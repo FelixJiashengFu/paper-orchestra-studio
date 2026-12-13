@@ -1,12 +1,12 @@
-# PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse)
+# PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse · DSH)
 
-Six agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.5.0, **29 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **19 shared workflow skills**.
+Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.5.0, **29 model-visible tools + 1 app-only snapshot tool**, **6 resources** including 2 SEP-1865 MCP Apps, **5 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **19 shared workflow skills**.
 
 In v1.5.0, the [research toolkit](../docs/OPEN_SOURCE_TOOLS.md) adds citation tracing, local passage retrieval, manuscript checks, copy-only cleanup, BagIt archives and offline discovery of 18 external science skills.
 
 Since v1.4.0, background jobs keep their exit status when an agent session closes. Project runs save their model and template settings for resume in Studio or through MCP. Windows plugins look for the Studio database under `%LOCALAPPDATA%`.
 
-## Six-Platform Parity
+## Seven-Platform Parity
 
 | Platform (`key`) | Bundle | Manifest | MCP registration | Skills | Auditor subagent | Marketplace file (repo root) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -16,8 +16,11 @@ Since v1.4.0, background jobs keep their exit status when an agent session close
 | **Qoder** (`qoder`) | `integrations/qoder-plugin/` | `.qoder-plugin/plugin.json` | `.mcp.json` (`${QODER_PLUGIN_ROOT}`) | 19 | agent | (install by path or zip) |
 | **WorkBuddy / CodeBuddy** (`workbuddy`) | `plugins/workbuddy/` | `.codebuddy-plugin/plugin.json` | `.mcp.json` (`${CODEBUDDY_PLUGIN_ROOT}`) | 19 | agent | `.codebuddy-plugin/marketplace.json` |
 | **Meta Muse** (`muse`, Muse Code) | `plugins/muse/` | `.muse-plugin/plugin.json` | in the manifest (`capabilities.mcpServers`, argv; Python server via `server/muse_launcher.py`) | 19 + `po-muse-host` | as skill `po-submission-auditor` | (install by path: `muse plugins install`) |
+| **DeepSeek Harness** (`dsh`, Desktop / Web / TUI) | `plugins/dsh/` | `package.json` + `cordis.patch.yml` | `lib/index.js` (`dsh-mcp-manager` / `dsh-mcp-client`, `on-demand` by default) | 19 (via `dsh-skill-filesystem`) | as skill `po-submission-auditor` | `dsh plugin add github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh` |
 
-**Muse edition: its own allowance, no other LLM API.** The Muse bundle starts the same server with `PO_HOST_AGENT=muse`. Every backend LLM step then runs as a headless `muse exec` call on the user's own Muse sign-in; provider keys in `.env` are ignored, other providers' model names are served by Muse, and model-based web search and image generation are off. Nothing changes for the other five platforms (the verifier checks that host-agent mode is off there). Details and settings: [`plugins/muse/README.md`](muse/README.md).
+**DeepSeek Harness edition (`plugins/dsh/`):** ships as a zero-dependency Cordis plugin (`dsh-paper-orchestra-studio`) with `toolLoading: "on-demand"` enabled by default on DSH 0.3+, 15-minute tool call timeouts, GUI-safe Python/Node path probing, bilingual plugin metadata (`locale/zh.json`, `locale/en.json`), and a `/po-status` diagnostic command. Details: [`plugins/dsh/README.md`](dsh/README.md).
+
+**Muse edition: its own allowance, no other LLM API.** The Muse bundle starts the same server with `PO_HOST_AGENT=muse`. Every backend LLM step then runs as a headless `muse exec` call on the user's own Muse sign-in; provider keys in `.env` are ignored, other providers' model names are served by Muse, and model-based web search and image generation are off. Nothing changes for the other platforms (the verifier checks that host-agent mode is off there). Details and settings: [`plugins/muse/README.md`](muse/README.md).
 
 **Claude Code sidebar pane (`/po-pane`)** lives in `plugins/claude-code-pane/`. It is a Claude Code mod that draws a live panel from the shared server's tools; other hosts have no pane extension point and use the same tools plus the MCP Apps workbench instead. The verifier checks that every tool the pane calls still exists.
 
@@ -34,16 +37,16 @@ python3 -m unittest discover -s plugins/tests -v     # unit + parity + hardening
 
 The check starts both MCP servers of every bundle the way the host would (placeholders resolved to the bundle folder) and compares the reported tools, resources, prompts and UI payloads with the shared source. It does not prove that a given host application loads the bundle; after installing, ask the agent to call `po_check_environment` as a smoke test.
 
-### Change something once, ship it six times
+### Change something once, ship it seven times
 
 ```bash
 # edit plugins/shared/{mcp_server,skills,agents,ui_src} ...
 (cd plugins/shared/ui_src && npm ci && npm run build)  # when editing MCP Apps
-python3 plugins/scripts/sync_platforms.py            # copy into all six bundles (never deletes)
+python3 plugins/scripts/sync_platforms.py            # copy into all seven bundles (never deletes)
 python3 plugins/scripts/install.py --platform all    # build per-platform zips in plugins/dist/ and print install steps
 ```
 
-### Workflow skills (shared across all six platforms)
+### Workflow skills (shared across all seven platforms)
 
 New in v1.5.0 are po-citation-trail, po-evidence-search, po-prose-lint, po-source-cleanup, po-research-bundle and po-science-skills. They complement the existing workflows.
 

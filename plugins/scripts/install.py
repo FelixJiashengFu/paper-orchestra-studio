@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package or install the PaperOrchestra Studio plugin for one of the agent platforms (the original five plus Muse).
+"""Package or install the PaperOrchestra Studio plugin for one of the agent platforms (Claude Code, Antigravity, Codex, Qoder, WorkBuddy, Muse, DSH).
 
     python3 plugins/scripts/install.py --platform all            # build zips + print next steps
     python3 plugins/scripts/install.py --platform antigravity --apply   # also copy into the host folder
@@ -53,6 +53,11 @@ NEXT_STEPS = {
         "muse plugins approve paper-orchestra-studio           # trust its skills and two MCP servers",
         "Start a new Muse session and ask it to call po_check_environment: hostAgent.name must be \"muse\".",
         "Optional settings (output folders, model, effort): ~/.config/muse/paper-orchestra.env, see {root}/README.md.",
+    ],
+    "dsh": [
+        "dsh plugin --profile desktop add \"github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh\"",
+        "  (or local dev link: dsh plugin --profile desktop add \"link:{root}\")",
+        "Verify in DSH chat with `/po-status` and ask the model to run `po_check_environment`.",
     ],
 }
 
