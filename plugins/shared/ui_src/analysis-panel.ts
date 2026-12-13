@@ -139,6 +139,45 @@ const captions: Record<string, string> = {
   skipped_heading_level: "标题跳级",
   long_line: "过长行",
   stageLogCounts: "各阶段日志数",
+  id: "编号",
+  project_id: "所属项目",
+  stamp: "更新时间",
+  current_stage: "阶段",
+  started_at: "开始时间",
+  finished_at: "结束时间",
+  writer_model: "写作模型",
+  reflection_model: "审稿模型",
+  use_plotting: "自动绘图",
+  exit_code: "退出码",
+  pdf_recorded: "PDF 路径",
+  cancelled: "已取消",
+  canceled: "已取消",
+  completed: "已完成",
+  compile: "编译",
+  review: "审阅",
+  writing: "撰写",
+  outline: "大纲",
+  literature: "文献",
+  format: "排版",
+  done: "完成",
+  refinement: "精修",
+  insert: "新增",
+  delete: "删除",
+  replace: "替换",
+  beforeLine: "原行号",
+  afterLine: "新行号",
+  library: "文献",
+  key: "引用键",
+  term: "主题词",
+  examples: "关联文献编号",
+  ids: "候选编号",
+  unitDelta: "长度变化",
+  "Add a research question and scope.": "补充研究问题与范围。",
+  "Document observations or explicit evidence gaps.": "记录实验观察，标明仍缺少的证据。",
+  "Check the installed backend and target template.": "请核对后端目录与目标模板。",
+  "Choose writer and reviewer model names.": "选择写作模型和审稿模型。",
+  "Add captions to figures without one.": "为未标注的图稿补充图注。",
+  "Link papers in the library or verify external citations separately.": "可关联文献库条目，或另行核查外部引文。",
 };
 function label(s: string) {
   return Object.hasOwn(captions, s) ? captions[s] : s;
@@ -150,10 +189,60 @@ function display(v: any): string {
   if (typeof v === "object") return JSON.stringify(v);
   return typeof v === "number" ? String(+v.toPrecision(8)) : String(v);
 }
+function cell(key: string, value: any): string {
+  if (value == null || value === "") return "—";
+  if (["started_at", "finished_at", "updated_at", "stamp"].includes(key)) return esc(fmtDate(value));
+  if (["id", "project_id"].includes(key) && String(value).length > 14)
+    return `<span class="mono" title="${esc(value)}">${esc(String(value).slice(0, 8))}…</span>`;
+  if (key === "pdf_recorded") return value ? "已记录" : "未记录";
+  if (key === "use_plotting") return value ? "开启" : "关闭";
+  if (key === "stageLogCounts")
+    return (
+      Object.entries(value)
+        .map(([k, v]) => esc(label(k)) + " " + esc(v))
+        .join(" · ") || "—"
+    );
+  const raw = display(value);
+  return esc(["status", "issue", "name", "kind", "hint", "current_stage"].includes(key) ? label(raw) : raw);
+}
+
 function table(rows: Row[]): string {
   const keys = Array.from(new Set(rows.flatMap(Object.keys)));
   return `<div class="table-wrap"><table><thead><tr>${keys.map((k) => `<th>${esc(label(k))}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((r) => `<tr>${keys.map((k) => `<td>${esc(["status", "issue", "name", "kind"].includes(k) ? label(display(r[k])) : display(r[k]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    <tbody>${rows.map((r) => `<tr>${keys.map((k) => `<td>${cell(k, r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function comparison(data: Row): string {
+  const runs: Row[] = data.runs;
+  const keys = [
+    "status",
+    "current_stage",
+    "elapsedSeconds",
+    "writer_model",
+    "reflection_model",
+    "template_name",
+    "use_plotting",
+    "pdf_recorded",
+    "exit_code",
+    "started_at",
+    "finished_at",
+    "project_id",
+    "stageLogCounts",
+  ];
+  const different = Object.keys(data.differences).length;
+  const head = runs.map((run, i) => `<th scope="col">运行 ${i + 1} · ${cell("id", run.id)}</th>`).join("");
+  const body = keys
+    .map((key) => {
+      const changed = Object.hasOwn(data.differences, key);
+      return `<tr class="${changed ? "changed" : ""}"><th scope="row">${label(key)}${changed ? " <small>不同</small>" : ""}</th>
+      ${runs.map((r) => `<td>${cell(key, r[key])}</td>`).join("")}</tr>`;
+    })
+    .join("");
+  return `<div class="compare-head"><h3>运行对比 · ${runs.length} 次</h3>
+    <label><input id="only-changes" type="checkbox" ${different ? "" : "disabled"}> 仅看差异（${different} 项）</label></div>
+    <div class="table-wrap compare-wrap"><table><thead><tr><th>检查项</th>${head}</tr></thead><tbody>${body}</tbody></table></div>
+    <p class="stat-note">对比状态、阶段、耗时、模型、模板、绘图、PDF 路径记录、退出码和所属项目。时间戳与日志数仅供参考，未结束的运行不计算耗时。</p>
+    <details><summary>完整编号和原始 JSON</summary><pre class="po-pre">${esc(JSON.stringify(data, null, 2))}</pre></details>`;
 }
 
 function chart(rows: Row[], key: string, value: string): string {
@@ -199,6 +288,7 @@ function network(data: Row): string {
 }
 
 function resultView(data: Row): string {
+  if (data.differences && Array.isArray(data.runs)) return comparison(data);
   if (data.error) return `<div class="callout error" role="alert">${esc(data.error)}</div>`;
   const metrics: string[] = [],
     details: string[] = [];
@@ -272,7 +362,7 @@ function controls(snapshot: Row, project: string) {
             .map(
               (r: Row) => `<label class="run-choice">
       <input type="checkbox" data-run-check value="${esc(r.id)}" ${val.includes(r.id) ? "checked" : ""}>
-      ${esc(fmtDate(r.started_at))} · ${esc(r.status)} · ${esc(String(r.id).slice(0, 7))}</label>`,
+      ${esc(fmtDate(r.started_at))} · ${esc(captions[r.status] || r.status)} · ${esc(String(r.id).slice(0, 7))}</label>`,
             )
             .join("") || "暂无运行记录"
         }</fieldset>`;
@@ -340,8 +430,11 @@ export function bindAnalysis(bridge: ServerBridge, redraw: () => void) {
     document.getElementById("lab-export")?.remove();
   };
   if (running.has(node.id)) {
-    form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea")
-      .forEach((field) => {field.disabled = true;});
+    form
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input,select,textarea")
+      .forEach((field) => {
+        field.disabled = true;
+      });
   }
   document.getElementById("lab-reset")!.onclick = () => {
     inputs.delete(node.id);
