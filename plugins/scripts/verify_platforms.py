@@ -256,9 +256,14 @@ def check_platform(plat: P.Platform, baseline: Dict[str, Any], static: bool, dat
 
     if plat.mcp_format == "dsh-plugin":
         try:
+            pkg = json.loads((plat.root / "package.json").read_text(encoding="utf-8"))
             req_files = ("cordis.patch.yml", "icon.svg", "locale/zh.json", "locale/en.json",
-                         "docs/DETAIL.zh.md", "docs/DETAIL.en.md", "lib/core.js", "lib/index.js")
+                         "docs/DETAIL.zh.md", "docs/DETAIL.en.md", "lib/core.js", "lib/index.js", "lib/client.js")
             missing = [f for f in req_files if not (plat.root / f).is_file()]
+            client_decl_ok = (
+                pkg.get("exports", {}).get("./client") == "./lib/client.js"
+                and pkg.get("dsh", {}).get("client", {}).get("platform") == "web"
+            )
             locale_bad = []
             for loc in ("locale/zh.json", "locale/en.json"):
                 if (plat.root / loc).is_file():
@@ -267,14 +272,14 @@ def check_platform(plat: P.Platform, baseline: Dict[str, Any], static: bool, dat
                         locale_bad.append(loc)
             syntax_err = ""
             if not missing and shutil.which("node"):
-                for js in ("lib/core.js", "lib/index.js"):
+                for js in ("lib/core.js", "lib/index.js", "lib/client.js"):
                     proc = subprocess.run(["node", "--check", str(plat.root / js)], capture_output=True, text=True)
                     if proc.returncode != 0:
                         syntax_err = f"{js}: {proc.stderr.strip()[:120]}"
                         break
-            ok = not missing and not locale_bad and not syntax_err
-            detail = "patch, locales, icon, docs, JS syntax OK" if ok else (
-                f"missing={missing} locale_bad={locale_bad} {syntax_err}".strip()
+            ok = not missing and client_decl_ok and not locale_bad and not syntax_err
+            detail = "patch, client, locales, icon, docs, JS syntax OK" if ok else (
+                f"missing={missing} client_decl={client_decl_ok} locale_bad={locale_bad} {syntax_err}".strip()
             )
             add("DSH bundle metadata & syntax", ok, detail)
         except (OSError, ValueError) as exc:

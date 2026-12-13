@@ -2,13 +2,25 @@
 // Kept dependency-free (Node built-ins only) so it runs in unit tests and platform
 // verification without requiring @deepseek-ai/* packages.
 
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { posix, win32 } from "node:path";
+import { join, posix, sep, win32 } from "node:path";
+import { createInterface } from "node:readline";
 
 export const PLUGIN_ID = "dsh-paper-orchestra-studio";
 export const PYTHON_SERVER_NAME = "paper_orchestra";
 export const BRIDGE_SERVER_NAME = "paper_orchestra_bridge";
+export const BUNDLED_SKILL_RANK = 600;
+export const ALLOWED_UI_RPC_METHODS = new Set([
+  "tools/call",
+  "tools/list",
+  "resources/read",
+  "resources/list",
+  "prompts/list",
+  "ping",
+]);
 
 export const DEFAULT_CONFIG = Object.freeze({
   python: "auto",
@@ -16,6 +28,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   toolLoading: "on-demand",
   enableDesktopBridge: true,
   enableSkills: true,
+  enableSidebarPanel: true,
   toolCallTimeoutMinutes: 15,
   startupTimeoutSeconds: 30,
   repoDir: "",
@@ -322,10 +335,340 @@ export function buildServerSpecs(rawConfig, rootDir, opts = {}) {
       toolLoading,
       enableDesktopBridge: cfg.enableDesktopBridge !== false,
       enableSkills: cfg.enableSkills !== false,
+      enableSidebarPanel: cfg.enableSidebarPanel !== false,
     },
     python,
     bridge,
   };
+}
+
+function parseFrontmatterBool(raw) {
+  if (raw === undefined) return undefined;
+  const val = raw.trim().toLowerCase();
+  if (["true", "yes", "on", "1"].includes(val)) return true;
+  if (["false", "no", "off", "0"].includes(val)) return false;
+  return undefined;
+}
+
+function unquoteScalar(raw) {
+  const s = raw.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1);
+  }
+  return s;
+}
+
+/**
+ * Parse a SKILL.md document (YAML frontmatter + markdown body) without external dependencies.
+ */
+export function parseSkillMarkdown(raw, filePath = "SKILL.md") {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
+  if (!match) {
+    throw new Error(`skill markdown ${filePath} has no YAML frontmatter`);
+  }
+
+  const lines = match[1].split(/\r?\n/);
+  const fields = {};
+  let currentKey = "";
+  let blockMode = "";
+  let blockLines = [];
+
+  const flushBlock = () => {
+    if (!currentKey || !blockMode) return;
+    if (blockMode.startsWith(">")) {
+      fields[currentKey] = blockLines.map((l) => l.trim()).filter(Boolean).join(" ").trim();
+    } else {
+      fields[currentKey] = blockLines.join("\n").trim();
+    }
+    currentKey = "";
+    blockMode = "";
+    blockLines = [];
+  };
+
+  for (const line of lines) {
+    if (blockMode) {
+      if (/^[ \t]+/.test(line) || line.trim() === "") {
+        blockLines.push(line.replace(/^[ \t]+/, ""));
+        continue;
+      }
+      flushBlock();
+    }
+    const kv = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
+    if (kv) {
+      const key = kv[1];
+      const val = kv[2].trim();
+      if (val === ">" || val === ">-" || val === "|" || val === "|-") {
+        currentKey = key;
+        blockMode = val;
+        blockLines = [];
+      } else {
+        fields[key] = unquoteScalar(val);
+        currentKey = key;
+      }
+    } else if (currentKey && /^[ \t]+/.test(line) && line.trim()) {
+      fields[currentKey] = `${fields[currentKey] ? `${fields[currentKey]} ` : ""}${line.trim()}`.trim();
+    }
+  }
+  flushBlock();
+
+  const description = nonEmpty(fields.description);
+  if (!description) {
+    throw new Error(`skill markdown ${filePath} has no description`);
+  }
+  const disableModel = parseFrontmatterBool(fields["disable-model-invocation"]);
+  const userInvocable = parseFrontmatterBool(fields["user-invocable"]);
+  return {
+    name: nonEmpty(fields.name),
+    description,
+    modelInvocable: disableModel !== true,
+    userInvocable: userInvocable !== false,
+    content: raw.slice(match[0].length).trim(),
+  };
+}
+
+function isPersistentSkillError(error) {
+  const code = error && typeof error === "object" ? error.code : undefined;
+  return code === "ENOENT" || code === "ENOTDIR" || (error instanceof Error && /frontmatter|description/.test(error.message));
+}
+
+/**
+ * Create a DSH skill provider factory compatible with `ctx.skills.registerProvider(...)`.
+ */
+export function createSkillProvider(rootDir, { providerName = "paper-orchestra-studio", logger } = {}) {
+  const skillsRoot = join(rootDir, "skills");
+  const reportedFailures = new Map();
+
+  const recordFailure = (skillName, error) => {
+    const msg = String(error);
+    if (reportedFailures.get(skillName) !== msg) {
+      reportedFailures.set(skillName, msg);
+      logger?.warn?.(`${providerName}: skill "${skillName}" is unavailable: ${msg}`);
+    }
+  };
+
+  async function loadSkill(skillName, signal) {
+    const filePath = join(skillsRoot, skillName, "SKILL.md");
+    try {
+      const raw = await readFile(filePath, { encoding: "utf8", signal });
+      const parsed = parseSkillMarkdown(raw, filePath);
+      reportedFailures.delete(skillName);
+      return { kind: "loaded", filePath, ...parsed };
+    } catch (error) {
+      if (signal?.aborted === true) throw error;
+      recordFailure(skillName, error);
+      return { kind: "failed", error, persistent: isPersistentSkillError(error) };
+    }
+  }
+
+  return (control) => ({
+    name: providerName,
+    async list(options = {}) {
+      let entries;
+      try {
+        entries = await readdir(skillsRoot, { withFileTypes: true });
+      } catch (error) {
+        if (options.signal?.aborted === true) throw error;
+        return { candidates: [], complete: isPersistentSkillError(error) };
+      }
+
+      const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+      const reads = await Promise.all(
+        dirs.map(async (skillName) => ({ skillName, read: await loadSkill(skillName, options.signal) })),
+      );
+      const candidates = [];
+      for (const { skillName, read } of reads) {
+        if (read.kind !== "loaded") continue;
+        const directory = join(skillsRoot, skillName);
+        candidates.push({
+          name: skillName,
+          description: read.description,
+          invocation: {
+            modelInvocable: read.modelInvocable,
+            userInvocable: read.userInvocable,
+          },
+          provider: providerName,
+          source: "bundled",
+          rank: BUNDLED_SKILL_RANK,
+          resourceBase: {
+            kind: "directory",
+            path: directory.split(sep).join("/"),
+          },
+          locator: read.filePath,
+        });
+      }
+      return {
+        candidates,
+        complete: reads.every(({ read }) => read.kind === "loaded" || read.persistent),
+      };
+    },
+    async get(candidate, options = {}) {
+      const { rank: _rank, locator: _locator, ...summary } = candidate;
+      const read = await loadSkill(candidate.name, options.signal);
+      if (read.kind === "failed") {
+        if (!read.persistent) throw read.error;
+        control?.invalidate?.();
+        return undefined;
+      }
+      return {
+        ...summary,
+        content: read.content,
+      };
+    },
+  });
+}
+
+/**
+ * Persistent stdio JSON-RPC bridge driving `paper_orchestra_mcp.py` for the DSH sidebar panel.
+ */
+export class McpStdioBridge {
+  constructor(spec) {
+    this.spec = spec;
+    this._proc = null;
+    this._rl = null;
+    this._nextId = 1;
+    this._pending = new Map();
+    this._starting = null;
+    this._closed = false;
+    this._stderrTail = "";
+  }
+
+  _sendRaw(payload) {
+    if (!this._proc?.stdin?.writable) {
+      throw new Error("PaperOrchestra MCP bridge stdin is not writable");
+    }
+    this._proc.stdin.write(`${JSON.stringify(payload)}\n`);
+  }
+
+  _failAllPending(err) {
+    for (const entry of this._pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(err);
+    }
+    this._pending.clear();
+  }
+
+  _sendRequestDirect(method, params, timeoutMs) {
+    const id = this._nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this._pending.delete(id);
+        reject(new Error(`MCP request "${method}" timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      this._pending.set(id, { resolve, reject, timer });
+      try {
+        this._sendRaw({ jsonrpc: "2.0", id, method, params });
+      } catch (err) {
+        clearTimeout(timer);
+        this._pending.delete(id);
+        reject(err);
+      }
+    });
+  }
+
+  async _ensureStarted() {
+    if (this._closed) {
+      throw new Error("PaperOrchestra MCP bridge is closed");
+    }
+    if (this._proc && this._starting === null) return;
+    if (this._starting) return this._starting;
+
+    this._starting = (async () => {
+      const proc = spawn(this.spec.command, this.spec.args, {
+        cwd: this.spec.cwd || homedir(),
+        env: { ...process.env, ...(this.spec.env ?? {}) },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      this._proc = proc;
+      this._stderrTail = "";
+
+      proc.stderr?.on("data", (chunk) => {
+        this._stderrTail = (this._stderrTail + chunk.toString("utf8")).slice(-4096);
+      });
+
+      const rl = createInterface({ input: proc.stdout, crlfDelay: Infinity });
+      this._rl = rl;
+      rl.on("line", (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let msg;
+        try {
+          msg = JSON.parse(trimmed);
+        } catch {
+          return;
+        }
+        if (msg && Object.hasOwn(msg, "id") && this._pending.has(msg.id)) {
+          const entry = this._pending.get(msg.id);
+          this._pending.delete(msg.id);
+          clearTimeout(entry.timer);
+          entry.resolve(msg);
+        }
+      });
+
+      const cleanupProc = (err) => {
+        if (this._proc === proc) {
+          this._proc = null;
+          this._rl = null;
+          this._starting = null;
+        }
+        try { rl.close(); } catch {}
+        this._failAllPending(err);
+      };
+
+      proc.on("error", (err) => cleanupProc(err));
+      proc.on("exit", (code, signal) => {
+        const detail = this._stderrTail.trim();
+        cleanupProc(new Error(`PaperOrchestra MCP exited (${code ?? signal})${detail ? `: ${detail.slice(-300)}` : ""}`));
+      });
+
+      const startupMs = Number(this.spec.startupTimeoutMs) || 30_000;
+      const initReply = await this._sendRequestDirect(
+        "initialize",
+        {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "dsh-paper-orchestra-ui", version: "1.5.0" },
+        },
+        startupMs,
+      );
+      if (initReply?.error) {
+        throw new Error(initReply.error.message || "MCP initialize failed");
+      }
+      this._sendRaw({ jsonrpc: "2.0", method: "notifications/initialized" });
+    })();
+
+    try {
+      await this._starting;
+    } catch (err) {
+      try { this._proc?.kill(); } catch {}
+      this._proc = null;
+      this._rl = null;
+      throw err;
+    } finally {
+      this._starting = null;
+    }
+  }
+
+  async request(method, params = {}, timeoutMs = this.spec.toolCallTimeoutMs || 900_000) {
+    await this._ensureStarted();
+    const reply = await this._sendRequestDirect(method, params, timeoutMs);
+    if (reply?.error) {
+      return { error: reply.error };
+    }
+    return { result: reply?.result ?? null };
+  }
+
+  close() {
+    this._closed = true;
+    const proc = this._proc;
+    this._proc = null;
+    this._starting = null;
+    try { this._rl?.close(); } catch {}
+    this._rl = null;
+    this._failAllPending(new Error("PaperOrchestra MCP bridge closed"));
+    if (proc && !proc.killed) {
+      try { proc.kill("SIGTERM"); } catch {}
+    }
+  }
 }
 
 /**
@@ -355,9 +698,15 @@ export function buildGuidance(config) {
     );
   }
 
-  lines.push(
-    "- DSH does not render interactive `ui://` MCP Apps inline: never call `po_ui_snapshot`, and recommend opening PaperOrchestra Studio Desktop or the browser Live Workbench when visual SyncTeX or figure-circle UI is needed.",
-  );
+  if (cfg.enableSidebarPanel !== false) {
+    lines.push(
+      "- Users can also open the **PaperOrchestra Studio** panel in DSH's left sidebar for the interactive Workbench and Tool Tree UIs. Do not call `po_ui_snapshot` directly from chat tools (it is reserved for the embedded UI panel).",
+    );
+  } else {
+    lines.push(
+      "- DSH does not render interactive `ui://` MCP Apps inline in chat messages: never call `po_ui_snapshot`, and recommend opening PaperOrchestra Studio Desktop or the browser Live Workbench when visual SyncTeX or figure-circle UI is needed.",
+    );
+  }
   return lines.join("\n");
 }
 
@@ -425,6 +774,7 @@ export function formatStatusReport({ config, specs, rootDir, mcpServers, exists 
 
   lines.push(
     `- Bundled skills: ${cfg.enableSkills ? `${skills.length} enabled` : "disabled"}`,
+    `- Left-sidebar panel: ${cfg.enableSidebarPanel !== false ? "enabled" : "disabled"}`,
     `- Env overrides:`,
     `  PAPER_ORCHESTRA_PLUGIN_DATA=${specs.python.env.PAPER_ORCHESTRA_PLUGIN_DATA}`,
   );

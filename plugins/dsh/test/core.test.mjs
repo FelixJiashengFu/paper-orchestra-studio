@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
   BRIDGE_SERVER_NAME,
+  BUNDLED_SKILL_RANK,
   DEFAULT_CONFIG,
   PLUGIN_ID,
   PYTHON_SERVER_NAME,
@@ -13,12 +15,15 @@ import {
   buildGuidance,
   buildPythonEnv,
   buildServerSpecs,
+  createSkillProvider,
   defaultPluginDataDir,
   expandHome,
   formatStatusReport,
+  parseSkillMarkdown,
   resolveNode,
   resolvePython,
 } from "../lib/core.js";
+import * as pluginEntry from "../lib/index.js";
 
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -173,10 +178,38 @@ test("buildServerSpecs constructs valid DSH mcpManager entries with on-demand de
   assert.equal(specs.bridge.toolLoading, "on-demand");
 });
 
+test("parseSkillMarkdown and createSkillProvider load all 19 bundled skills", async () => {
+  const parsed = parseSkillMarkdown("---\nname: demo-skill\ndescription: >-\n  First line\n  second line\n---\n\n# Body\nHello\n");
+  assert.equal(parsed.name, "demo-skill");
+  assert.equal(parsed.description, "First line second line");
+  assert.equal(parsed.content, "# Body\nHello");
+  assert.equal(parsed.modelInvocable, true);
+  assert.equal(parsed.userInvocable, true);
+
+  const factory = createSkillProvider(PLUGIN_ROOT);
+  const provider = factory({ invalidate() {} });
+  assert.equal(provider.name, "paper-orchestra-studio");
+
+  const { candidates, complete } = await provider.list({});
+  assert.equal(complete, true);
+  assert.equal(candidates.length, 19);
+  for (const cand of candidates) {
+    assert.equal(cand.rank, BUNDLED_SKILL_RANK);
+    assert.equal(cand.source, "bundled");
+    assert.ok(cand.description.length > 0);
+  }
+
+  const loaded = await provider.get(candidates[0], {});
+  assert.ok(loaded);
+  assert.ok(loaded.content.length > 20);
+  assert.equal(loaded.rank, undefined);
+});
+
 test("buildGuidance and formatStatusReport reflect config and live mcpManager state", () => {
   const guidance = buildGuidance(DEFAULT_CONFIG);
   assert.match(guidance, /mcp__paper_orchestra__load_tools/);
   assert.match(guidance, /mcp__paper_orchestra_bridge__load_tools/);
+  assert.match(guidance, /left sidebar/i);
   assert.match(guidance, /po_ui_snapshot/);
 
   const specs = buildServerSpecs({ python: "python3", node: "node" }, PLUGIN_ROOT, { env: {} });
@@ -190,14 +223,224 @@ test("buildGuidance and formatStatusReport reflect config and live mcpManager st
     ],
   });
   assert.match(report, /PaperOrchestra Studio/);
+  assert.match(report, /Left-sidebar panel: enabled/);
   assert.match(report, /connected, 30 tools/);
   assert.match(report, /connected, 71 tools/);
+});
+
+test("plugin entrypoint loads in plain Node, registers host services, and serves live UI RPC", async () => {
+  assert.equal(pluginEntry.name, PLUGIN_ID);
+
+  const registeredServers = new Map();
+  const routes = new Map();
+  const cleanups = [];
+  const promptSections = [];
+  const commands = new Map();
+  let skillProviderFactory = null;
+
+  const tmpData = mkdtempSync(join(tmpdir(), "po-dsh-test-"));
+  try {
+    const ctx = {
+      get(key) {
+        if (key === "mcpManager") {
+          return {
+            register(name, entry) {
+              registeredServers.set(name, entry);
+              return () => registeredServers.delete(name);
+            },
+            list() {
+              return Array.from(registeredServers.keys()).map((name) => ({
+                name,
+                status: { state: "connected" },
+              }));
+            },
+          };
+        }
+        if (key === "profileContext") return { name: "desktop" };
+        return undefined;
+      },
+      effect(fn) {
+        const res = fn();
+        if (typeof res === "function") cleanups.push(res);
+        return res;
+      },
+      inject(deps, fn) {
+        if (deps.includes("skills")) {
+          fn({
+            skills: {
+              registerProvider(factory) {
+                skillProviderFactory = factory;
+                return () => {};
+              },
+            },
+          });
+        }
+        if (deps.includes("webServer")) {
+          fn({
+            webServer: {
+              register(route) {
+                routes.set(route.path, route.handler);
+                return () => routes.delete(route.path);
+              },
+            },
+            connection: {
+              requestRejection() {
+                return undefined;
+              },
+            },
+            effect(fn2) {
+              const res = fn2();
+              if (typeof res === "function") cleanups.push(res);
+              return res;
+            },
+          });
+        }
+        if (deps.includes("systemPrompt")) {
+          fn({
+            systemPrompt: {
+              getSectionOrder: () => 10100,
+              section: (s) => promptSections.push(s),
+            },
+          });
+        }
+        if (deps.includes("commands")) {
+          fn({
+            commands: {
+              register: (c) => commands.set(c.name, c),
+            },
+          });
+        }
+      },
+    };
+
+    pluginEntry.apply(ctx, { pluginDataDir: tmpData });
+
+    assert.deepEqual(Array.from(registeredServers.keys()).sort(), [PYTHON_SERVER_NAME, BRIDGE_SERVER_NAME]);
+    assert.ok(skillProviderFactory);
+    const listedSkills = await skillProviderFactory({}).list({});
+    assert.equal(listedSkills.candidates.length, 19);
+    assert.equal(promptSections.length, 1);
+    assert.ok(commands.has("po-status"));
+    assert.match(commands.get("po-status").handler().text, /Bundled skills: 19 enabled/);
+
+    assert.deepEqual(Array.from(routes.keys()).sort(), [
+      "/paper-orchestra-studio/health",
+      "/paper-orchestra-studio/rpc",
+      "/paper-orchestra-studio/tool-tree",
+      "/paper-orchestra-studio/workbench",
+    ]);
+
+    const invokeRoute = async (path, reqOpts) => {
+      let statusCode = 0;
+      let headers = {};
+      let body = "";
+      await routes.get(path)(reqOpts, {
+        writeHead(code, hdrs) {
+          statusCode = code;
+          headers = hdrs || {};
+        },
+        end(data) {
+          body = data ? String(data) : "";
+        },
+      });
+      return { statusCode, headers, body };
+    };
+
+    const wbRes = await invokeRoute("/paper-orchestra-studio/workbench", { method: "GET" });
+    assert.equal(wbRes.statusCode, 200);
+    assert.match(wbRes.headers["content-type"], /text\/html/);
+    assert.match(wbRes.body, /PaperOrchestra/);
+
+    const badRpc = await invokeRoute("/paper-orchestra-studio/rpc", {
+      method: "POST",
+      body: { id: 1, method: "shutdown", params: {} },
+    });
+    assert.equal(badRpc.statusCode, 400);
+
+    const rpcRes = await invokeRoute("/paper-orchestra-studio/rpc", {
+      method: "POST",
+      body: { id: 2, method: "tools/call", params: { name: "po_check_environment", arguments: {} } },
+    });
+    assert.equal(rpcRes.statusCode, 200);
+    const rpcPayload = JSON.parse(rpcRes.body);
+    assert.equal(rpcPayload.id, 2);
+    assert.ok(rpcPayload.result?.content?.[0]?.text);
+    const envCheck = JSON.parse(rpcPayload.result.content[0].text);
+    assert.equal(envCheck.ok, true);
+  } finally {
+    for (const cleanup of cleanups) {
+      try {
+        cleanup();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    rmSync(tmpData, { recursive: true, force: true });
+  }
+});
+
+test("client.js registers left-sidebar panellist and main workbench panel", () => {
+  const clientCode = readFileSync(join(PLUGIN_ROOT, "lib", "client.js"), "utf8");
+  let loaded = null;
+  const mockReact = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: (init) => [typeof init === "function" ? init() : init, () => {}],
+    useRef: (init) => ({ current: init }),
+    useEffect: () => {},
+  };
+  const mockWindow = {
+    __ModuleLoader__: {
+      load(mod) {
+        loaded = mod;
+      },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const mockDocument = {
+    baseURI: "dsh-app://app/",
+    documentElement: { dataset: { theme: "dark" }, classList: { contains: () => true } },
+  };
+
+  const fn = new Function("window", "document", clientCode);
+  fn(mockWindow, mockDocument);
+
+  assert.equal(loaded.id, PLUGIN_ID);
+  const plugin = loaded.factory((id) => {
+    assert.equal(id, "react");
+    return mockReact;
+  });
+  assert.deepEqual(plugin.inject, ["slots", "locale"]);
+
+  const registered = [];
+  const ctx = {
+    locale: { getSnapshot: () => ({ active: "zh-CN" }) },
+    slots: {
+      inject(slot, fnInject) {
+        fnInject();
+      },
+      register(meta, component) {
+        registered.push({ meta, component });
+      },
+    },
+  };
+  plugin.apply(ctx);
+
+  const nav = registered.find((x) => x.meta.name === "sidebar.panellist");
+  const main = registered.find((x) => x.meta.name === "main");
+  assert.equal(nav.meta.id, "paper-orchestra-studio");
+  assert.equal(nav.meta.label(), "PaperOrchestra");
+  assert.equal(main.meta.key, "paper-orchestra-studio");
+  assert.equal(nav.component({ size: 20 }).type, "svg");
+  assert.equal(main.component().type, "div");
 });
 
 test("DSH plugin package manifest, cordis patch, icon, and locales are valid", () => {
   const pkg = JSON.parse(readFileSync(join(PLUGIN_ROOT, "package.json"), "utf8"));
   assert.equal(pkg.name, PLUGIN_ID);
+  assert.equal(pkg.exports?.["./client"], "./lib/client.js");
   assert.equal(pkg.dsh?.bundle?.patch, "./cordis.patch.yml");
+  assert.equal(pkg.dsh?.client?.platform, "web");
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.scripts?.prepare, undefined);
 
@@ -206,6 +449,7 @@ test("DSH plugin package manifest, cordis patch, icon, and locales are valid", (
 
   assert.ok(existsSync(join(PLUGIN_ROOT, "icon.svg")));
   assert.ok(existsSync(join(PLUGIN_ROOT, "LICENSE")));
+  assert.ok(existsSync(join(PLUGIN_ROOT, "lib", "client.js")));
 
   for (const lang of ["zh", "en"]) {
     const loc = JSON.parse(readFileSync(join(PLUGIN_ROOT, "locale", `${lang}.json`), "utf8"));

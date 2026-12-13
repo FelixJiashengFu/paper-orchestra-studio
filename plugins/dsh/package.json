@@ -1,12 +1,13 @@
 {
   "name": "dsh-paper-orchestra-studio",
   "version": "1.5.0",
-  "description": "PaperOrchestra Studio for DeepSeek Harness: 29 model-visible Python MCP tools for AI scientific paper generation, 8-source literature search, citation trails, evidence search, LaTeX & submission audits, 71 optional Studio desktop bridge tools, 19 bundled workflow skills, on-demand tool loading, and /po-status.",
+  "description": "PaperOrchestra Studio for DeepSeek Harness: 29 model-visible Python MCP tools for AI scientific paper generation, 8-source literature search, citation trails, evidence search, LaTeX & submission audits, 71 optional Studio desktop bridge tools, 19 bundled workflow skills, left-sidebar Workbench & Tool Tree panel, on-demand tool loading, and /po-status.",
   "type": "module",
   "main": "lib/index.js",
   "icon": "./icon.svg",
   "exports": {
     ".": "./lib/index.js",
+    "./client": "./lib/client.js",
     "./core": "./lib/core.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
@@ -56,20 +57,23 @@
     "dsh": ">=0.2.2-rc.5"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.4",
-    "@deepseek-ai/dsh-mcp-client": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-mcp-manager": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-skill-filesystem": ">=0.2.2-rc.5",
     "@deepseek-ai/schemastery": "^3.18.2"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-mcp-manager": {
+    "@deepseek-ai/schemastery": {
       "optional": true
     }
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   }
 }
