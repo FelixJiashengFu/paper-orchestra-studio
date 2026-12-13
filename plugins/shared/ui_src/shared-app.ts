@@ -274,7 +274,22 @@ export class ServerBridge {
     } catch {
       // Clipboard may be blocked inside opaque iframe
     }
-    showToast(notice);
+    const dialog = document.createElement("dialog");
+    dialog.className = "po-modal";
+    const field = document.createElement("textarea");
+    field.readOnly = true;
+    field.rows = 6;
+    field.value = text;
+    field.setAttribute("aria-label", "待复制文本");
+    const close = document.createElement("button");
+    close.className = "btn";
+    close.textContent = "关闭";
+    close.onclick = () => dialog.close();
+    dialog.append("无法写入剪贴板，请手动复制下面的文字。", field, close);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    field.select();
   }
 }
 

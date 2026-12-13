@@ -55,8 +55,8 @@ NEXT_STEPS = {
         "Optional settings (output folders, model, effort): ~/.config/muse/paper-orchestra.env, see {root}/README.md.",
     ],
     "dsh": [
-        "dsh plugin --profile desktop add \"github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh\"",
-        "  (or local dev link: dsh plugin --profile desktop add \"link:{root}\")",
+        "DSH Desktop: Plugins -> Add plugin -> github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh",
+        "For a local build, add the absolute directory {root} in Desktop. CLI users should use the Desktop launcher (see {root}/README.md).",
         "Verify in DSH chat with `/po-status` and ask the model to run `po_check_environment`.",
     ],
 }

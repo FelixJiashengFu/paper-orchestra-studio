@@ -10,6 +10,7 @@ import {
   BRIDGE_SERVER_NAME,
   BUNDLED_SKILL_RANK,
   DEFAULT_CONFIG,
+  McpStdioBridge,
   PLUGIN_ID,
   PYTHON_SERVER_NAME,
   buildBridgeEnv,
@@ -219,13 +220,13 @@ test("buildGuidance and formatStatusReport reflect config and live mcpManager st
     specs,
     rootDir: PLUGIN_ROOT,
     mcpServers: [
-      { name: PYTHON_SERVER_NAME, status: { state: "connected", toolCount: 30 } },
+      { name: PYTHON_SERVER_NAME, status: { state: "connected", toolCount: 29 } },
       { name: BRIDGE_SERVER_NAME, status: { state: "connected", toolCount: 71 } },
     ],
   });
   assert.match(report, /PaperOrchestra Studio/);
   assert.match(report, /Left-sidebar panel: enabled/);
-  assert.match(report, /connected, 30 tools/);
+  assert.match(report, /connected, 29 tools/);
   assert.match(report, /connected, 71 tools/);
 });
 
@@ -277,6 +278,7 @@ test("plugin entrypoint supports synchronous require(), strict Cordis service in
       },
       webServer: {
         register(route) {
+          assert.equal(route.auth, "required");
           routes.set(route.path, route.handler);
           return () => routes.delete(route.path);
         },
@@ -328,9 +330,21 @@ test("plugin entrypoint supports synchronous require(), strict Cordis service in
 
     const ctx = makeStrictScope([]);
 
-    pluginEntry.apply(ctx, { pluginDataDir: tmpData });
+    pluginEntry.apply(ctx, { pluginDataDir: tmpData, studioDataDir: tmpData });
 
     assert.deepEqual(Array.from(registeredServers.keys()).sort(), [PYTHON_SERVER_NAME, BRIDGE_SERVER_NAME]);
+    const chat = new McpStdioBridge(registeredServers.get(PYTHON_SERVER_NAME));
+    try {
+      const catalog = await chat.request("tools/list");
+      assert.equal(catalog.result.tools.length, 29);
+      assert.ok(!catalog.result.tools.some((tool) => tool.name === "po_ui_snapshot"));
+      const denied = await chat.request("tools/call", { name: "po_ui_snapshot", arguments: {} });
+      assert.equal(denied.error.code, -32601);
+      const check = await chat.request("tools/call", { name: "po_check_environment", arguments: {} });
+      assert.equal(check.result.structuredContent.ok, true);
+    } finally {
+      chat.close();
+    }
     assert.ok(skillProviderFactory);
     const listedSkills = await skillProviderFactory({}).list({});
     assert.equal(listedSkills.candidates.length, 19);
@@ -346,7 +360,7 @@ test("plugin entrypoint supports synchronous require(), strict Cordis service in
       "/paper-orchestra-studio/workbench",
     ]);
 
-    const invokeRoute = async (path, reqOpts) => {
+    const invokeRoute = async (path, reqOpts, peer) => {
       let statusCode = 0;
       let headers = {};
       let body = "";
@@ -358,9 +372,46 @@ test("plugin entrypoint supports synchronous require(), strict Cordis service in
         end(data) {
           body = data ? String(data) : "";
         },
-      });
+      }, peer);
       return { statusCode, headers, body };
     };
+
+    // DSH 0.3 WebServer already admitted this Peer. Calling connection.admit
+    // from the plugin scope throws inside Cordis and WebServer emits HTTP 400.
+    const owner = { principal: { kind: "owner" }, signal: new AbortController().signal };
+    services.connection = {
+      admit() {
+        throw new Error('cannot get property "connection.authentication" without inject');
+      },
+    };
+    for (const path of routes.keys()) {
+      const req = path.endsWith("/rpc")
+        ? { method: "POST", body: { id: 3, method: "ping" } }
+        : { method: "GET" };
+      const response = await invokeRoute(path, req, owner);
+      assert.equal(response.statusCode, 200, path);
+      for (const invalid of [null, {}, { principal: { kind: "guest" } }, { ...owner, signal: AbortSignal.abort() }]) {
+        assert.equal((await invokeRoute(path, req, invalid)).statusCode, 403, path);
+      }
+    }
+
+    const snapshot = await invokeRoute("/paper-orchestra-studio/rpc", {
+      method: "POST",
+      body: { id: 4, method: "tools/call", params: { name: "po_ui_snapshot", arguments: { action: "snapshot" } } },
+    }, owner);
+    const snapshotData = JSON.parse(JSON.parse(snapshot.body).result.content[0].text);
+    assert.equal(snapshotData.ok, true);
+    assert.ok(Array.isArray(snapshotData.projects));
+
+    // Older WebServer versions do not pass the third parameter.
+    for (const unavailable of [undefined, {}, { admit: () => ({ rejection: 401 }) },
+      { admit: () => ({ peer: { principal: { kind: "guest" } } }) }, { requestRejection: () => 403 }]) {
+      services.connection = unavailable;
+      assert.equal((await invokeRoute("/paper-orchestra-studio/health", { method: "GET" })).statusCode, 403);
+    }
+    services.connection = { admit: () => ({ peer: owner }) };
+    assert.equal((await invokeRoute("/paper-orchestra-studio/health", { method: "GET" })).statusCode, 200);
+    services.connection = { requestRejection: () => undefined };
 
     const wbRes = await invokeRoute("/paper-orchestra-studio/workbench", { method: "GET" });
     assert.equal(wbRes.statusCode, 200);
@@ -409,10 +460,11 @@ test("client.js registers sidebar slots, resolves dsh-app/web route URLs, and ha
   const listeners = new Map();
   const fetchCalls = [];
   const frameMessages = [];
+  const updates = [];
 
   const mockReact = {
     createElement: (type, props, ...children) => ({ type, props, children }),
-    useState: (init) => [typeof init === "function" ? init() : init, () => {}],
+    useState: (init) => [typeof init === "function" ? init() : init, (value) => updates.push(value)],
     useRef: (init) => {
       const ref = { current: init };
       refs.push(ref);
@@ -421,6 +473,7 @@ test("client.js registers sidebar slots, resolves dsh-app/web route URLs, and ha
     useEffect: (fn) => {
       effects.push(fn);
     },
+    useLayoutEffect: (fn) => effects.push(fn),
   };
   const mockWindow = {
     location: { protocol: "dsh-app:", origin: "dsh-app://app", href: "dsh-app://app/sessions/123" },
@@ -509,23 +562,40 @@ test("client.js registers sidebar slots, resolves dsh-app/web route URLs, and ha
   const onMessage = listeners.get("message");
   assert.equal(typeof onMessage, "function");
 
+  const origin = mockWindow.location.origin;
+  const toolCall = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "po_ui_snapshot", arguments: { action: "snapshot" } } };
+  await onMessage({ source: frameWin, origin: "https://unrelated.example", data: toolCall });
+  await onMessage({ source: {}, origin, data: toolCall });
+  assert.equal(fetchCalls.filter((call) => call.init?.method === "POST").length, 0);
+
   await onMessage({
     source: frameWin,
+    origin,
     data: { jsonrpc: "2.0", id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26" } },
   });
+  assert.equal(frameMessages[0].targetOrigin, origin);
   assert.equal(frameMessages[0].msg.id, 1);
   assert.equal(frameMessages[0].msg.result.protocolVersion, "2026-01-26");
   assert.equal(frameMessages[0].msg.result.hostInfo.name, "DeepSeek Harness");
   assert.ok(frameMessages[0].msg.result.hostCapabilities);
   assert.equal(frameMessages[0].msg.result.hostContext.displayMode, "fullscreen");
 
-  await onMessage({
-    source: frameWin,
-    data: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "po_ui_snapshot", arguments: { action: "snapshot" } } },
-  });
+  await onMessage({ source: frameWin, origin, data: toolCall });
   assert.ok(fetchCalls.some((c) => c.url === "dsh-app://app/paper-orchestra-studio/rpc"));
   assert.equal(frameMessages[1].msg.id, 2);
   assert.ok(frameMessages[1].msg.result);
+  assert.equal(frameMessages[1].targetOrigin, origin);
+
+  await onMessage({ source: frameWin, origin, data: {
+    ...toolCall, id: 3, params: { name: "po_open_tool_tree", arguments: { search: "latex" } },
+  } });
+  assert.equal(updates.at(-1), "tool-tree");
+  const initialized = { source: frameWin, origin, data: { jsonrpc: "2.0", method: "ui/notifications/initialized" } };
+  await onMessage(initialized);
+  await onMessage(initialized);
+  const inputs = frameMessages.filter(({ msg }) => msg.method === "ui/notifications/tool-input");
+  assert.equal(inputs.length, 1);
+  assert.deepEqual(inputs[0].msg.params.arguments, { search: "latex" });
 
   for (const cleanup of cleanups) cleanup();
 

@@ -11,6 +11,8 @@ window.__ModuleLoader__.load({
         workbench: '工作台',
         toolTree: '工具树',
         refresh: '刷新',
+        tools: '个工具',
+        skills: '个技能',
         hostUnavailable: 'PaperOrchestra Studio 后端面板路由未就绪',
         hostHint: '请确认 DSH 插件 `dsh-paper-orchestra-studio` 已启用并重启 DeepSeek Harness，或运行 `/po-status` 查看诊断详情。',
         retry: '重新检测',
@@ -21,6 +23,8 @@ window.__ModuleLoader__.load({
         workbench: 'Workbench',
         toolTree: 'Tool Tree',
         refresh: 'Refresh',
+        tools: 'tools',
+        skills: 'skills',
         hostUnavailable: 'PaperOrchestra Studio host route is not ready',
         hostHint: 'Ensure the `dsh-paper-orchestra-studio` bundle is enabled and restart DeepSeek Harness, or run `/po-status` for diagnostics.',
         retry: 'Retry',
@@ -106,7 +110,9 @@ window.__ModuleLoader__.load({
       const [reloadKey, setReloadKey] = React.useState(0)
       const [theme, setTheme] = React.useState(detectTheme)
       const [healthError, setHealthError] = React.useState('')
+      const [health, setHealth] = React.useState(null)
       const iframeRef = React.useRef(null)
+      const pendingInput = React.useRef(null)
 
       React.useEffect(() => {
         let cancelled = false
@@ -118,6 +124,7 @@ window.__ModuleLoader__.load({
             if (cancelled) return
             if (!resp.ok) {
               const body = await resp.text().catch(() => '')
+              if (cancelled) return
               setHealthError(`HTTP ${resp.status}${body ? `: ${body.slice(0, 160)}` : ''}`)
               return
             }
@@ -130,6 +137,8 @@ window.__ModuleLoader__.load({
             if (cancelled) return
             if (!data || data.ok !== true) {
               setHealthError('Health endpoint returned invalid payload')
+            } else {
+              setHealth(data)
             }
           })
           .catch((err) => {
@@ -151,7 +160,7 @@ window.__ModuleLoader__.load({
           if (target) {
             target.postMessage(
               { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: next } },
-              '*',
+              window.location.origin,
             )
           }
         }
@@ -176,17 +185,28 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      React.useEffect(() => {
+      React.useLayoutEffect(() => {
+        const origin = window.location.origin
         const reply = (target, id, payload) => {
-          if (!target || id === undefined) return
-          target.postMessage({ jsonrpc: '2.0', id, ...payload }, '*')
+          if (target !== iframeRef.current?.contentWindow || id === undefined) return
+          target.postMessage({ jsonrpc: '2.0', id, ...payload }, origin)
         }
 
         const onMessage = async (event) => {
           const frameWin = iframeRef.current?.contentWindow
-          if (!frameWin || event.source !== frameWin) return
+          if (!frameWin || event.source !== frameWin || event.origin !== origin) return
           const msg = event.data
           if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return
+
+          // The new MCP App installs its tool-input handler during initialization.
+          if (msg.method === 'ui/notifications/initialized' && pendingInput.current) {
+            frameWin.postMessage({
+              jsonrpc: '2.0',
+              method: 'ui/notifications/tool-input',
+              params: { arguments: pendingInput.current },
+            }, origin)
+            pendingInput.current = null
+          }
 
           // Notifications carry no id and expect no reply.
           if (!Object.hasOwn(msg, 'id')) return
@@ -248,7 +268,18 @@ window.__ModuleLoader__.load({
                 return
               }
               if (data && typeof data === 'object' && ('result' in data || 'error' in data)) {
-                frameWin.postMessage({ jsonrpc: '2.0', id, ...data }, '*')
+                if (frameWin !== iframeRef.current?.contentWindow) return
+                reply(frameWin, id, data.error ? { error: data.error } : { result: data.result })
+                // These tools return a view description. DSH owns the iframe
+                // and must display it, including the requested Workbench tab.
+                if (method === 'tools/call' && data.result && !data.result.isError) {
+                  const next = params?.name === 'po_open_tool_tree' ? 'tool-tree'
+                    : params?.name === 'po_open_workbench' ? 'workbench' : null
+                  if (next && next !== tab) {
+                    pendingInput.current = params.arguments ?? {}
+                    setTab(next)
+                  }
+                }
               } else {
                 reply(frameWin, id, { error: { code: -32603, message: 'Invalid RPC proxy response' } })
               }
@@ -263,7 +294,7 @@ window.__ModuleLoader__.load({
 
         window.addEventListener('message', onMessage)
         return () => window.removeEventListener('message', onMessage)
-      }, [])
+      }, [tab])
 
       const dark = theme === 'dark'
       const barBg = dark ? '#111622' : '#f8f7f4'
@@ -273,6 +304,14 @@ window.__ModuleLoader__.load({
       const activeBg = dark ? '#2b4a70' : '#2b4a70'
       const activeText = '#f6f3ec'
       const inactiveBg = dark ? '#1b2335' : '#ece8df'
+      const serverLabel = (name, label) => {
+        const status = health?.mcpServers?.find((server) => server.name === name)?.status
+        if (!status) return null
+        const detail = status.state === 'connected' && Number.isInteger(status.toolCount)
+          ? `${status.toolCount} ${t('tools')}`
+          : status.state
+        return h('span', null, label, ' · ', detail)
+      }
 
       const tabBtn = (key, label) => {
         const active = tab === key
@@ -280,7 +319,11 @@ window.__ModuleLoader__.load({
           'button',
           {
             type: 'button',
-            onClick: () => setTab(key),
+            onClick: () => {
+              pendingInput.current = null
+              setTab(key)
+            },
+            'aria-pressed': active,
             style: {
               border: 'none',
               borderRadius: '6px',
@@ -311,48 +354,66 @@ window.__ModuleLoader__.load({
             background: dark ? '#0e131d' : '#ffffff',
           },
         },
-        h(
-          'div',
-          {
-            style: {
-              height: '40px',
-              flexShrink: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '0 12px',
-              background: barBg,
-              borderBottom: `1px solid ${barBorder}`,
-              gap: '8px',
-            },
-          },
+        h('div', { style: { flexShrink: 0, background: barBg } },
           h(
             'div',
-            { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-            h(
-              'span',
-              { style: { fontSize: '13px', fontWeight: 600, color: titleColor } },
-              t('title'),
-            ),
-            tabBtn('workbench', t('workbench')),
-            tabBtn('tool-tree', t('toolTree')),
-          ),
-          h(
-            'button',
             {
-              type: 'button',
-              onClick: () => setReloadKey((k) => k + 1),
               style: {
-                border: `1px solid ${barBorder}`,
-                borderRadius: '6px',
-                padding: '3px 10px',
-                fontSize: '12px',
-                cursor: 'pointer',
-                background: 'transparent',
-                color: mutedColor,
+                height: '40px',
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '0 12px',
+                background: barBg,
+                borderBottom: `1px solid ${barBorder}`,
+                gap: '8px',
               },
             },
-            t('refresh'),
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+              h(
+                'span',
+                { style: { fontSize: '13px', fontWeight: 600, color: titleColor } },
+                t('title'),
+              ),
+              tabBtn('workbench', t('workbench')),
+              tabBtn('tool-tree', t('toolTree')),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                onClick: () => setReloadKey((k) => k + 1),
+                style: {
+                  border: `1px solid ${barBorder}`,
+                  borderRadius: '6px',
+                  padding: '3px 10px',
+                  fontSize: '12px',
+                  cursor: 'pointer',
+                  background: 'transparent',
+                  color: mutedColor,
+                },
+              },
+              t('refresh'),
+            ),
+          ),
+          // Reserve space for DSH's floating Recent Deliverables control only
+          // when it is present. Do not move or hide another plugin's button.
+          h('style', null, `
+            .po-dsh-status { display: none }
+            body:has(.rd-root[data-layout="floating"]) .po-dsh-status {
+              display: flex; justify-content: space-between; align-items: center;
+              height: 54px; padding: 0 12px; font-size: 12px;
+            }
+          `),
+          h('div', { className: 'po-dsh-status', style: { color: mutedColor } },
+            serverLabel('paper_orchestra', 'MCP'),
+            h('div', { style: { display: 'flex', gap: '16px' } },
+              serverLabel('paper_orchestra_bridge', 'Studio MCP'),
+              health?.skillCount ? h('span', null, `${health.skillCount} ${t('skills')}`) : null,
+            ),
           ),
         ),
         h(

@@ -14,7 +14,7 @@ PaperOrchestra Studio now adds **DeepSeek Harness (DSH)** (`plugins/dsh/`, `dsh-
 
 - **Native Left-Sidebar Workbench & Tool Tree**: open **PaperOrchestra Studio** directly from DSH's left sidebar to switch between the interactive **Workbench** and **Tool Tree**, with automatic light/dark theme sync over a local JSON-RPC bridge.
 - **Zero-Dependency Cordis Integration**: auto-probes Python/Node paths for GUI environments, defaults to `toolLoading: "on-demand"` on DSH `0.3.0+`, and registers 29 model-visible MCP tools, 71 optional Desktop bridge tools, all 19 shared `po-*` skills, and `/po-status`.
-- **One-line install**: `dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"` ([DSH guide](plugins/dsh/README.md)).
+- **Desktop installation** Use the Plugins page to add `github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh` or use the [CLI bundled with Desktop](plugins/dsh/README.md).
 
 ## New in v1.5.0
 
@@ -95,8 +95,8 @@ claude plugin install paper-orchestra-studio@paper-orchestra-studio
 # OpenAI Codex
 codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 
-# DeepSeek Harness (DSH)
-dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"
+# DeepSeek Harness (macOS Desktop)
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"
 ```
 
 Ask the agent to run `po_check_environment`, then give it your idea and experimental log paths, target template and model configuration. The plugin guide lists the bundles and commands for every host, the MCP tools, and Coder workspace deployment. [Claude Code, Antigravity, Codex, Qoder, WorkBuddy / CodeBuddy, Muse, DeepSeek Harness (DSH)](plugins/README.md)

@@ -14,7 +14,7 @@ PaperOrchestra Studio 现已将 **DeepSeek Harness (DSH)** 接入为第 7 个官
 
 - **左侧边栏原生工作台与工具树**：在 DSH 桌面端与网页端左侧导航栏直接打开 **PaperOrchestra Studio**，一键切换 **工作台** 与 **工具树**，支持主题自适应和 `/paper-orchestra-studio/rpc` 本地直连。
 - **开箱即用的 Cordis 零依赖集成**：自动探测 GUI 环境下的 Python/Node 路径，默认在 DSH `0.3.0+` 开启 `toolLoading: "on-demand"` 按需加载，同时注入 **29 个模型可见 MCP 工具**、**71 个可选桌面端桥接工具**、**19 个 `po-*` 科研技能** 与 `/po-status` 诊断命令。
-- **一行安装**：`dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"`（详情见 [`plugins/dsh/README.md`](plugins/dsh/README.md)）。
+- **桌面端安装**　打开 DeepSeek Harness 的插件管理页，添加 `github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh`。如果使用命令行，请使用[桌面版自带的 CLI](plugins/dsh/README.md)。
 
 ## v1.5.0 · 文献与证据
 
@@ -98,8 +98,8 @@ claude plugin install paper-orchestra-studio@paper-orchestra-studio
 # OpenAI Codex
 codex plugin marketplace add FelixJiashengFu/paper-orchestra-studio
 
-# DeepSeek Harness (DSH)
-dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"
+# DeepSeek Harness (macOS Desktop)
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"
 ```
 
 安装后，请智能体先调用 `po_check_environment`，再提供想法和实验记录的路径、目标模板和模型配置。七个宿主的安装包、命令、工具清单和 Coder 工作区部署见插件文档。[Claude Code、Antigravity、Codex、Qoder、WorkBuddy／CodeBuddy、Muse、DeepSeek Harness (DSH)](plugins/README.md)

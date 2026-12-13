@@ -551,6 +551,10 @@ button:disabled {
   background: var(--green-dark);
 }
 
+[data-theme="dark"] .btn.primary:not(:hover) {
+  color: var(--green-dark);
+}
+
 .btn.danger {
   background: var(--red-soft);
   border-color: color-mix(in srgb, var(--red) 35%, transparent);
@@ -764,6 +768,10 @@ pre.po-pre {
   padding: 12px 15px;
   background: var(--group-soft, var(--surface-2));
   cursor: pointer;
+}
+
+[data-theme="dark"] .tree-group-head {
+  background: color-mix(in srgb, var(--group) 24%, var(--surface));
 }
 
 .tree-nodes {

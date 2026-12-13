@@ -170,20 +170,22 @@ function mountServer(ctx, spec) {
     });
 }
 
-function admitted(verdict) {
-  return !(verdict !== null && typeof verdict === "object" && "rejection" in verdict);
+function isLiveOwner(peer) {
+  return peer?.principal?.kind === "owner" && peer.signal?.aborted !== true;
 }
 
-function checkConnection(scope, req) {
+function checkConnection(scope, req, peer) {
+  // DSH 0.3 authenticates before dispatch. Calling admit() a second time
+  // from our Cordis scope would access connection.authentication without inject.
+  if (peer !== undefined) return isLiveOwner(peer);
+
+  // DSH 0.2 supplies only (req, res). Never grant access without a verifier.
   const conn = scope.get?.("connection");
-  if (!conn) return true;
-  if (typeof conn.requestRejection === "function") {
-    return conn.requestRejection(req) === undefined;
+  if (typeof conn?.admit === "function") {
+    const admission = conn.admit(req);
+    return admission?.rejection === undefined && isLiveOwner(admission?.peer);
   }
-  if (typeof conn.admit === "function") {
-    return admitted(conn.admit(req));
-  }
-  return true;
+  return typeof conn?.requestRejection === "function" && conn.requestRejection(req) === undefined;
 }
 
 async function readJsonBody(req) {
@@ -239,11 +241,6 @@ function mountSidebarRoutes(ctx, specs) {
     }
 
     const serveHtml = (fileName) => async (req, res) => {
-      if (!checkConnection(scope, req)) {
-        res.writeHead(403);
-        res.end("forbidden");
-        return;
-      }
       if (req.method !== "GET" && req.method !== "HEAD") {
         res.writeHead(405);
         res.end();
@@ -266,11 +263,6 @@ function mountSidebarRoutes(ctx, specs) {
     };
 
     const healthHandler = (req, res) => {
-      if (!checkConnection(scope, req)) {
-        res.writeHead(403);
-        res.end("forbidden");
-        return;
-      }
       if (req.method !== "GET" && req.method !== "HEAD") {
         res.writeHead(405);
         res.end();
@@ -282,17 +274,14 @@ function mountSidebarRoutes(ctx, specs) {
         python: specs.python.command,
         node: specs.bridge.command,
         toolLoading: specs.config.toolLoading,
-        skillCount: listBundledSkills(root).length,
-        mcpServers: ctx.get?.("mcpManager")?.list?.() ?? [],
+        skillCount: specs.config.enableSkills ? listBundledSkills(root).length : 0,
+        mcpServers: (ctx.get?.("mcpManager")?.list?.() ?? [])
+          .filter(({ name }) => name === specs.python.serverName || name === specs.bridge.serverName)
+          .map(({ name, status }) => ({ name, status })),
       });
     };
 
     const rpcHandler = async (req, res) => {
-      if (!checkConnection(scope, req)) {
-        res.writeHead(403);
-        res.end("forbidden");
-        return;
-      }
       if (req.method !== "POST") {
         res.writeHead(405);
         res.end();
@@ -350,7 +339,19 @@ function mountSidebarRoutes(ctx, specs) {
       const disposers = [];
       for (const [routePath, handler] of routeTable) {
         try {
-          const off = webServer.register({ kind: "exact", path: routePath, handler });
+          const off = webServer.register({
+            kind: "exact",
+            path: routePath,
+            auth: "required",
+            handler(req, res, peer) {
+              if (!checkConnection(scope, req, peer)) {
+                res.writeHead(403, { "cache-control": "no-store" });
+                res.end("forbidden");
+                return;
+              }
+              return handler(req, res);
+            },
+          });
           if (typeof off === "function") disposers.push(off);
         } catch (err) {
           scope.get?.("logger")?.warn?.(`${PLUGIN_ID}: failed to register route ${routePath}: ${String(err)}`);
@@ -378,7 +379,9 @@ function mountSidebarRoutes(ctx, specs) {
 export function apply(ctx, rawConfig = {}) {
   const specs = buildServerSpecs(rawConfig, root);
 
-  mountServer(ctx, specs.python);
+  // DSH's MCP loader does not filter _meta.ui.visibility. Only the
+  // authenticated sidebar bridge needs the full tool set, including snapshots.
+  mountServer(ctx, { ...specs.python, args: [...specs.python.args, "--model-only"] });
   if (specs.config.enableDesktopBridge) {
     mountServer(ctx, specs.bridge);
   }

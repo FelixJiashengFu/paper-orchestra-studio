@@ -128,6 +128,8 @@ def launch_spec(entry: Dict[str, Any], plat: P.Platform, data_dir: Path) -> Tupl
     env = dict(os.environ)
     env["PAPER_ORCHESTRA_PLUGIN_DATA"] = str(data_dir)
     env["PAPER_ORCHESTRA_DB"] = str(data_dir / "verify.db")
+    # Compare bundle defaults independently of a developer's signed-in CLI or .env.
+    env["PAPER_ORCHESTRA_ENV_FILE"] = str(data_dir / "verify.env")
     for k, v in (entry.get("env") or {}).items():
         env[k] = resolve(str(v), plat, data_dir)
     unresolved = [x for x in command + [str(cwd)] if "${" in x]
@@ -445,7 +447,9 @@ def check_pane_mod(baseline: Dict[str, Any]) -> List[Check]:
 def run(static: bool = False) -> Dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="po-verify-", ignore_cleanup_errors=True) as tmp:
         data_dir = Path(tmp)
-        env = dict(os.environ, PAPER_ORCHESTRA_PLUGIN_DATA=tmp, PAPER_ORCHESTRA_DB=str(data_dir / "verify.db"))
+        (data_dir / "verify.env").touch()
+        env = dict(os.environ, PAPER_ORCHESTRA_PLUGIN_DATA=tmp, PAPER_ORCHESTRA_DB=str(data_dir / "verify.db"),
+                   PAPER_ORCHESTRA_ENV_FILE=str(data_dir / "verify.env"))
         baseline: Dict[str, Any] = {"python": {}, "bridge": {}}
         if not static:
             baseline["python"] = fingerprint([sys.executable, str(P.SHARED_SERVER)], P.SHARED_SERVER.parent, env)

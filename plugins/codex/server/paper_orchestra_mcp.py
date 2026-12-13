@@ -6269,6 +6269,7 @@ def tool_open_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, 
     out = {
         "ok": True,
         "tab": str(args.get("tab") or "overview"),
+        "tool_node_id": str(args.get("tool_node_id") or ""),
         "project_id": str(args.get("project_id") or ""),
         "run_id": str(args.get("run_id") or ""),
         "run_dir": str(args.get("run_dir") or ""),
@@ -6287,7 +6288,7 @@ def tool_open_tool_tree(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, 
     return {
         "ok": True,
         "groupCount": 10,
-        "modelToolCount": len([t for t in TOOLS if not ((t[4] or {}).get("ui", {}).get("visibility") == ["app"])]),
+        "modelToolCount": sum(not _app_only(t[4]) for t in TOOLS),
         "group": str(args.get("group") or ""),
         "search": str(args.get("search") or ""),
         "risk": str(args.get("risk") or "all"),
@@ -6920,6 +6921,7 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
         "Open the native interactive PaperOrchestra Studio Workbench UI (projects, pipeline monitor, Canvas collaboration intervention, Figure Review Bench bbox editor, LaTeX XeLaTeX editor, library, audit/export, skills & safe tools console).",
         _schema({
             "tab": {"type": "string", "enum": ["overview", "projects", "runs", "library", "figures", "latex", "exports", "skills", "tools"]},
+            "tool_node_id": {"type": "string", "description": "Select a tool in the console without executing it."},
             "project_id": {"type": "string"},
             "run_id": {"type": "string"},
             "run_dir": {"type": "string"},
@@ -7145,7 +7147,11 @@ def _write_msg(payload: Dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
-def _handle_request(ctx: RuntimeContext, req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _app_only(meta: Optional[Dict[str, Any]]) -> bool:
+    return (meta or {}).get("ui", {}).get("visibility") == ["app"]
+
+
+def _handle_request(ctx: RuntimeContext, req: Dict[str, Any], *, model_only: bool = False) -> Optional[Dict[str, Any]]:
     req_id = req.get("id")
     method = req.get("method")
     params = req.get("params") or {}
@@ -7176,6 +7182,8 @@ def _handle_request(ctx: RuntimeContext, req: Dict[str, Any]) -> Optional[Dict[s
         if method == "tools/list":
             tools_list = []
             for name, desc, schema, _, meta in TOOLS:
+                if model_only and _app_only(meta):
+                    continue
                 entry: Dict[str, Any] = {"name": name, "description": desc, "inputSchema": schema}
                 if meta:
                     entry["_meta"] = meta
@@ -7185,7 +7193,7 @@ def _handle_request(ctx: RuntimeContext, req: Dict[str, Any]) -> Optional[Dict[s
         if method == "tools/call":
             tname = str(params.get("name") or "")
             targs = params.get("arguments") or {}
-            if tname not in TOOL_MAP:
+            if tname not in TOOL_MAP or (model_only and _app_only(TOOL_MAP[tname][3])):
                 return {
                     "jsonrpc": "2.0",
                     "id": req_id,
@@ -7248,6 +7256,7 @@ def _handle_request(ctx: RuntimeContext, req: Dict[str, Any]) -> Optional[Dict[s
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="PaperOrchestra Studio zero-dependency MCP stdio server")
     parser.add_argument("--self-check", action="store_true", help="Print environment summary and exit")
+    parser.add_argument("--model-only", action="store_true", help="Exclude app-only tools on hosts with a separate UI transport")
     parser.add_argument("--background-job", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.background_job is not None:
@@ -7266,7 +7275,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         res = {
             "server": SERVER_NAME,
             "version": SERVER_VERSION,
-            "tools": len(TOOLS),
+            "tools": sum(not args.model_only or not _app_only(t[4]) for t in TOOLS),
             "resources": len(RESOURCES),
             "prompts": len(PROMPTS),
             "env": tool_check_environment(ctx, {}),
@@ -7284,7 +7293,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             _write_msg({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}})
             continue
         if isinstance(msg, dict):
-            resp = _handle_request(ctx, msg)
+            resp = _handle_request(ctx, msg, model_only=args.model_only)
             if resp is not None:
                 _write_msg(resp)
     return 0

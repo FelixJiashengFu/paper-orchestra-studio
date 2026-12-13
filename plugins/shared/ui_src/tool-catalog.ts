@@ -1,5 +1,9 @@
 import type { ToolNodeMeta } from "./shared-app";
 
+export function operationKey(node: ToolNodeMeta): "sop" | "action" {
+  return node.tool === "po_run_sop" ? "sop" : "action";
+}
+
 export interface ToolGroupMeta {
   id: string;
   title: string;
@@ -88,7 +92,7 @@ export const TOOL_GROUPS: ToolGroupMeta[] = [
     en: "Exports & UI Views",
     color: "#28665a",
     soft: "#e4f2ef",
-    summary: "导出离线交互式 HTML / Word / PDF / Drive，并在 Antigravity 内唤起工作台与工具树。",
+    summary: "导出 HTML、Word 或 PDF，保存到云端硬盘，打开工作台与工具树。",
   },
 ];
 
@@ -107,7 +111,7 @@ export const TOOL_NODES: ToolNodeMeta[] = [
   {
     id: "settings_get", tool: "po_settings_and_setup", action: "get_settings", title: "读取桌面端设置", group: "connection", risk: "read",
     description: "读取 SQLite app_settings 与解析后的后端路径、providers.json 位置和安装脚本。",
-    required: [], workflow: "核对 Desktop 与 Antigravity 是否共享同一套数据库与后端目录。", guardrail: "只读操作。", exampleArgs: { action: "get_settings" },
+    required: [], workflow: "核对桌面应用与插件是否共享数据库和后端目录。", guardrail: "只读操作。", exampleArgs: { action: "get_settings" },
   },
   {
     id: "settings_env", tool: "po_settings_and_setup", action: "env_readiness", title: "20+ 平台就绪矩阵", group: "connection", risk: "read",
@@ -569,12 +573,12 @@ export const TOOL_NODES: ToolNodeMeta[] = [
   },
   {
     id: "ui_wb", tool: "po_open_workbench", title: "打开 PaperOrchestra 实时工作台", group: "exports_ui", risk: "read",
-    description: "在 Antigravity 侧栏 / 全局侧边栏 / 对话内直接渲染交互式 9 页签工作台。",
+    description: "打开论文工作台，可切换项目、运行记录、文献和工具控制台等 9 个页签。",
     required: [], workflow: "需要可视化监控、Canvas 协同干预、圈选图稿或编辑 LaTeX 时随时唤起。", guardrail: "支持空参数 {} 一键打开。", exampleArgs: {},
   },
   {
     id: "ui_tree", tool: "po_open_tool_tree", title: "打开 PaperOrchestra 工具树地图", group: "exports_ui", risk: "read",
-    description: "在 Antigravity 内渲染按 10 大工作组划分的交互式工具导航图与安全规范。",
+    description: "打开工具树，按 10 个工作组查看工具参数和使用注意事项。",
     required: [], workflow: "新手上手或快速查找特定参数/调用链路时打开。", guardrail: "支持空参数 {} 一键打开。", exampleArgs: {},
   },
 ];

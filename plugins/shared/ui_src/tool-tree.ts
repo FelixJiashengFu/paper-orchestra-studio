@@ -5,7 +5,7 @@ import {
   type RiskLevel,
   type ToolNodeMeta,
 } from "./shared-app";
-import { TOOL_GROUPS, TOOL_NODES } from "./tool-catalog";
+import { operationKey, TOOL_GROUPS, TOOL_NODES } from "./tool-catalog";
 
 const bridge = new ServerBridge("PaperOrchestra Tool Tree", "1.5.1");
 
@@ -107,7 +107,7 @@ function render(): void {
             <button class="btn small" id="node-close" type="button">关闭</button>
           </div>
           <div class="btn-row" style="margin-bottom:12px">
-            <span class="mono pill">${esc(sel.tool)}${sel.action ? ` · action="${esc(sel.action)}"` : ""}</span>
+            <span class="mono pill">${esc(sel.tool)}${sel.action ? ` · ${operationKey(sel)}="${esc(sel.action)}"` : ""}</span>
             ${riskPill(sel.risk)}
           </div>
           <div class="field"><label>工具能力</label><div>${esc(sel.description)}</div></div>
@@ -117,7 +117,7 @@ function render(): void {
           <div class="field"><label>参数示例</label><pre class="po-pre">${esc(JSON.stringify(sel.exampleArgs || {}, null, 2))}</pre></div>
           <div class="btn-row" style="margin-top:12px">
             <button class="btn primary" id="node-ask" type="button">${bridge.canSendMessage() ? `让 ${esc(bridge.hostName())} 使用此工具` : "复制调用提示词"}</button>
-            <button class="btn" id="node-ctx" type="button">附加到对话上下文</button>
+            <button class="btn" id="node-ctx" type="button">${bridge.canUpdateContext() ? "附加到对话上下文" : "复制工具说明"}</button>
             <button class="btn" id="node-open-wb" type="button">前往实时工作台控制台</button>
           </div>
         </div>
@@ -131,7 +131,7 @@ function render(): void {
         <div>
           <div class="eyebrow">PAPERORCHESTRA STUDIO × ${esc(bridge.hostName().toUpperCase())}</div>
           <h1>${uniqueTools} 个 MCP 工具 · ${TOOL_NODES.length} 个能力节点地图</h1>
-          <p>复刻 Studio 原生工具树视图：覆盖 10 大科研工作组、后台作业与防冲突保存路径，点击任意节点可查看参数规范或直接委派 ${esc(bridge.hostName())} 执行。</p>
+          <p>点击节点查看参数和示例，${bridge.canSendMessage() ? "交给对话助手处理" : "复制调用提示词"}，或前往控制台手动执行。</p>
         </div>
         <div class="btn-row">
           <button class="btn small" id="expand-all" type="button">全部展开</button>
@@ -227,16 +227,16 @@ function bindEvents(): void {
   const sel = state.selectedId ? TOOL_NODES.find((n) => n.id === state.selectedId) : null;
   if (sel) {
     document.getElementById("node-ask")?.addEventListener("click", async () => {
-      const text = `请帮我调用 \`${sel.tool}\`${sel.action ? `（action="${sel.action}"）` : ""} 完成「${sel.title}」；执行前请结合当前上下文检查必填参数（${sel.required.join(", ") || "无"}）。`;
+      const text = `请帮我调用 \`${sel.tool}\`${sel.action ? `（${operationKey(sel)}="${sel.action}"）` : ""} 完成「${sel.title}」。请在执行前检查必填参数（${sel.required.join(", ") || "无"}）。`;
       await bridge.sendToChat(text);
     });
     document.getElementById("node-ctx")?.addEventListener("click", async () => {
-      const ctxText = `PaperOrchestra 工具参考：${sel.title}\n工具：${sel.tool}${sel.action ? ` (action=${sel.action})` : ""}\n必填参数：${sel.required.join(", ") || "无"}\n安全说明：${sel.guardrail}`;
+      const ctxText = `PaperOrchestra 工具参考：${sel.title}\n工具：${sel.tool}${sel.action ? ` (${operationKey(sel)}=${sel.action})` : ""}\n必填参数：${sel.required.join(", ") || "无"}\n安全说明：${sel.guardrail}`;
       await bridge.attachContext(ctxText);
     });
     document.getElementById("node-open-wb")?.addEventListener("click", async () => {
       try {
-        await bridge.callTool("po_open_workbench", { tab: "tools" });
+        await bridge.callTool("po_open_workbench", { tab: "tools", tool_node_id: sel.id });
         showToast("已请求打开实时工作台工具控制台");
       } catch (e) {
         showToast(String(e), true);
@@ -269,6 +269,7 @@ async function init(): Promise<void> {
   render();
   try {
     await bridge.connect();
+    render();
   } catch (err) {
     showToast(`MCP App 连接异常: ${err}`, true);
   }

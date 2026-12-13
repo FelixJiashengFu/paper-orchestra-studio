@@ -7,7 +7,7 @@ import {
   statusPillHtml,
   type ToolNodeMeta,
 } from "./shared-app";
-import { TOOL_GROUPS, TOOL_NODES } from "./tool-catalog";
+import { operationKey, TOOL_GROUPS, TOOL_NODES } from "./tool-catalog";
 
 type TabId =
   | "overview"
@@ -295,11 +295,20 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: string }> = [
   { id: "tools", label: "工具控制台", icon: `<path d="M14 6a4 4 0 1 0-4 4L4 16a3 3 0 0 0 4 4l6-6a4 4 0 0 0 4-4z"/>` },
 ];
 
+function selectTool(id: unknown): void {
+  const node = TOOL_NODES.find((n) => n.id === id);
+  if (!node) return;
+  state.selectedToolId = node.id;
+  state.toolArgsText = JSON.stringify(node.exampleArgs || {}, null, 2);
+  state.toolOutput = "";
+}
+
 function applySnapshot(data: Record<string, any>): void {
   const snap = (data.snapshot && typeof data.snapshot === "object" ? data.snapshot : data) as Record<string, any>;
   state.snapshot = snap;
   if (typeof data.tab === "string" && NAV_ITEMS.some((n) => n.id === data.tab)) {
     state.tab = data.tab as TabId;
+    if (data.tab === "tools") selectTool(data.tool_node_id);
   }
   if (typeof data.notice === "string" && data.notice) state.notice = data.notice;
   const projects: any[] = snap.projects || [];
@@ -391,7 +400,7 @@ function renderOverview(): string {
   return `
     <div class="page-head">
       <div>
-        <div class="eyebrow">LIVE ORCHESTRATION · ANTIGRAVITY STUDIO</div>
+        <div class="eyebrow">PAPERORCHESTRA STUDIO × ${esc(bridge.hostName().toUpperCase())}</div>
         <h1>把论文流水线变成可实时干预的控制台</h1>
         <p>实时读取本机 PaperOrchestra 项目、运行阶段、后台作业与产物；任何环节不满意，直接在此生成并发送结构化干预指令。</p>
       </div>
@@ -436,7 +445,7 @@ function renderOverview(): string {
 
     <div class="card">
       <div class="card-head">
-        <div><h3>Canvas 协作干预台</h3><p>复刻 Studio Canvas Console：选预设或输入微调目标，直接下发给 ${esc(bridge.hostName())} 对话。</p></div>
+        <div><h3>Canvas 协作干预台</h3><p>选择预设或输入调整目标，${bridge.canSendMessage() ? "发送到当前对话。" : "复制生成的指令后粘贴到对话。"}</p></div>
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
           <input type="checkbox" id="int-cons" ${state.interventionConservative ? "checked" : ""}> 保守模式（先诊断给方案，不直接改文件/停运行）
         </label>
@@ -1301,7 +1310,7 @@ function renderTools(): string {
     <div class="grid grid-2">
       <div class="card">
         <div class="card-head"><div><h3>选择工具节点</h3></div><input id="tc-search" type="text" placeholder="筛选…" value="${esc(state.toolSearch)}" style="width:180px"></div>
-        <div class="card-body" style="max-height:460px;overflow:auto;display:grid;gap:6px">
+        <div class="card-body" style="max-height:460px;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:6px">
           ${list
             .map(
               (n) => `<button class="tree-node" data-tc-pick="${esc(n.id)}" type="button" style="${n.id === sel.id ? "border-color:var(--green);background:var(--green-soft)" : ""}">
@@ -2378,13 +2387,8 @@ function bindEvents(): void {
   });
   document.querySelectorAll<HTMLElement>("[data-tc-pick]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const found = TOOL_NODES.find((n) => n.id === btn.dataset.tcPick);
-      if (found) {
-        state.selectedToolId = found.id;
-        state.toolArgsText = JSON.stringify(found.exampleArgs || {}, null, 2);
-        state.toolOutput = "";
-        render();
-      }
+      selectTool(btn.dataset.tcPick);
+      render();
     });
   });
   document.getElementById("tc-args")?.addEventListener("input", (ev) => {
@@ -2399,8 +2403,8 @@ function bindEvents(): void {
       return showToast(`参数 JSON 语法错误: ${e}`, true);
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
-        (sel.action && parsed.action !== sel.action)) {
-      return showToast("参数需要是对象，action 必须与所选工具操作一致。请先切换到相应操作。", true);
+        (sel.action && parsed[operationKey(sel)] !== sel.action)) {
+      return showToast(`参数需要是对象，${operationKey(sel)} 必须与所选工具操作一致。请先切换到相应操作。`, true);
     }
     const execNow = async () => {
       try {
@@ -2701,6 +2705,7 @@ async function syncPdfClickToLatex(ev: MouseEvent): Promise<void> {
 async function init(): Promise<void> {
   bridge.onToolInput((args) => {
     if (typeof args.tab === "string" && NAV_ITEMS.some((n) => n.id === args.tab)) state.tab = args.tab as TabId;
+    if (args.tab === "tools") selectTool(args.tool_node_id);
     if (typeof args.project_id === "string") state.selectedProjectId = args.project_id;
     if (typeof args.run_id === "string") state.selectedRunId = args.run_id;
     if (typeof args.run_dir === "string") state.selectedRunDir = args.run_dir;

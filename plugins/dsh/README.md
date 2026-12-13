@@ -19,10 +19,10 @@ Native DeepSeek Harness (`dsh`) bundle for **PaperOrchestra Studio v1.5.1**.
 
 ### From GitHub (DSH Desktop `0.3.0+` / CLI)
 
-In DSH Desktop **Plugins → Install from URL / Git**, or via the DSH profile directory using DSH's package manager:
+In DSH Desktop, open **Plugins** and install from `github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh`. If you use the command line, use the CLI bundled with Desktop. A separate npm installation of `dsh` may refuse to manage the desktop profile. On macOS the bundled command is
 
 ```bash
-dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#path:plugins/dsh"
 ```
 
 *(Note: when installing manually inside `~/.dsh/profiles/desktop`, ensure `"dsh-paper-orchestra-studio"` is listed under `dsh.profile.bundles` in `package.json`, or use DSH Desktop's Plugins UI which handles both automatically.)*
@@ -30,16 +30,18 @@ dsh plugin --profile desktop add "github:FelixJiashengFu/paper-orchestra-studio#
 ### Local Development Install
 
 ```bash
-dsh plugin --profile desktop add "link:/path/to/paper-orchestra-studio/plugins/dsh"
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add "link:/absolute/path/to/paper-orchestra-studio/plugins/dsh"
 ```
 
 ## Smoke Test
 
 After restarting or reloading DSH:
 
-1. Click **PaperOrchestra** in DSH's **left sidebar** to open the interactive Workbench & Tool Tree.
+1. Click **PaperOrchestra** in DSH's **left sidebar**. Check that the Workbench shows your projects, open the Tool Tree and return to the Workbench from a tool card.
 2. Run `/po-status` in chat to verify Python, Node, bundled skills (`19`), sidebar panel state, and `mcpManager` status.
 3. Ask the assistant to run `po_check_environment` (loaded via `mcp__paper_orchestra__load_tools` when `on-demand` is active).
+
+If the panel shows a blank HTTP 400 on DSH 0.3 while both MCP servers are connected, check the installed copy of `lib/index.js`. The WebServer supplies an authenticated owner as the third handler argument. Builds that call `connection.admit(req)` again can fail inside Cordis. Install a build with the owner check and restart Desktop to reload the host plugin. Keep host authentication enabled.
 
 ## Configuration Options
 
@@ -61,6 +63,14 @@ After restarting or reloading DSH:
 | `hostAgent` | `""` | Optional `PO_HOST_AGENT` override (`""` uses `.env`) |
 
 ## Notes
+
+- **Regression tests**: run `npm test` from this directory. For a real Cordis and WebServer test on macOS, use Desktop's own runtime. This creates an isolated host with temporary credentials and a test database.
+
+  ```bash
+  DSH_APP="/Applications/DeepSeek Harness.app/Contents"
+  DSH_RUNTIME_ROOT="$DSH_APP/Resources/app.asar/dsh" ELECTRON_RUN_AS_NODE=1 \
+    "$DSH_APP/MacOS/DeepSeek Harness" test/desktop.test.mjs
+  ```
 
 - **Credentials**: DSH scrubs `*KEY*/*SECRET*/*TOKEN*` variables from stdio child environments, which does not affect PaperOrchestra because the backend reads keys from `paper-orchestra/.env`.
 - **Chat vs Sidebar UI**: `po_ui_snapshot` is reserved for the embedded left-sidebar Workbench/Tool Tree UI (`po_*` chat calls should use normal model tools).
