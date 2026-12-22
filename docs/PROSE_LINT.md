@@ -16,6 +16,8 @@
 
 | 规则 | 可能匹配 | 作者需核对 |
 | --- | --- | --- |
+| LongLeadIn | it is worth noting that、值得注意的是 | 是否能直接写出观察结果，保留必要限定 |
+| GenericOpening | as is well known、众所周知 | 是否可以用问题和已有方法的局限开头 |
 | Placeholder | TODO、待补充 | 缺失的是实验数据、出处，还是仍未处理的编辑标记 |
 | Overclaim | clearly proves、完全证明 | 证据是否支持结论的确定程度与范围 |
 | Novelty | for the first time、首次报道 | 相关领域的检索范围和更早的工作 |

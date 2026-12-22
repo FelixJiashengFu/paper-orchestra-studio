@@ -59,8 +59,12 @@ import {
 } from "../types";
 import { ResearchPreferencesSection, SshComputeHostsSection } from "./ComputeAndMemoryPanels";
 import "./settings.css";
+import { AGENTS } from "../writing/review";
+import type { Jump } from "../writing/MaterialEditor";
 
 interface SettingsViewProps {
+  onPending: (pending: boolean) => void;
+  jump?: Jump;
   onEnvUpdated: () => Promise<void>;
   onToast: (msg: string, isError?: boolean) => void;
 }
@@ -139,6 +143,8 @@ const STATIC_CLAIMS: Record<string, string> = (() => {
     map[p.defaultModelEnv] = p.label;
   }
   map[GEMINI_BASE_URL_ENV] = "Google · Gemini";
+  map.PO_HOST_AGENT = "本机订阅";
+  map.PO_HOST_AGENT_STRICT = "本机订阅";
   for (const t of PIPELINE_TASKS) map[taskModelEnv(t.id)] = "路由 · 按任务指定";
   return map;
 })();
@@ -442,7 +448,8 @@ const IS_MAC =
 // Component
 // ---------------------------------------------------------------------------
 
-export function SettingsView({ onEnvUpdated, onToast }: SettingsViewProps) {
+export function SettingsView({ onEnvUpdated, onToast, jump, onPending }: SettingsViewProps) {
+  const [preferenceDraft, setPreferenceDraft] = useState(false);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [savedSettings, setSavedSettings] = useState<AppSettings | null>(null);
   /** Managed fields + card-edited extraEnv keys only. */
@@ -483,6 +490,21 @@ export function SettingsView({ onEnvUpdated, onToast }: SettingsViewProps) {
   }
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const handledJump = useRef<Jump | null>(null);
+
+  useEffect(() => {
+    if (!settings || !jump || handledJump.current === jump) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(domId(jump.target));
+      if (!target) return;
+      handledJump.current = jump;
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+      setActiveNav(jump.target);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [settings, jump]);
 
   function applyLoadedEnv(raw: EnvSecretsConfig, keepOrderFrom?: ScholarSourceId[]) {
     const full = normalizeEnv(raw);
@@ -541,6 +563,9 @@ export function SettingsView({ onEnvUpdated, onToast }: SettingsViewProps) {
   }, [composed, savedEnv, settings, savedSettings]);
 
   const changeSet = useMemo(() => new Set(changes), [changes]);
+  useEffect(() => {
+    onPending(Boolean(settings && (changes.length > 0 || preferenceDraft)));
+  }, [settings, changes.length, preferenceDraft, onPending]);
 
   const rowKeySet = useMemo(() => new Set(rows.map((r) => r.key.trim())), [rows]);
 
@@ -905,6 +930,8 @@ export function SettingsView({ onEnvUpdated, onToast }: SettingsViewProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented || rootRef.current?.closest("[hidden]") ||
+          document.querySelector('dialog[open], [aria-modal="true"]')) return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         saveRef.current();
@@ -1222,8 +1249,37 @@ export function SettingsView({ onEnvUpdated, onToast }: SettingsViewProps) {
             id="models"
             num="02"
             title="模型服务"
-            description="填写任意一个平台的密钥即可开始；可以同时配置多个，并在工作台里用「平台:模型名」指定。"
+            description="选择已经登录的本机订阅工具，或在下方配置 API 和本地模型。保存后供后续运行使用。"
           >
+            <SubSection id="models-agent" title="本机订阅" hint="只检查本机设置。开始生成后才会使用额度。">
+              <div className="agent-choice">
+                <label className="field">写作方式
+                  <select className="select" value={envCfg.extraEnv.PO_HOST_AGENT ?? ""}
+                    onChange={(e) => setExtra("PO_HOST_AGENT", e.target.value)}>
+                    <option value="">使用 API 或本地模型</option>
+                    {Object.entries(AGENTS).filter(([id]) => id !== "custom").map(([id, name]) => (
+                      <option key={id} value={id}>{name}</option>
+                    ))}
+                    {envCfg.extraEnv.PO_HOST_AGENT && (!Object.prototype.hasOwnProperty.call(AGENTS, envCfg.extraEnv.PO_HOST_AGENT)
+                      || envCfg.extraEnv.PO_HOST_AGENT === "custom") &&
+                      <option value={envCfg.extraEnv.PO_HOST_AGENT}>保留已有设置（{envCfg.extraEnv.PO_HOST_AGENT}）</option>}
+                  </select>
+                </label>
+                {envCfg.extraEnv.PO_HOST_AGENT &&
+                  <label className="field">指定不同模型时
+                    <select className="select"
+                      value={/^(0|off|false|no)$/i.test(envCfg.extraEnv.PO_HOST_AGENT_STRICT ?? "") ? "0" : "1"}
+                      onChange={(e) => setExtra("PO_HOST_AGENT_STRICT", e.target.value)}>
+                      <option value="1">优先由订阅工具处理全部写作步骤</option>
+                      <option value="0">允许分步指定其他模型（可能产生 API 费用）</option>
+                    </select>
+                  </label>}
+              </div>
+              {envCfg.extraEnv.PO_HOST_AGENT && <p className="hint">
+                请先安装并登录对应 CLI。订阅模式保留已有图表，会跳过依赖页面截图的评审。
+                {envCfg.extraEnv.PO_HOST_AGENT === "auto" && "自动选择找不到可用 CLI 时，会尝试其他模型配置。"}
+              </p>}
+            </SubSection>
             <SubSection id="models-official" title="官方接口" hint="原生支持的四家，独立字段保存。">
               <div className="st-ogrid">
                 {OFFICIAL_PROVIDERS.map((p) => (
@@ -1989,7 +2045,7 @@ export function SettingsView({ onEnvUpdated, onToast }: SettingsViewProps) {
             title="研究偏好与长期记忆"
             description="配置默认输出语言、GB/T 7714 等引文格式及课题组长期记忆，自动注入论文流水线与科研 SOP。"
           >
-            <ResearchPreferencesSection onToast={onToast} />
+            <ResearchPreferencesSection onToast={onToast} onPending={setPreferenceDraft} />
           </Section>
 
           {/* ---------------- h) remote SSH / GPU compute hosts ---------------- */}
@@ -2680,7 +2736,7 @@ function ProviderCheckTable({
   if (configured.length === 0) {
     return (
       <p className="hint">
-        没有已配置的模型平台。请先在「模型服务」中填写密钥并保存。
+        暂无可测试的 API 平台。使用订阅时，请在对应的 CLI 中登录。
         {others > 0 && `（检测脚本识别了 ${others} 个未配置的平台。）`}
       </p>
     );

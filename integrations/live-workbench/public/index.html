@@ -225,6 +225,8 @@
     .toast-stack { position: fixed; right: 20px; bottom: 20px; z-index: 100; display: grid; gap: 8px; width: min(380px, calc(100vw - 40px)); }
     .toast { padding: 12px 14px; color: var(--hero-text); background: var(--hero); border: 1px solid rgba(255,255,255,.12); border-radius: 9px; box-shadow: var(--shadow); font-size: 12px; overflow-wrap: anywhere; }
     .toast.error { color: var(--red); background: var(--red-soft); border-color: var(--red); }
+    .toast { display:flex; align-items:center; justify-content:space-between; gap:8px; max-height:min(25vh,165px); overflow:auto; }
+    .toast button { height:30px; width:30px; flex:none; background:transparent; border:0; color:inherit; font-size:19px; }
     .agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .agent-actions .select { width: auto; min-height: 36px; }
     .agent-forms { display: grid; gap: 12px; }
@@ -301,6 +303,31 @@
       .tool-entry { grid-template-columns: 1fr; }
       .tool-badges { justify-content: start; }
       .intervention-bar .label { flex-basis: 100%; }
+    }
+    .project-filter input { width: min(100%, 320px); }
+    .project-filter h2, .project-controls h2 { font-size: 17px; margin: 0; }
+    .project-controls, .project-filter { flex-wrap: wrap; }
+    .project-list-wrap { max-height: 320px; overflow: auto; }
+    .draft-buttons { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; }
+    #writing-project { scroll-margin-top: 90px; }
+    #writing-project .textarea { font-size: 15px; line-height: 1.8; min-height: 240px; }
+    #writing-project .draft-warning { font-weight: 600; color: var(--amber); }
+    .draft-models { margin-block: 14px; }
+    .draft-models summary { padding-block: 8px; cursor: pointer; font-weight: 600; color: var(--primary); }
+    .draft-confirm { display: flex; align-items: center; gap: 8px; padding-block: 12px; }
+    .draft-confirm input { width: 18px; height: 18px; }
+    @media (max-width: 720px) {
+      .project-list-wrap table { display: block; width: 100%; min-width: 0; }
+      #project-list { display: block; }
+      .project-list-wrap thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+      #project-list tr { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: 12px; gap: 4px 10px; border-bottom: 1px solid var(--line); }
+      #project-list tr td { grid-column: 1; padding: 0; border: 0; overflow-wrap: anywhere; white-space: normal; }
+      #project-list tr td:nth-child(2) { font-size: 13px; }
+      #project-list tr td:nth-child(5) { display: none; }
+      #project-list tr td:nth-child(6) { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+      #project-list tr td .btn { min-height: 40px; }
+      #writing-project .form-grid { grid-template-columns: minmax(0,1fr); }
+      .draft-buttons { justify-content: flex-start; }
     }
     @media print {
       .sidebar, .topbar-actions, .intervention-bar, .toast-stack { display: none !important; }
@@ -420,6 +447,9 @@
       projectRequest: null,
       selectedRunId: null,
       projectDetail: null,
+      projectDrafts: new Map(),
+      projectSaves: new Set(),
+      projectQuery: "",
       runDetail: null,
       runRequest: null,
       runQuery: "",
@@ -497,9 +527,18 @@
     function toast(message, error = false) {
       const node = document.createElement("div");
       node.className = `toast${error ? " error" : ""}`;
-      node.textContent = message;
-      $("#toast-stack").append(node);
-      setTimeout(() => node.remove(), error ? 8000 : 4500);
+      node.setAttribute("role",error ? "alert" : "status");
+      const text = document.createElement("span");
+      text.textContent = message;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.setAttribute("aria-label","关闭提示");
+      close.textContent = "×";
+      close.addEventListener("click",()=>node.remove());
+      node.append(text,close);
+      $("#toast-stack").replaceChildren(node);
+      const timer=setTimeout(() => node.remove(),error?8000:3500);
+      node.addEventListener("focusin",()=>clearTimeout(timer));
     }
 
     async function api(path, options = {}) {
@@ -647,7 +686,9 @@
             <div class="stage-track">${stages.map((stage, index) => `<div class="stage ${index < currentIndex ? "done" : index === currentIndex ? "current" : ""}" ${index === currentIndex ? 'aria-current="step"' : ""}>${stage.label}</div>`).join("")}</div>
           </article>
           <div class="intervention-bar">
-            <span class="label">对这个环节不满意？</span>
+            <span class="label">${run.status==="running" ? "正在生成" : run.status==="succeeded"?"复核这次成果":"处理本次运行"}</span>
+            ${["failed","cancelled","stopped"].includes(run.status)?'<button class="btn small primary" data-action="resume-run" type="button">从断点继续</button>':""}
+            ${run.status==="succeeded"?'<button class="btn small primary" data-action="copy-pdf" type="button">导出 PDF</button>':""}
             <button class="btn small" data-action="view-logs" type="button">查看日志</button>
             <button class="btn small" data-action="edit-project" type="button">修改项目参数</button>
             <button class="btn small" data-action="redo" type="button">生成重做指令</button>
@@ -1018,13 +1059,40 @@
       }).join("")}</div>`;
     }
 
+    const projectFields = {
+      title: ["project-title", "论文题目"], templateName: ["project-template", "投稿模板"],
+      writerModel: ["project-writer", "写作模型"], reflectionModel: ["project-reflection", "审阅模型"],
+      ideaMarkdown: ["project-idea", "研究思路"], experimentalLogMarkdown: ["project-log", "实验记录"]
+    };
+    const standardVenues = [
+      ["cvpr2025","CVPR 2025"], ["iclr2025","ICLR 2025"], ["neurips2026","NeurIPS 2026"],
+      ["icml2026","ICML 2026"], ["aaai2027","AAAI 2027"], ["acl","ACL / ARR"],
+      ["ieee-conference","IEEE 会议"], ["acm-sigconf","ACM 会议"],
+      ["journal-acs-jctc-jpc-jcim","ACS · JCTC / JPC / JCIM"], ["journal-aip-jcp","AIP · J. Chem. Phys."],
+      ["journal-rsc-pccp","RSC · PCCP"], ["journal-elsevier-commatsci","Comput. Mater. Sci."],
+      ["journal-npj-compmater","npj Computational Materials"], ["journal-nature","Nature"],
+      ["journal-nature-methods","Nature Methods"], ["journal-nature-biotech","Nature Biotechnology"],
+      ["journal-chinese-gb7714","中文期刊 · GB/T 7714"], ["math-modeling-mcm","美赛 MCM/ICM"],
+      ["math-modeling-cumcm","国赛 CUMCM / 电工杯"]
+    ];
+    function venueNames() {
+      const names = new Map(standardVenues);
+      for (const p of state.snapshot?.projects || []) if (p.templateName && !names.has(p.templateName)) names.set(p.templateName,p.templateName);
+      return names;
+    }
+    function venueChoices() {
+      return [...venueNames()].map(([id,name])=>`<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`).join("");
+    }
+
     function renderProjects() {
       const detail = state.projectDetail;
       return `
         <div class="page-heading"><div><h1>项目与研究材料</h1><p>整理研究想法、实验记录与写作配置。</p></div><button class="btn primary" id="new-project-button" type="button">新建项目</button></div>
         <section class="card">
-          <div class="card-head"><div><h3>全部项目</h3><p id="project-count"></p></div></div>
-          <div class="table-wrap" role="region" aria-label="项目列表" tabindex="0"><table><thead><tr><th>项目</th><th>模板</th><th>运行</th><th>最近状态</th><th>更新</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="project-list"></tbody></table></div>
+          <div class="card-head project-filter"><div><h2>全部项目</h2><p id="project-count"></p></div>
+            <input type="search" class="input" aria-label="搜索论文题目或模板" id="project-search" value="${escapeHtml(state.projectQuery)}" placeholder="搜索论文题目或模板">
+          </div>
+          <div class="table-wrap project-list-wrap" role="region" aria-label="项目列表" tabindex="0"><table><thead><tr><th>项目</th><th>模板</th><th>运行</th><th>最近状态</th><th>更新</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="project-list"></tbody></table></div>
         </section>
         ${detail ? renderProjectDetail(detail) : ""}`;
     }
@@ -1056,27 +1124,83 @@
     }
 
     function updateProjects() {
-      const projects = state.snapshot.projects || [];
-      $("#project-count").textContent = `${projects.length} 个项目`;
-      updateRegion("#project-list", projects.map(project =>
-        `<tr><td><span class="row-title">${escapeHtml(project.title)}</span><span class="row-sub">${escapeHtml(project.id)}</span></td><td class="mono">${escapeHtml(project.templateName)}</td><td>${project.runCount}</td><td>${statusPill(project.lastRunStatus)}</td><td>${formatDate(project.updatedAt)}</td><td><button class="btn small" data-project="${escapeHtml(project.id)}" type="button">打开</button></td></tr>`
-      ).join("") || '<tr><td colspan="6"><div class="empty">暂无项目</div></td></tr>');
+      const names = venueNames();
+      const query = state.projectQuery.trim().toLocaleLowerCase();
+      const projects = (state.snapshot.projects || []).filter(p =>
+        [p.title, p.templateName, names.get(p.templateName)].some(value => String(value||"").toLocaleLowerCase().includes(query))
+      );
+      $("#project-count").textContent = `${projects.length} 个项目${state.projectDrafts.size ? "，"+state.projectDrafts.size+" 份草稿未保存" : ""}`;
+      updateRegion("#project-list", projects.map(project => `<tr>
+        <td><span class="row-title">${escapeHtml(project.title)}</span>
+          ${state.projectDrafts.has(project.id)?'<span class="pill warning">未保存</span>':""}</td>
+        <td>${escapeHtml(names.get(project.templateName)||project.templateName)}</td>
+        <td>${Number(project.runCount)||0} 次运行</td><td>${project.lastRunStatus ? statusPill(project.lastRunStatus) : "草稿"}</td>
+        <td>${formatDate(project.updatedAt)}</td><td><button class="btn small" data-project="${escapeHtml(project.id)}" type="button"
+          aria-label="打开项目 ${escapeHtml(project.title)}">打开</button></td></tr>`
+      ).join("") || `<tr><td colspan="6"><div class="empty">${query ? "没有匹配的项目。试试其他题目或模板。" : "还没有项目。新建项目后可以在这里接着写。"}</div></td></tr>`);
+      projectStatus();
     }
 
-    function renderProjectDetail(project) {
+    function projectStatus() {
+      const project = state.projectDetail;
+      if (!project || !$("#draft-state")) return;
+      const draft = state.projectDrafts.get(project.id);
+      const latest = state.snapshot.projects?.find(p=>p.id===project.id);
+      const stale = draft && (draft.base.updatedAt !== project.updatedAt || (latest && latest.updatedAt !== draft.base.updatedAt));
+      const saving = state.projectSaves.has(project.id);
+      $("#draft-state").textContent = saving ? "正在保存…" : stale ? "其他窗口有新修改。请先复制草稿，再重新载入。"
+        : draft ? "修改暂存在当前标签页，关闭前请保存。" : "已保存到本机";
+      $("#draft-state").classList.toggle("draft-warning", Boolean(draft));
+      $("#project-reload").textContent = draft ? "放弃修改并重新读取" : "重新读取";
+      $("#project-save").disabled = !draft || Boolean(stale) || saving;
+      $("#project-reload").disabled = saving;
+      $("#project-start-run").disabled = Boolean(draft) || saving || latest?.lastRunStatus === "running";
+      $("#project-start-run").title = draft ? "请先保存修改，生成将使用已保存的材料。" : "";
+      $("#project-start-run").textContent = latest?.lastRunStatus === "running" ? "正在生成" : "检查并生成";
+      for (const [id] of Object.values(projectFields)) $("#"+id).readOnly = saving || $("#"+id).dataset.masked==="true";
+    }
+
+    function editMaterial(project, field, input) {
+      if (input.readOnly) return;
+      const previous = state.projectDrafts.get(project.id);
+      const base = previous?.base || project;
+      const changes = {...previous?.changes};
+      if (input.value === String(base[field] || "").replace(/\r\n?/g,"\n")) delete changes[field];
+      else changes[field] = input.value;
+      if (Object.keys(changes).length) state.projectDrafts.set(project.id,{base,changes});
+      else state.projectDrafts.delete(project.id);
+      if (Boolean(previous)!==Boolean(Object.keys(changes).length)) updateProjects();
+      else projectStatus();
+    }
+
+    function renderProjectDetail(saved) {
+      const draft = state.projectDrafts.get(saved.id);
+      const project = draft ? {...draft.base,...draft.changes} : saved;
       return `
-        <section class="card">
-          <div class="card-head"><div><h3>${escapeHtml(project.title)}</h3><p class="mono">${escapeHtml(project.id)}</p></div><div><button class="btn small" id="project-open-studio" type="button">在 Studio 中打开</button> <button class="btn small primary" id="project-start-run" type="button">开始新运行</button></div></div>
-          <div class="card-body">
-            <div class="form-grid">
-              <div class="field"><label for="project-title">标题</label><input class="input" id="project-title" value="${escapeHtml(project.title)}"></div>
-              <div class="field"><label for="project-template">模板 ID</label><input class="input mono" id="project-template" value="${escapeHtml(project.templateName)}"></div>
-              <div class="field"><label for="project-writer">写作模型</label><input class="input" id="project-writer" value="${escapeHtml(project.writerModel || "auto")}"></div>
-              <div class="field"><label for="project-reflection">反思模型</label><input class="input" id="project-reflection" value="${escapeHtml(project.reflectionModel || "auto")}"></div>
-              <div class="field span-2"><label for="project-idea">研究想法</label><textarea class="textarea" id="project-idea" rows="8">${escapeHtml(project.ideaMarkdown || "")}</textarea></div>
-              <div class="field span-2"><label for="project-log">实验记录</label><textarea class="textarea" id="project-log" rows="10">${escapeHtml(project.experimentalLogMarkdown || "")}</textarea></div>
+        <section class="card" id="writing-project">
+          <div class="card-head project-controls"><div><h2>${escapeHtml(project.title)}</h2><p id="draft-state" role="status"></p></div>
+            <div class="draft-buttons">
+              <button class="btn small" id="project-open-studio" type="button">打开桌面工作台</button>
+              <button class="btn small primary" id="project-start-run" type="button">检查并生成</button>
             </div>
-            <div style="display:flex;justify-content:end;gap:8px;margin-top:14px"><button class="btn" id="project-reload" type="button">重新读取</button><button class="btn primary" id="project-save" type="button">保存修改</button></div>
+          </div>
+          <div class="card-body">
+            <datalist id="known-venues">${venueChoices()}</datalist>
+            <div class="form-grid">
+              <div class="field"><label for="project-title">论文题目</label><input class="input" id="project-title" value="${escapeHtml(project.title)}"></div>
+              <div class="field"><label for="project-template">投稿模板</label><input class="input" list="known-venues" id="project-template" value="${escapeHtml(project.templateName)}"></div>
+              <div class="field"><label for="project-idea">研究思路</label><textarea class="textarea" id="project-idea" rows="10" placeholder="先写下研究问题和验证思路。">${escapeHtml(project.ideaMarkdown || "")}</textarea></div>
+              <div class="field"><label for="project-log">实验记录</label><textarea class="textarea" id="project-log" rows="10" placeholder="记录条件、对照和观察结果。">${escapeHtml(project.experimentalLogMarkdown || "")}</textarea></div>
+            </div>
+            <details class="draft-models"><summary>模型设置</summary>
+              <div class="form-grid">
+                <div class="field"><label for="project-writer">写作模型</label><input class="input" id="project-writer" value="${escapeHtml(project.writerModel || "auto")}"></div>
+                <div class="field"><label for="project-reflection">审阅模型</label><input class="input" id="project-reflection" value="${escapeHtml(project.reflectionModel || "auto")}"></div>
+              </div>
+            </details>
+            <div class="draft-buttons"><button class="btn" id="project-copy" type="button">查看文字副本</button>
+              <button class="btn" id="project-reload" type="button">重新读取</button>
+              <button class="btn primary" id="project-save" type="button">保存修改</button></div>
           </div>
         </section>`;
     }
@@ -1302,8 +1426,34 @@
       $("#run-status")?.addEventListener("change", event => { state.runStatus = event.target.value; updateRuns(); });
       $("#new-project-button")?.addEventListener("click", openNewProject);
       $("#project-open-studio")?.addEventListener("click", () => executeTool("open_studio", { tab: "workspace" }, { skipConfirm: true }));
-      $("#project-start-run")?.addEventListener("click", () => state.projectDetail && executeTool("start_run", { projectId: state.projectDetail.id }));
-      $("#project-reload")?.addEventListener("click", () => state.projectDetail && openProject(state.projectDetail.id));
+      $("#project-search")?.addEventListener("input", event => {
+        state.projectQuery=event.target.value;
+        updateProjects();
+      });
+      if ($("#writing-project") && state.projectDetail) {
+        const project = state.projectDetail;
+        let masked = false;
+        for (const [key,[id]] of Object.entries(projectFields)) {
+          const input = $("#"+id);
+          if (input.value.includes("***REDACTED***")) {
+            input.dataset.masked = "true";
+            masked = true;
+          }
+          input.addEventListener("input",()=>editMaterial(project,key,input));
+        }
+        if (masked) $("#writing-project .card-body").insertAdjacentHTML("afterbegin",
+          '<p class="draft-warning">部分字段含有被遮盖的内容，仅供预览。请在桌面应用中编辑这些字段。</p>');
+        $("#project-start-run").addEventListener("click",()=>startProject(project));
+        $("#project-reload").addEventListener("click",()=>{
+          if (!state.projectDrafts.has(project.id) || confirm("放弃此项目未保存的修改，重新读取本机版本？"))
+            void openProject(project.id,true);
+        });
+        $("#project-copy").addEventListener("click",()=>{
+          $("#result-title").textContent="当前写作材料";
+          $("#result-output").textContent=Object.values(projectFields).map(([id,label])=>label+"\n"+$("#"+id).value).join("\n\n");
+          $("#result-dialog").showModal();
+        });
+      }
       $("#project-save")?.addEventListener("click", saveProject);
       $("#library-refresh")?.addEventListener("click", loadLibrary);
       $("#library-search-form")?.addEventListener("submit", searchLibrary);
@@ -1371,10 +1521,11 @@
       const readOnly = tool?.annotations?.readOnlyHint === true || name === "open_studio";
       const destructive = tool?.annotations?.destructiveHint === true;
       if (!readOnly && !options.skipConfirm) {
-        const ok = await confirmAction(name, destructive, args);
+        const ok = await confirmAction(name, destructive, args, options.summary);
         if (!ok) return null;
       }
       try {
+        if (options.beforeSend && !(await options.beforeSend())) return null;
         const result = await api("/api/tool", {
           method: "POST",
           body: { name, args, confirmed: true, confirmation: destructive ? name : undefined, background: options.background === true }
@@ -1383,7 +1534,7 @@
           trackJob(result.result, options.onJobComplete);
           if (options.showResult) showToolResult(name, result.result);
         } else {
-          if (!readOnly) toast(`${name} 已完成`);
+          if (!readOnly) toast(({create_project:"已创建项目",update_project:"修改已保存",start_run:"已启动生成",resume_run:"已继续上次运行",stop_run:"已请求停止运行"})[name] || `${name} 已完成`);
           if (options.showResult) showToolResult(name, result.result);
         }
         if (!readOnly || options.forceRefresh) void refreshSnapshot();
@@ -1400,50 +1551,113 @@
       if (!$("#result-dialog").open) $("#result-dialog").showModal();
     }
 
-    function confirmAction(name, destructive, args) {
+    function confirmAction(name, destructive, args, summary) {
       return new Promise(resolve => {
         state.pendingAction = { name, args, resolve };
-        $("#action-title").textContent = destructive ? "危险操作确认" : "确认执行";
-        $("#action-description").textContent = destructive ? "此操作会改变或恢复 Studio 中的现有状态，请确认目标无误。" : "服务将把此操作发送到本机 PaperOrchestra Studio。";
-        $("#action-body").innerHTML = `<div class="callout ${destructive ? "danger" : "warning"}"><span class="callout-mark">!</span><div><strong class="mono">${escapeHtml(name)}</strong><p>${escapeHtml(JSON.stringify(args, null, 2))}</p></div></div>${destructive ? `<div class="field"><label for="confirm-text">输入 <span class="mono">${escapeHtml(name)}</span> 以确认</label><input class="input mono" id="confirm-text" autocomplete="off"></div>` : `<label class="small" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="confirm-checkbox"> 我已检查参数并确认执行</label>`}`;
-        $("#action-submit").textContent = destructive ? "确认危险操作" : "确认执行";
+        const run = state.snapshot?.runs?.find(r => r.id === args.runId);
+        const info = summary || (run && ({
+          resume_run: {title:"从断点继续？", body:"继续会沿用上次运行的材料快照，可能消耗模型额度。", detail:projectTitle(run.projectId)+" · "+formatDate(run.startedAt), submit:"从断点继续"},
+          stop_run: {title:"停止本次生成？", body:"已生成的文件会保留，之后可以尝试从断点继续。", detail:projectTitle(run.projectId)+" · "+formatDate(run.startedAt), submit:"停止运行"},
+        })[name]);
+        state.pendingAction.destructive = destructive;
+        $("#action-form").dataset.mode = "confirm";
+        $("#action-title").textContent = destructive ? "危险操作确认" : info?.title || "确认执行";
+        $("#action-description").textContent = info?.body || (destructive ? "此操作会改变或恢复 Studio 中的现有状态，请确认目标无误。" : "服务将把此操作发送到本机 PaperOrchestra Studio。");
+        const explanation = info ? `<p>${escapeHtml(info.detail)}</p>` :
+          `<strong class="mono">${escapeHtml(name)}</strong><p>${escapeHtml(JSON.stringify(args, null, 2))}</p>`;
+        $("#action-body").innerHTML = `<div class="callout ${destructive ? "danger" : "warning"}"><div>${explanation}</div></div>
+          ${destructive ? `<div class="field"><label for="confirm-text">输入 <span class="mono">${escapeHtml(name)}</span> 以确认</label><input class="input mono" id="confirm-text" autocomplete="off"></div>` :
+          `<label class="small draft-confirm"><input type="checkbox" id="confirm-checkbox"> 我已核对本次操作</label>`}`;
+        $("#action-submit").textContent = destructive ? "确认危险操作" : info?.submit || "确认执行";
         $("#action-dialog").showModal();
         setTimeout(() => (destructive ? $("#confirm-text") : $("#confirm-checkbox"))?.focus(), 30);
       });
     }
 
     function closeAction(ok) {
+      $("#action-form").dataset.mode = "";
       const pending = state.pendingAction;
       state.pendingAction = null;
       $("#action-dialog").close();
       pending?.resolve(ok);
     }
 
-    async function openProject(id) {
+    async function openProject(id, discard=false) {
       if (!id) return;
       const request = { id };
       state.projectRequest = request;
+      const oldDraft = state.projectDrafts.get(id);
       const result = await executeTool("get_project", { id }, { skipConfirm: true });
       if (!result || state.projectRequest !== request) return;
-      state.projectDetail = result;
-      if (state.tab === "projects") render();
+      if (discard && state.projectDrafts.get(id) === oldDraft) state.projectDrafts.delete(id);
+      state.projectDetail = result.project || result;
+      if (state.tab === "projects") {
+        render();
+        $("#writing-project")?.scrollIntoView({block:"start"});
+        $("#project-idea")?.focus({preventScroll:true});
+      }
     }
 
     async function saveProject() {
       const project = state.projectDetail;
-      if (!project) return;
-      const patch = {
-        title: $("#project-title").value.trim(),
-        templateName: $("#project-template").value.trim(),
-        writerModel: $("#project-writer").value.trim(),
-        reflectionModel: $("#project-reflection").value.trim(),
-        ideaMarkdown: $("#project-idea").value,
-        experimentalLogMarkdown: $("#project-log").value
-      };
-      const result = await executeTool("update_project", { id: project.id, expectedUpdatedAt: project.updatedAt, patch });
-      if (result && state.projectDetail?.id === project.id) {
-        state.projectDetail = result.project || result;
-        if (state.tab === "projects") render();
+      const draft = project && state.projectDrafts.get(project.id);
+      if (!draft || state.projectSaves.has(project.id) || $("#project-save")?.disabled) return;
+      const patch = { ...draft.changes };
+      for (const key of ["title","templateName","writerModel","reflectionModel"]) {
+        if (key in patch) {
+          patch[key]=patch[key].trim();
+          if (!patch[key]) return toast("请填写"+projectFields[key][1]+"。",true);
+        }
+      }
+      const fields = Object.entries(patch).map(([key,value]) => {
+        const label=projectFields[key][1];
+        return key.endsWith("Markdown") ? `${label}（${value.length ? value.length+" 字符" : "将清空"}）` : label;
+      });
+      state.projectSaves.add(project.id);
+      projectStatus();
+      try {
+        const result = await executeTool("update_project", {
+          id: project.id, expectedUpdatedAt: draft.base.updatedAt, patch
+        }, {summary:{
+          title:"保存这次修改？", body:`「${project.title}」的其他内容会保留。${fields.some(x=>x.includes("将清空"))?"请确认确实要清空相应栏位。":""}`,
+          detail:"本次更新 "+fields.join("、"), submit:"保存修改"
+        }});
+        if (!result) return;
+        if (state.projectDrafts.get(project.id)===draft) state.projectDrafts.delete(project.id);
+        if (state.projectDetail?.id === project.id) {
+          state.projectDetail = result.project || result;
+          if (state.tab === "projects") render();
+        }
+      } finally {
+        state.projectSaves.delete(project.id);
+        if (state.tab==="projects") updateProjects();
+      }
+    }
+
+    async function startProject(project) {
+      if (state.projectDrafts.has(project.id)) return toast("请先保存修改。",true);
+      for (const key of ["ideaMarkdown","experimentalLogMarkdown"]) {
+        const text=project[key]||"";
+        if (!text.trim() || text.includes("【待填：")) {
+          $("#"+projectFields[key][0])?.focus();
+          return toast("请补全"+projectFields[key][1]+"，替换或删除待填提示。",true);
+        }
+      }
+      const result = await executeTool("start_run", {projectId:project.id}, {
+        summary:{title:"开始生成论文？", body:"已保存的材料、启用的研究偏好和记忆可能交给所选模型处理，并消耗 API 费用或订阅额度。",
+          detail:`${project.title} · ${venueNames().get(project.templateName)||project.templateName} · ${project.figures?.length || 0} 个附件`, submit:"开始生成"},
+        beforeSend:async()=>{
+          const latest=await executeTool("get_project",{id:project.id},{skipConfirm:true});
+          if (!latest || (latest.project||latest).updatedAt!==project.updatedAt || state.projectDrafts.has(project.id)) {
+            toast("请先重新读取项目，再确认要使用的材料。",true);
+            return false;
+          }
+          return true;
+        }
+      });
+      if (result?.id) {
+        await refreshSnapshot();
+        openRun(result.id);
       }
     }
 
@@ -1451,7 +1665,7 @@
       state.pendingAction = { name: "create_project", args: null, resolve: null };
       $("#action-title").textContent = "新建研究项目";
       $("#action-description").textContent = "先创建项目，再补充研究想法和实验记录。";
-      $("#action-body").innerHTML = `<div class="field"><label for="new-title">项目标题</label><input class="input" id="new-title" required></div><div class="field" style="margin-top:12px"><label for="new-template">模板 ID</label><input class="input mono" id="new-template" value="journal-chinese-gb7714" required></div>`;
+      $("#action-body").innerHTML = `<div class="field"><label for="new-title">项目标题</label><input class="input" id="new-title" required></div><div class="field" style="margin-top:12px"><label for="new-template">投稿模板（可输入自定义模板名）</label><input class="input mono" list="new-venues" id="new-template" value="journal-chinese-gb7714" required><datalist id="new-venues">${venueChoices()}</datalist></div>`;
       $("#action-submit").textContent = "创建项目";
       $("#action-form").dataset.mode = "new-project";
       $("#action-dialog").showModal();
@@ -1847,9 +2061,13 @@
       if (mode === "new-project") {
         const title = $("#new-title").value.trim();
         const templateName = $("#new-template").value.trim();
+        if (!title || !templateName) {
+          const input = title ? $("#new-template") : $("#new-title");
+          input.value = ""; input.reportValidity(); return;
+        }
         $("#action-form").dataset.mode = "";
         $("#action-dialog").close();
-        const result = await executeTool("create_project", { title, templateName });
+        const result = await executeTool("create_project", { title, templateName }, {skipConfirm:true});
         if (result) await openProject(result.id || result.project?.id);
         return;
       }
@@ -1861,7 +2079,7 @@
         $("#action-dialog").close();
         return;
       }
-      const destructive = $("#action-title").textContent.includes("危险");
+      const destructive = state.pendingAction?.destructive === true;
       const ok = destructive ? $("#confirm-text")?.value === state.pendingAction?.name : $("#confirm-checkbox")?.checked === true;
       if (!ok) return toast(destructive ? "请输入正确的工具名。" : "请先勾选确认。", true);
       closeAction(true);
@@ -1884,12 +2102,17 @@
       await executeTool(tool.name, args, { showResult: true });
     });
     window.addEventListener("beforeunload", event => {
-      if (state.latexDrafts.size) {
+      if (state.latexDrafts.size || state.projectDrafts.size) {
         event.preventDefault();
         event.returnValue = "";
       }
     });
     document.addEventListener("keydown", event => {
+      if (event.isComposing) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="s" && !document.querySelector("dialog[open]")) {
+        const button=$("#project-save") || $("#latex-save");
+        if (button) {event.preventDefault();button.click();}
+      }
       if (event.key === "Escape") {
         if ($("#action-dialog").open) { $("#action-form").dataset.mode = ""; closeAction(false); }
         if ($("#tool-dialog").open) $("#tool-dialog").close();

@@ -12,7 +12,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = process.env.PO_UI_OUT_DIR || path.resolve(HERE, "../ui_dist");
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
-const cssText = ["styles.css", "studio.css"].map(file => fs.readFileSync(path.join(HERE, file), "utf8")).join("\n");
+const cssText = ["styles.css", "studio.css"]
+  .map(file => fs.readFileSync(path.join(HERE, file), "utf8").replace(/\r\n?/g, "\n"))
+  .join("\n");
 
 function buildSingleHtml(entryFile, outFile, title) {
   const result = esbuild.buildSync({
@@ -25,7 +27,7 @@ function buildSingleHtml(entryFile, outFile, title) {
     minify: true,
     nodePaths: [path.join(BUILD_DIR, "node_modules")],
   });
-  const jsText = result.outputFiles[0].text;
+  const jsText = result.outputFiles[0].text.replace(/\r\n?/g, "\n");
   const safeJs = jsText.replace(/<\/script>/gi, "<\\/script>");
   const safeCss = cssText.replace(/<\/style>/gi, "<\\/style>");
 

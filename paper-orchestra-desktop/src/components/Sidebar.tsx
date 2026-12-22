@@ -1,6 +1,8 @@
-import { ChevronRight, Plus, Trash2, X } from "lucide-react";
+import { ChevronRight, Pin, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import type { EnvironmentStatus, NavTab, ProjectSummary } from "../types";
+import { templateLabel, type EnvironmentStatus, type NavTab, type ProjectSummary } from "../types";
+import { prefer, remember } from "../writing/materials";
+import { AGENTS } from "../writing/review";
 import { BrandMark } from "./BrandMark";
 import { SEARCH_ICON, STUDIO_VIEWS, StudioIcon, VIEW_IDS } from "./StudioNavigation";
 
@@ -32,14 +34,24 @@ export function Sidebar({
   runningProjectIds,
 }: SidebarProps) {
   const [query, setQuery] = useState("");
+  const [pins, setPins] = useState(() => new Set(prefer("pinned-projects").split(",").filter(Boolean)));
+
+  function pin(id: string) {
+    const next = new Set(projects.map((p) => p.id).filter((key) => pins.has(key)));
+    if (pins.has(id)) next.delete(id);
+    else next.add(id);
+    setPins(next);
+    remember("pinned-projects", [...next].join(","));
+  }
 
   const filtered = projects.filter((p) =>
-    [p.title, p.templateName].some((value) =>
+    [p.title, p.templateName, templateLabel(p.templateName)].some((value) =>
       value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
     )
-  );
+  ).sort((a, b) => Number(pins.has(b.id)) - Number(pins.has(a.id)) || b.updatedAt.localeCompare(a.updatedAt));
 
   const providerCount = envStatus?.configuredProviders?.length ?? 0;
+  const agent = envStatus?.hostAgent && AGENTS[envStatus.hostAgent];
   /** A broken providers.json makes every run fail, whatever keys are set. */
   const providersJsonBroken = Boolean(envStatus?.providersJsonError);
   const hasModelKey =
@@ -145,10 +157,10 @@ export function Sidebar({
           </div>
         </div>
 
-        <div className="project-list" role="list">
+        <div className="project-list" role={filtered.length ? "list" : undefined} aria-label={filtered.length ? "论文项目" : undefined}>
           {filtered.length === 0 ? (
-            <div className="project-list-empty">
-              {projects.length === 0 ? "还没有项目，点击「新建」开始" : "没有匹配的项目"}
+            <div className="project-list-empty" role="status">
+              {projects.length === 0 ? "新项目会保存在这里" : "没有匹配的项目"}
             </div>
           ) : (
             filtered.map((p) => {
@@ -168,8 +180,8 @@ export function Sidebar({
                   >
                     <span className="project-item-title">{p.title || "未命名项目"}</span>
                     <span className="project-item-meta">
-                      <span className="project-meta-text">
-                        {p.templateName} · {p.runCount} 次运行
+                      <span className="project-meta-text" title={templateLabel(p.templateName)}>
+                        {templateLabel(p.templateName)}
                       </span>
                       {isRunning ? (
                         <span className="project-status is-running">
@@ -180,13 +192,19 @@ export function Sidebar({
                         <span className="project-status is-succeeded">已完成</span>
                       ) : p.lastRunStatus === "failed" ? (
                         <span className="project-status is-failed">失败</span>
-                      ) : null}
+                      ) : <span className="project-status">{p.runCount ? "已停止" : "草稿"}</span>}
                     </span>
                   </button>
                   <button
+                    type="button" className="project-pin-btn" aria-pressed={pins.has(p.id)}
+                    title={pins.has(p.id) ? "取消置顶" : "置顶项目"}
+                    aria-label={`置顶「${p.title}」`} onClick={() => pin(p.id)}
+                  ><Pin size={14} fill={pins.has(p.id) ? "currentColor" : "none"} /></button>
+                  <button
                     type="button"
                     className="project-delete-btn"
-                    title="删除项目"
+                    disabled={isRunning}
+                    title={isRunning ? "请先停止生成" : "删除项目"}
                     aria-label={`删除项目「${p.title}」`}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -243,10 +261,10 @@ export function Sidebar({
             <span className="health-label">
               <span
                 className={`dot ${
-                  checking ? "dot-idle" : providersJsonBroken ? "dot-err" : hasModelKey ? "dot-ok" : "dot-warn"
+                  checking || envCheckFailed ? "dot-idle" : providersJsonBroken ? "dot-err" : agent ? "dot-idle" : hasModelKey ? "dot-ok" : "dot-warn"
                 }`}
               />
-              模型 API
+              写作模型
             </span>
             <span className="health-value">
               {checking
@@ -255,8 +273,10 @@ export function Sidebar({
                 ? "检测失败"
                 : providersJsonBroken
                 ? "providers.json 有误"
+                : agent
+                ? agent
                 : !hasModelKey
-                ? "未配置 API"
+                ? "生成前检查"
                 : providerCount > 0
                 ? `${providerCount} 个服务商`
                 : "已配置"}

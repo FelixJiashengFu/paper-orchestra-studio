@@ -45,7 +45,7 @@ pub async fn dispatch(app: &AppHandle, command: &str, args: Value) -> Result<Val
     };
     let result = match command {
         "get_settings" => action!(args, sync, get_settings, [state()], {}),
-        "check_environment" => action!(args, sync, check_environment, [state()], {}),
+        "check_environment" => action!(args, asynchronous, check_environment, [state()], {}),
         "check_connections" => action!(args, asynchronous, check_connections, [state()], {
             ping: bool, scholar: bool, list_models: Option<bool>, ping_models: Option<std::collections::BTreeMap<String, String>>
         }),
@@ -240,7 +240,7 @@ fn read_artifact(app: &AppHandle, args: Value) -> Result<Value, String> {
     fs::read_to_string(target).map(Value::String).map_err(|e| e.to_string())
 }
 
-fn copy_run_pdf(app: &AppHandle, args: Value) -> Result<Value, String> {
+pub(crate) fn copy_run_pdf(app: &AppHandle, args: Value) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Input {

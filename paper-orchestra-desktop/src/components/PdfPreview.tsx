@@ -12,7 +12,7 @@
  * (Map.prototype.getOrInsertComputed, Math.sumPrecise ...) that the system
  * WebView on older macOS versions does not have.
  */
-import { Minus, Plus, ScanLine } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, ScanLine } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import {
   GlobalWorkerOptions,
@@ -34,6 +34,8 @@ export interface PdfPreviewHandle {
 }
 
 interface PdfPreviewProps {
+  initialPage?: number;
+  onPageChange?: (page: number) => void;
   /** PDF bytes; a new array (even with the same bytes) reloads the document. */
   data: Uint8Array | null;
   /** Shown over the pages: the PDF is from an earlier compile. */
@@ -58,11 +60,12 @@ const ZOOM_STEP = 1.2;
 const ZOOM_MIN = 0.4;
 const ZOOM_MAX = 3;
 
-export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, ref }: PdfPreviewProps) {
+export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, ref, initialPage, onPageChange }: PdfPreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const stackRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<PdfViewer | null>(null);
   const dblRef = useRef(onPageDoubleClick);
+  const start = useRef(initialPage);
   const [state, setState] = useState<ViewerState>({
     pages: 0,
     currentPage: 0,
@@ -91,8 +94,21 @@ export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, re
   }, []);
 
   useEffect(() => {
-    if (data) void viewerRef.current?.load(data);
+    const viewer = viewerRef.current;
+    if (!viewer || !data) return;
+    let cancelled = false;
+    void viewer.load(data).then(() => {
+      if (!cancelled && start.current) {
+        viewer.goToPage(start.current);
+        start.current = undefined;
+      }
+    });
+    return () => { cancelled = true; };
   }, [data]);
+
+  useEffect(() => {
+    if (state.currentPage) onPageChange?.(state.currentPage);
+  }, [state.currentPage, onPageChange]);
 
   useImperativeHandle(
     ref,
@@ -112,7 +128,15 @@ export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, re
         <span className="le-pdf-pages" aria-live="polite">
           {hasPages ? `第 ${state.currentPage || 1} / ${state.pages} 页` : state.loading ? "正在载入 PDF…" : "PDF 预览"}
         </span>
-        <span className="le-pdf-hint">双击 PDF 可跳到对应源码</span>
+        {onPageDoubleClick ? <span className="le-pdf-hint">双击 PDF 可跳到对应源码</span> :
+          <div className="paper-page-controls" role="group" aria-label="翻页">
+            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="上一页"
+              disabled={!hasPages || state.currentPage <= 1}
+              onClick={() => viewerRef.current?.goToPage(state.currentPage - 1)}><ChevronLeft size={15} /></button>
+            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="下一页"
+              disabled={!hasPages || state.currentPage >= state.pages}
+              onClick={() => viewerRef.current?.goToPage(state.currentPage + 1)}><ChevronRight size={15} /></button>
+          </div>}
         <div className="le-pdf-zoom" role="group" aria-label="缩放">
           <button
             type="button"
@@ -148,7 +172,7 @@ export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, re
         </div>
       </div>
       <div className="le-pdf-frame">
-        <div className="le-pdf-host" ref={hostRef}>
+        <div className="le-pdf-host" ref={hostRef} role="region" aria-label="PDF 页面" tabIndex={0}>
           {/* Pages are managed by PdfViewer, not by React. */}
           <div className="le-pdf-stack" ref={stackRef} />
         </div>
@@ -290,6 +314,11 @@ class PdfViewer {
     this.updateCurrentPage();
   }
 
+  goToPage(number: number) {
+    const page = this.slots[number - 1];
+    if (page) this.host.scrollTo({ top: Math.max(0, page.el.offsetTop - 12), left: 0 });
+  }
+
   setZoom(zoom: number) {
     const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
     if (Math.abs(z - this.zoom) < 1e-6 || !this.pages.length) return;
@@ -368,6 +397,7 @@ class PdfViewer {
     while (this.slots.length < this.pages.length) {
       const el = document.createElement("div");
       el.className = "le-pdf-page";
+      el.setAttribute("role", "img");
       el.dataset.index = String(this.slots.length);
       this.stack.appendChild(el);
       this.slots.push({ el, canvas: null, key: "", task: null, near: false });

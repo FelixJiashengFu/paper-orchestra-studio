@@ -137,13 +137,13 @@ export function renderOrbit(snapshot: Row, selected: string): string {
   </div>`;
 }
 
-export function bindOrbit(redraw: () => void) {
+export function bindOrbit(redraw: () => void, onPick?: (id: string) => void) {
   const stage = document.querySelector<HTMLElement>(".studio-stage");
   if (!stage) return;
   const pick = (id: string) => {
-    focus = id;
     showStats = false;
-    redraw();
+    if (onPick) onPick(id);
+    else { focus = id; redraw(); }
   };
   stage.querySelectorAll<SVGGElement>("[data-orbit]").forEach((el) => {
     el.onclick = () => pick(el.dataset.orbit!);

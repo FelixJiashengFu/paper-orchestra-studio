@@ -2,7 +2,7 @@
 
 Version 1.6 uses the shorter server IDs `po` and `app` to keep fully qualified tool names within Antigravity's 64-character limit. Existing custom tool allowlists that use the old `paper_orchestra` or `paper_orchestra_bridge` prefixes need the corresponding new prefix. Tool names and arguments are unchanged.
 
-Native Antigravity plugin (v1.6.0) bundling PaperOrchestra Studio's full local AI scientific workstation over one shared zero-dependency MCP server (`paper_orchestra_mcp.py`, **42 model tools + 1 app-only snapshot / 8 resources / 8 prompts**) with **2 native interactive Antigravity MCP Apps** (`workbench.html` + `tool-tree.html` for `aux_pane` & `global` sidebar views) and **23 workflow skills** (guardrails are delivered via MCP `initialize` instructions).
+Native Antigravity plugin (v1.7.0) bundling PaperOrchestra Studio's full local AI scientific workstation over one shared zero-dependency MCP server (`paper_orchestra_mcp.py`, **42 model tools + 1 app-only snapshot / 8 resources / 8 prompts**) with **2 native interactive Antigravity MCP Apps** (`workbench.html` + `tool-tree.html` for `aux_pane` & `global` sidebar views) and **23 workflow skills** (guardrails are delivered via MCP `initialize` instructions).
 
 Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
 

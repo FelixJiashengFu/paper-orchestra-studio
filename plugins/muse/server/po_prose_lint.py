@@ -34,6 +34,18 @@ SCHEMA = {
 
 # Shared, original rules for Python and Vale. No manuscript content enters a regex or config.
 _RULES = {
+    "LongLeadIn": (
+        r"\b(?:it is (?:important|worth|interesting) to (?:note|mention|emphasize) that|it is worth noting that|in order to)\b"
+        r"|(?:值得|需要|有必要)(?:特别)?(?:注意|指出|强调)的是|不难看出",
+        "Try stating the observation directly. Keep the qualification if it changes the meaning.",
+        "试着直接写出观察结果。若引导语表明了例外或限制，请保留具体条件。",
+    ),
+    "GenericOpening": (
+        r"\b(?:as is well known|in the ever[- ]evolving landscape of|in today's (?:rapidly )?evolving)\b"
+        r"|随着[^，。\n]{1,22}的(?:快速|迅速|飞速|蓬勃)发展|众所周知|在当今[^，。\n]{0,14}时代",
+        "Consider opening with the concrete problem and the limit of the existing approach.",
+        "考虑从具体研究问题或现有方法的局限开始，让读者尽早了解研究动机。",
+    ),
     "Placeholder": (
         r"\b(?:TODO|FIXME|TBD|citation needed|insert citation|ref needed)\b|待补(?:充|引文|引用)?|待核实|此处插入",
         "Resolve the placeholder or flag the missing information for the author.",

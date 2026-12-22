@@ -1,13 +1,14 @@
-# PaperOrchestra Studio
+# PaperOrchestra Studio 0.4.0
 
-PaperOrchestra Studio 是一个 **Windows / macOS 桌面应用**，给 Google 开源的多智能体论文写作框架
-[PaperOrchestra](../paper-orchestra/README.md) 套上了中文图形界面：
+这是 [PaperOrchestra](../paper-orchestra/README.md) 的 Windows 与 macOS 桌面工作台。可以先在本机新建论文并整理材料，生成前再选择模型。使用后端 1.7.0 可在启动前检查模型配置。
 
-> 写下研究思路和实验记录 → 点「启动生成」→ 得到一篇带文献综述、图表和参考文献的 LaTeX 论文与 PDF。
+[写作与恢复指南](../docs/WRITING_1.7.md) · [English guide](../docs/WRITING_1.7.en.md)
 
-- 应用本身不带模型，也没有自己的服务器：模型请求从你的电脑直接发到你配置的平台。
-- 密钥只保存在本机 `paper-orchestra/.env` 里，运行日志里出现的密钥会被自动打码。
-- 支持 OpenAI、Claude、Gemini、DeepSeek 四家官方接口，以及通义千问、Kimi、智谱、腾讯混元、百度文心、蚂蚁数科、美团 LongCat、硅基流动、OpenRouter、本地 Ollama 等十几个平台，还可以接自己的中转站。
+![在工作台编辑研究思路和查看实验表格](../docs/assets/writing-workspace-1.7.png)
+
+- 选择提纲、空白页或已有文本文件。两份材料可并排编辑、单栏写作或独立预览。
+- 在「版本记录」保留和恢复文字，用「导出材料」保存独立副本。删除项目时，该项目的版本也会删除。
+- 「检查并生成」核对附件、模板和本机配置。可选择本次写作风格，也可排除全局偏好和研究记忆。开始生成后，材料可能发送给所选的模型和文献服务。
 
 **目录**：[工作原理](#工作原理) · [快速开始](#快速开始) · [配置模型](#配置模型) · [文献检索来源](#文献检索来源) · [新功能](#新功能) · [自己打包安装程序](#自己打包安装程序) · [常见问题](#常见问题)
 
@@ -17,7 +18,7 @@ PaperOrchestra Studio 是一个 **Windows / macOS 桌面应用**，给 Google �
 
 - **快速跳转**把面板、项目和新建操作放在同一个搜索框。macOS 按 `⌘K`，Windows 或 Linux 按 `Ctrl+K`；方向键选择，回车打开，Esc 关闭。
 - **收起侧栏**保留六个面板入口，为稿件和图表腾出空间。macOS 按 `⌘B`，Windows 或 Linux 按 `Ctrl+B`。本机记住侧栏状态。
-- **生成准备**显示研究思路、实验记录和本机工具状态。点相应卡片补材料或检查环境。文献截止月份可留空以包括本月，指定月份时仅纳入此前发表的文献。
+- **检查并生成**逐项显示阻止生成的问题和可继续的提醒。点击修复操作可定位到材料、附图、模板或模型设置。「模板与生成设置」里可以更换模板、设置文献截止月份和控制自动绘图。
 
 面板遵循 Material 3 的语义色角色，导航图标由 Google Material Design Icons 提供。侧栏分组和工具栏层次参考 Apple 开源的 Swift‑DocC Render。桌面设置页的「开源界面资源」包含图标许可证。 [Google Material Design Icons](https://github.com/google/material-design-icons) · [Material Web](https://github.com/material-components/material-web) · [Swift‑DocC Render Navigator](https://github.com/apple/swift-docc-render/blob/main/src/components/Navigator.vue) · [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/sidebars)
 
@@ -39,10 +40,10 @@ PaperOrchestra_源码/
 
 | 页面 | 用来做什么 |
 |---|---|
-| 工作台 | 新建项目，填写研究思路、实验记录、图片附件，选择模板和模型，启动生成 |
+| 工作台 | 新建项目，填写研究思路、实验记录、图片附件，选择模板和模型，检查并生成 |
 | 运行与日志 | 每次运行的阶段进度和完整日志，可以停止运行 |
 | 成果与 PDF | 预览 PDF、LaTeX 源码、大纲、图表；**引用核查**、**用量统计**、**导出 Overleaf 包** |
-| 环境与密钥 | 仓库位置、Python、模型密钥、文献检索来源、**连接测试** |
+| 环境与算力 | 仓库位置、Python、模型密钥、文献检索来源、**连接测试** |
 
 ---
 
@@ -68,7 +69,7 @@ PaperOrchestra_源码/
 - `桌面\PaperOrchestra_源码\paper-orchestra`
 - `C:\Users\<你的用户名>\paper-orchestra`，或「文档」「桌面」下的 `paper-orchestra`
 
-放在别处也没关系，之后在应用的「环境与密钥 → 本地环境」里手动选择即可。
+放在别处也没关系，之后在应用的「环境与算力 → 本地环境」里手动选择即可。
 
 **③ 在仓库里建一个虚拟环境并安装依赖**
 
@@ -152,13 +153,13 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 ### 首次设置（两个系统相同）
 
-1. 打开 **环境与密钥 → 本地环境**，确认：
+1. 打开 **环境与算力 → 本地环境**，确认：
    - 「PaperOrchestra 仓库目录」显示 **已找到 paper_writing_cli.py**；
    - 「Python 解释器」显示 **可用**；
    - 「论文输出根目录」默认是 `<仓库>/desktop_runs`，可以改。
-2. 打开 **模型服务**，在任意一个平台卡片里填入 API Key，点右上角 **保存**。
-3. 打开 **诊断 → 连接测试**，点 **测试连接**，看到「连接正常」就可以了。
-4. 回到 **工作台**：点「新建项目」，填写你自己的研究思路和实验记录，然后点 **启动生成**。
+2. 打开 **模型服务**，选择已安装并登录的本机订阅 CLI，或配置 API 平台、本地服务，然后保存。
+3. 可选的连接测试会向指定服务发送测试请求。只想核对本机配置时，直接使用工作台的生成前检查。
+4. 回到 **工作台**，新建项目，填完研究思路和实验记录。点 **检查并生成**，核对本次设置后再选择 **开始生成**。
 
 一次完整运行要调用几十次模型，通常需要几十分钟，取决于模型速度和文献检索的限速。进度和日志在「运行与日志」里看，结果在「成果与 PDF」里看。
 
@@ -166,9 +167,9 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 ## 配置模型
 
-所有模型设置都在 **环境与密钥 → 模型服务**，保存后写入仓库根目录的 `.env`（密钥）和 `providers.json`（自定义平台），只保存在本机。
+所有模型设置都在 **环境与算力 → 模型服务**，保存后写入仓库根目录的 `.env`（密钥）和 `providers.json`（自定义平台），只保存在本机。
 
-工作台里有四个模型框：**写作 / 文献模型（Writer）**、**审稿 / 润色模型（Reflection）**、**绘图代码模型（Plotting）**、**图像模型（Image）**。每个框可以填：
+工作台的「模板与生成设置」里可以按任务指定模型。过去按写作、评审、绘图和图像四个角色保存的项目配置仍会保留，在对应的提示中可以清除。模型名称支持以下写法。
 
 - `auto`：按已配置的密钥自动分工（默认，推荐）；
 - 模型名，例如 `claude-sonnet-4-6`、`gpt-4.1`；
@@ -287,7 +288,7 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 ### 导入填写单
 
-工作台右上角的「导入填写单」可以选一份 PDF、Markdown（.md / .txt）或 Word（.docx）填写单，自动拆出项目标题、LaTeX 模板、绘图设置、研究思路和实验记录（文献截止日期不再导入，每次运行自动收录到当月为止的文献；旧填写单里的 `PO:cutoff` 会被忽略），先列出每一栏「现在 → 导入」让你勾选，确认后才填入。认得两种写法：
+工作台工具栏的「导入填写单」支持 PDF、Markdown、纯文本和 Word 表单。确认前可以核对标题、模板、绘图选项和两份材料。已有文字的两栏默认不覆盖。旧表单中的文献截止月份会跳过，需要时请在项目中设置。
 
 - **标记行**（推荐，任何格式都行）：每一栏前面单独一行标记，到下一个标记为止：`<!-- PO:title -->`、`<!-- PO:template -->`、`<!-- PO:cutoff -->`、`<!-- PO:plotting -->`、`<!-- PO:idea -->`、`<!-- PO:log -->`、`<!-- PO:end -->`。打印成 PDF 时 HTML 注释会消失，PDF 里请写成看得见的 `[[PO:idea]]`。
 - **编号 PDF 填写单**：带圆形编号、栏位标题、灰色说明和深色内容的那种版式，按标题认栏位、按颜色分开说明和内容。
@@ -296,7 +297,7 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 ## 文献检索来源
 
-在 **环境与密钥 → 文献检索** 里可以开关来源、调整顺序、填写 Key。限速由程序自动遵守，不需要你操心。
+在 **环境与算力 → 文献检索** 里可以开关来源、调整顺序、填写 Key。限速由程序自动遵守，不需要你操心。
 
 | 来源 | Key / 环境变量 | 限速 | 适合学科 |
 |---|---|---|---|
@@ -326,7 +327,7 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 ### 测试连接
 
-位置：**环境与密钥 → 诊断 → 连接测试**。
+位置：**环境与算力 → 诊断 → 连接测试**。
 
 - **测试连接**：向每个已配置的模型平台发一次极小的请求（最多约 8 个输出 token，费用可以忽略），显示状态、延迟和出错原因。
 - **测试文献源**：在每个已启用的文献来源检索一次，显示是否可用和命中数量（命中 0 条但状态正常，说明来源可用、只是没搜到）。
@@ -429,8 +430,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 
 | 文件 | 位置 |
 |---|---|
-| 安装程序（推荐） | `src-tauri\target\release\bundle\nsis\PaperOrchestra Studio_0.3.0_x64-setup.exe` |
-| MSI 安装包 | `src-tauri\target\release\bundle\msi\PaperOrchestra Studio_0.3.0_x64_en-US.msi` |
+| 安装程序（推荐） | `src-tauri\target\release\bundle\nsis\PaperOrchestra Studio_0.4.0_x64-setup.exe` |
+| MSI 安装包 | `src-tauri\target\release\bundle\msi\PaperOrchestra Studio_0.4.0_x64_en-US.msi` |
 | 免安装 exe | `src-tauri\target\release\` 下的 `.exe`（需要电脑上有 WebView2） |
 
 **创建桌面快捷方式：**
@@ -456,7 +457,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 **产物位置：**
 
 - 应用：`src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app`
-- 安装镜像（`PO_MAC_DMG=1` 时）：`src-tauri/target/release/bundle/dmg/PaperOrchestra Studio_0.3.0_<架构>.dmg`
+- 安装镜像（`PO_MAC_DMG=1` 时）：`src-tauri/target/release/bundle/dmg/PaperOrchestra Studio_0.4.0_<架构>.dmg`
 - 通用版在 `src-tauri/target/universal-apple-darwin/release/bundle/` 下。
 
 安装：`ditto "src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app" "/Applications/PaperOrchestra Studio.app"`，
@@ -484,7 +485,7 @@ Python 解释器要选**装了依赖的那个**，通常是 `<仓库>\.venv\Scri
 用这个解释器重新执行一次 `python -m pip install -r requirements.txt`。
 
 **Q：一启动就失败，日志里有 `No LLM API credentials` 或 `has no API key`。**
-模型框里用到的平台还没有 Key。到「环境与密钥 → 模型服务」填好并**保存**，然后用「测试连接」确认。
+模型框里用到的平台还没有 Key。到「环境与算力 → 模型服务」填好并**保存**，然后用「测试连接」确认。
 如果用的是没有内置默认模型的平台（xAI、Together、本地模型等），还要在它的卡片里填「默认模型」，或者把模型框改成 `平台:模型名`。
 
 **Q：测试连接显示 HTTP 401 / 403 / 404。**
@@ -528,7 +529,7 @@ Python 解释器要选**装了依赖的那个**，通常是 `<仓库>\.venv\Scri
 不要把 `.env` 发给别人或上传到 GitHub（仓库的 `.gitignore` 已经排除了它）。
 
 **Q：项目和运行记录存在哪里？想重置怎么办？**
-项目、设置和运行记录存在本地 SQLite 数据库里（路径显示在「环境与密钥 → 本地环境」底部）：
+项目、设置和运行记录存在本地 SQLite 数据库里（路径显示在「环境与算力 → 本地环境」底部）：
 Windows 为 `%APPDATA%\com.paperorchestra.studio\paper_orchestra_studio.db`，
 macOS 为 `~/Library/Application Support/com.paperorchestra.studio/paper_orchestra_studio.db`。
 关闭应用后删除这个文件即可重置（生成的论文在「论文输出根目录」里，不会被删除）。
@@ -551,7 +552,7 @@ macOS 为 `~/Library/Application Support/com.paperorchestra.studio/paper_orchest
 ## 相关文档
 
 - [模型与文献源参考（命令行用户）](../paper-orchestra/docs/PROVIDERS_zh.md)
-- [更新说明：和原版相比改了什么](../CHANGELOG_zh.md)
+- [1.7.0 更新说明](../docs/releases/v1.7.0.md)
 - [PaperOrchestra 原版 README（英文）](../paper-orchestra/README.md)
 
 ---

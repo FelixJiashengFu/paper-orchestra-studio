@@ -31,6 +31,23 @@ def _chain_other_sitecustomize() -> None:
 
 _chain_other_sitecustomize()
 
+if os.name == "nt" and os.environ.get("PO_E2E_FAKE_SCHOLAR") == "1" and os.environ.get("PO_E2E_CLI_LOG"):
+    # CreateProcess does not honor a shebang. Use this interpreter ONLY for
+    # the stand-in written beside our test log. Avoid cmd.exe: its parsing of
+    # empty arguments and multiline prompts differs from a native process.
+    import subprocess
+    from pathlib import Path
+
+    _fake_cli = Path(os.environ["PO_E2E_CLI_LOG"]).parent / "fake-bin" / "claude"
+    _run = subprocess.run
+
+    def _run_with_test_cli(*args, **kwargs):
+        if args and isinstance(args[0], (list, tuple)) and args[0] and str(args[0][0]) == str(_fake_cli):
+            args = ([sys.executable, "-I", "-X", "utf8", *args[0]], *args[1:])
+        return _run(*args, **kwargs)
+
+    subprocess.run = _run_with_test_cli
+
 if os.environ.get("PO_E2E_FAKE_SCHOLAR") == "1" or os.environ.get("PO_E2E_INJECT_FAULTS") == "1":
     _here = os.path.dirname(os.path.abspath(__file__))
     try:

@@ -1,5 +1,7 @@
 # Integrations
 
+Live Workbench 1.7 keeps separate in-memory drafts for open projects, shows which fields will change, and checks the revision again before starting a run from the project editor. Save before closing or reloading the browser tab. The desktop app provides persistent material history. [Writing and recovery](../docs/WRITING_1.7.en.md)
+
 Companion tools that talk to a running PaperOrchestra Studio desktop app through its local Codex/plugin bridge (`codex_bridge.rs`).
 
 | Folder | What it is | How to run |

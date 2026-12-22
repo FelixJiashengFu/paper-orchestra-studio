@@ -36,7 +36,7 @@ import { StudioMonitorPanel, useStudioTelemetry } from "./StudioMonitorPanel";
 import "./studio.css";
 
 interface ResearchStudioViewProps {
-  onApplyHandoff: (handoff: WorkspaceHandoff) => Promise<void>;
+  onApplyHandoff: (handoff: WorkspaceHandoff) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -124,7 +124,6 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
   const [runningSop, setRunningSop] = useState(false);
   const [sopResult, setSopResult] = useState<SopWorkflowResult | null>(null);
   const [dataResult, setDataResult] = useState<DataAnalysisResult | null>(null);
-  const [handoffBusy, setHandoffBusy] = useState(false);
   const sopTelemetry = useStudioTelemetry();
   const skillTelemetry = useStudioTelemetry();
 
@@ -245,17 +244,6 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
     }
   }
 
-  async function handleImportHandoff(h: WorkspaceHandoff) {
-    setHandoffBusy(true);
-    try {
-      await onApplyHandoff(h);
-    } catch (error) {
-      onToast(`导入课题失败：${error}`, true);
-    } finally {
-      setHandoffBusy(false);
-    }
-  }
-
   const activeSopDef = SOP_DEFS.find((s) => s.id === selectedSop) ?? SOP_DEFS[0];
   const activeHandoff = dataResult?.workspaceHandoff ?? sopResult?.workspaceHandoff ?? null;
   const activeReportMd = dataResult?.reportMarkdown ?? sopResult?.reportMarkdown ?? "";
@@ -264,10 +252,11 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
 
   return (
     <div className="rs-root">
-      <div className="cs-tabs" role="tablist">
+      <div className="cs-tabs" role="group" aria-label="科研工坊页面">
         <button
           type="button"
           className={`cs-tab ${subTab === "sops" ? "active" : ""}`}
+          aria-pressed={subTab === "sops"}
           onClick={() => setSubTab("sops")}
         >
           <FlaskConical size={14} /> 科研 SOP 工作流 (6 种)
@@ -275,6 +264,7 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
         <button
           type="button"
           className={`cs-tab ${subTab === "figures" ? "active" : ""}`}
+          aria-pressed={subTab === "figures"}
           onClick={() => setSubTab("figures")}
         >
           <Palette size={14} /> 科研绘图与局部修改工坊
@@ -282,6 +272,7 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
         <button
           type="button"
           className={`cs-tab ${subTab === "skills" ? "active" : ""}`}
+          aria-pressed={subTab === "skills"}
           onClick={() => setSubTab("skills")}
         >
           <Wrench size={14} /> 技能库与 GitHub 导入 ({skills.length})
@@ -296,6 +287,7 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
                 key={sop.id}
                 type="button"
                 className={`rs-sop-card ${selectedSop === sop.id ? "active" : ""}`}
+                aria-pressed={selectedSop === sop.id}
                 onClick={() => setSelectedSop(sop.id)}
               >
                 <div className="rs-sop-head">
@@ -315,8 +307,8 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
               <strong>{activeSopDef.title} · 任务参数</strong>
 
               <div className="field">
-                <label>核心主题 / 研究问题</label>
-                <textarea
+                <label htmlFor="studio-topic">核心主题 / 研究问题</label>
+                <textarea id="studio-topic"
                   className="textarea"
                   rows={3}
                   value={topic}
@@ -328,18 +320,18 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
               {selectedSop === "lit_review" && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
                   <div className="field">
-                    <label>检索目标篇数</label>
-                    <input className="input" value={targetCount} onChange={(e) => setTargetCount(e.target.value)} />
+                    <label htmlFor="studio-target-count">检索目标篇数</label>
+                    <input id="studio-target-count" className="input" value={targetCount} onChange={(e) => setTargetCount(e.target.value)} />
                   </div>
                   <div className="field">
-                    <label>综述语言</label>
-                    <select className="select" value={litLang} onChange={(e) => setLitLang(e.target.value as "zh" | "en")}>
+                    <label htmlFor="studio-review-language">综述语言</label>
+                    <select id="studio-review-language" className="select" value={litLang} onChange={(e) => setLitLang(e.target.value as "zh" | "en")}>
                       <option value="zh">中文 (GB/T 7714)</option>
                       <option value="en">英文</option>
                     </select>
                   </div>
                   <div className="field">
-                    <label>在线联网检索</label>
+                    <span>在线检索</span>
                     <label className="row" style={{ marginTop: 6 }}>
                       <input type="checkbox" checked={queryOnline} onChange={(e) => setQueryOnline(e.target.checked)} />
                       <span>8 学术源补全</span>
@@ -351,8 +343,8 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
               {selectedSop === "topic_ideation" && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                   <div className="field">
-                    <label>所在学科与知识背景</label>
-                    <input
+                    <label htmlFor="studio-discipline">所在学科与知识背景</label>
+                    <input id="studio-discipline"
                       className="input"
                       value={discipline}
                       onChange={(e) => setDiscipline(e.target.value)}
@@ -360,12 +352,12 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
                     />
                   </div>
                   <div className="field">
-                    <label>定题周期</label>
-                    <input className="input" value={timeframe} onChange={(e) => setTimeframe(e.target.value)} />
+                    <label htmlFor="studio-timeframe">定题周期</label>
+                    <input id="studio-timeframe" className="input" value={timeframe} onChange={(e) => setTimeframe(e.target.value)} />
                   </div>
                   <div className="field" style={{ gridColumn: "1 / -1" }}>
-                    <label>可用仪器 / 数据集 / 算力条件</label>
-                    <input
+                    <label htmlFor="studio-equipment">可用仪器 / 数据集 / 算力条件</label>
+                    <input id="studio-equipment"
                       className="input"
                       value={equipment}
                       onChange={(e) => setEquipment(e.target.value)}
@@ -377,15 +369,15 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
 
               {selectedSop === "reproduction" && (
                 <div className="field">
-                  <label>复现目标层级</label>
-                  <input className="input" value={reproLevel} onChange={(e) => setReproLevel(e.target.value)} />
+                  <label htmlFor="studio-reproduction">复现目标层级</label>
+                  <input id="studio-reproduction" className="input" value={reproLevel} onChange={(e) => setReproLevel(e.target.value)} />
                 </div>
               )}
 
               {selectedSop === "math_modeling" && (
                 <div className="field">
-                  <label>目标竞赛模板</label>
-                  <select className="select" value={contestKind} onChange={(e) => setContestKind(e.target.value as "cumcm" | "mcm")}>
+                  <label htmlFor="studio-contest">目标竞赛模板</label>
+                  <select id="studio-contest" className="select" value={contestKind} onChange={(e) => setContestKind(e.target.value as "cumcm" | "mcm")}>
                     <option value="cumcm">国赛 CUMCM / 电工杯</option>
                     <option value="mcm">美赛 COMAP MCM/ICM</option>
                   </select>
@@ -393,8 +385,8 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
               )}
 
               <div className="field">
-                <label>附加背景资料或限制要求（可选）</label>
-                <textarea
+                <label htmlFor="studio-constraints">附加背景资料或限制要求（可选）</label>
+                <textarea id="studio-constraints"
                   className="textarea"
                   rows={2}
                   value={notes}
@@ -478,11 +470,10 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      disabled={handoffBusy}
-                      onClick={() => void handleImportHandoff(activeHandoff)}
+                      aria-haspopup="dialog"
+                      onClick={() => onApplyHandoff(activeHandoff)}
                     >
-                      {handoffBusy ? <Loader2 size={13} className="spin" /> : <ArrowRight size={13} />}
-                      一键导入论文工作台（生成完整 LaTeX）
+                      <ArrowRight size={13} /> 预览并导入工作台
                     </button>
                   )}
                 </div>
@@ -579,6 +570,7 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
               <input
                 className="input st-mono"
                 style={{ flex: 1 }}
+                aria-label="GitHub 技能地址"
                 value={githubSkillUrl}
                 onChange={(e) => setGithubSkillUrl(e.target.value)}
                 placeholder="从 GitHub Skill URL 导入 (https://github.com/owner/repo/.../SKILL.md)"
@@ -608,12 +600,14 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
                 <input
                   className="input"
                   placeholder="技能名称"
+                  aria-label="技能名称"
                   value={skillForm.name}
                   onChange={(e) => setSkillForm((s) => ({ ...s, name: e.target.value }))}
                 />
                 <input
                   className="input"
                   placeholder="一句话说明"
+                  aria-label="一句话说明"
                   value={skillForm.description}
                   onChange={(e) => setSkillForm((s) => ({ ...s, description: e.target.value }))}
                 />
@@ -621,6 +615,7 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
                   className="textarea"
                   rows={5}
                   placeholder="Markdown / Prompt 指令正文…"
+                  aria-label="技能正文"
                   value={skillForm.content}
                   onChange={(e) => setSkillForm((s) => ({ ...s, content: e.target.value }))}
                 />
@@ -697,8 +692,8 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
                   </pre>
                 </details>
                 <div className="field">
-                  <label>任务指令（自动融合全局研究偏好与长期记忆）</label>
-                  <textarea
+                  <label htmlFor="studio-skill-prompt">任务指令（自动融合全局研究偏好与长期记忆）</label>
+                  <textarea id="studio-skill-prompt"
                     className="textarea"
                     rows={3}
                     value={skillPrompt}

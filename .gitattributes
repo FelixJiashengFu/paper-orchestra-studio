@@ -1,1 +1,5 @@
 *.sh text eol=lf
+# Reconstructed from YAML front matter by sync_platforms.py.
+**/agents/paper-orchestra-auditor.md text eol=lf
+plugins/shared/ui_dist/*.html text eol=lf
+**/assets/ui/*.html text eol=lf

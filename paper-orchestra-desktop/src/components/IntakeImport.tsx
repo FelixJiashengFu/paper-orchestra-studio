@@ -3,7 +3,8 @@
 // user confirms; fields that already hold the same value are left out.
 
 import { useState } from "react";
-import { FileUp, X } from "lucide-react";
+import { FileUp } from "lucide-react";
+import { Dialog } from "../writing/Dialog";
 import { api } from "../api";
 import { matchTemplate, templateLabel, type IntakeFormResult, type Project } from "../types";
 
@@ -97,14 +98,14 @@ export function IntakeImport({ project, templates, onApply, onToast }: IntakeImp
   const same = (r: Row) => r.current.trim() === r.next.trim();
 
   async function pick() {
-    const path = await api.pickFile(FILTERS);
-    if (!path) return;
     setBusy(true);
     try {
+      const path = await api.pickFile(FILTERS);
+      if (!path) return;
       const res = await api.parseIntakeForm(path);
       const built = buildRows(res, project, templates);
       setFileName(path.split(/[\\/]/).pop() ?? path);
-      setChosen(Object.fromEntries(built.map((r) => [r.key, !r.problem && !same(r)])));
+      setChosen(Object.fromEntries(built.map((r) => [r.key, !r.problem && !same(r) && !(r.long && r.current.trim())])));
       setResult(res);
     } catch (e) {
       onToast(`导入失败：${e}`, true);
@@ -134,27 +135,9 @@ export function IntakeImport({ project, templates, onApply, onToast }: IntakeImp
       </button>
 
       {result && (
-        <div className="intake-backdrop" role="presentation" onClick={() => setResult(null)}>
-          <div
-            className="intake-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="intake-title"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.key === "Escape" && setResult(null)}
-          >
-            <div className="intake-head">
-              <div>
-                <h3 id="intake-title">导入填写单</h3>
-                <p className="intake-file">{fileName}</p>
-              </div>
-              <button type="button" className="btn btn-sm btn-icon" aria-label="关闭" onClick={() => setResult(null)}>
-                <X size={14} />
-              </button>
-            </div>
-
-            <p className="hint">勾选的栏位会被覆盖成右边的新内容；内容一样的默认不勾。填入后仍可在工作台里修改。</p>
-
+        <Dialog title="导入填写单" className="intake-dialog" onClose={() => setResult(null)}>
+            <p className="intake-file">{fileName}</p>
+            <p className="hint">只替换勾选的栏位。已有文字的研究思路和实验记录默认不覆盖，替换前会保留材料版本。</p>
             {result.warnings.length > 0 && (
               <ul className="intake-warnings">
                 {result.warnings.map((w) => (
@@ -165,11 +148,11 @@ export function IntakeImport({ project, templates, onApply, onToast }: IntakeImp
 
             <div className="intake-rows">
               {rows.map((r) => (
-                <label key={r.key} className={`intake-row${r.problem ? " is-disabled" : ""}`}>
+                <label key={r.key} className={`intake-row${r.problem || same(r) ? " is-disabled" : ""}`}>
                   <input
                     type="checkbox"
                     checked={!!chosen[r.key] && !r.problem}
-                    disabled={!!r.problem}
+                    disabled={!!r.problem || same(r)}
                     onChange={(e) => setChosen((prev) => ({ ...prev, [r.key]: e.target.checked }))}
                   />
                   <span className="intake-label">
@@ -205,8 +188,7 @@ export function IntakeImport({ project, templates, onApply, onToast }: IntakeImp
                 填入所选（{count} 项）
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </>
   );

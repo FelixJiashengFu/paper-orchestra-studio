@@ -24,7 +24,7 @@ The standard Windows installation is `%LOCALAPPDATA%\PaperOrchestra Studio\paper
 
 ## Use
 
-Install `paper-orchestra-studio-1.6.0-qoder.zip` as a local Plugin. In a new Qoder session, make sure the Plugin and its `paper-orchestra-studio` Skill are selected for the active Agent. Then ask, for example:
+Install `paper-orchestra-studio-1.7.0-qoder.zip` as a local Plugin. In a new Qoder session, make sure the Plugin and its `paper-orchestra-studio` Skill are selected for the active Agent. Then ask, for example:
 
 - List my PaperOrchestra Studio projects.
 - Check Studio's templates, model routing and TeX environment.

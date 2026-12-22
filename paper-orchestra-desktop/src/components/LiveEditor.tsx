@@ -9,6 +9,7 @@
  * is never dropped. A save that fails for a passing reason is retried (the
  * editor stays editable); only a conflict or a running pipeline locks it.
  */
+import { registerEditorGuard } from "../windowClose";
 import { getCurrentWindow, type Window as TauriWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
@@ -810,25 +811,12 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
     };
   }, [runDir]);
 
-  // Closing the window (or reloading the page) must not lose unsaved edits.
-  // Tauri's onCloseRequested destroys the window itself unless preventDefault
-  // is called before the handler's first await.
+  // Share one native close decision with the manuscript autosave queue.
   useEffect(() => {
-    let gone = false;
-    let unlisten: (() => void) | null = null;
-    currentWindow()
-      ?.onCloseRequested((event) => {
-        if (!actions.current.hasUnsaved()) return;
-        event.preventDefault();
-        void actions.current.closeWindowAfterSave();
-      })
-      .then(
-        (fn) => {
-          if (gone) fn();
-          else unlisten = fn;
-        },
-        () => undefined
-      );
+    const unregister = registerEditorGuard({
+      hasUnsaved: () => actions.current.hasUnsaved(),
+      closeWindowAfterSave: () => actions.current.closeWindowAfterSave(),
+    });
     function onBeforeUnload(e: BeforeUnloadEvent) {
       if (!actions.current.hasUnsaved()) return;
       // Best effort: the save request leaves right away (the page may still go).
@@ -838,8 +826,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
     }
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
-      gone = true;
-      unlisten?.();
+      unregister();
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, []);

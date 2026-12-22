@@ -1,3 +1,5 @@
+import { newProjectDialog } from "./create-project";
+import { bindEditor, dirty, editorHtml, forget } from "./editor";
 import { bindAnalysis, chooseAnalysis, renderAnalysis } from "./analysis-panel";
 import { action, bindStudio, icon, recall, remember } from "./studio";
 import { bindOrbit, focusProject, renderOrbit } from "./orbit";
@@ -24,7 +26,7 @@ type TabId =
   | "skills"
   | "tools";
 
-const bridge = new ServerBridge("PaperOrchestra Workbench", "1.6.0");
+const bridge = new ServerBridge("PaperOrchestra Workbench", "1.7.0");
 
 const STAGE_ORDER = [
   "outline",
@@ -310,7 +312,6 @@ function selectTool(id: unknown): void {
 
 function applySnapshot(data: Record<string, any>): void {
   const snap = (data.snapshot && typeof data.snapshot === "object" ? data.snapshot : data) as Record<string, any>;
-  state.snapshot = snap;
   if (data.tab==="insights" && typeof data.tool_node_id==="string") chooseAnalysis(data.tool_node_id);
   if (typeof data.tab === "string" && NAV_ITEMS.some((n) => n.id === data.tab)) {
     state.tab = data.tab as TabId;
@@ -318,22 +319,27 @@ function applySnapshot(data: Record<string, any>): void {
   }
   if (typeof data.notice === "string" && data.notice) state.notice = data.notice;
   const projects: any[] = snap.projects || [];
-  if (typeof data.project_id === "string" && data.project_id) state.selectedProjectId = data.project_id;
-  else if (!state.selectedProjectId && projects.length > 0) state.selectedProjectId = projects[0].id;
-
   const runs: any[] = snap.runs || [];
-  if (typeof data.run_id === "string" && data.run_id) state.selectedRunId = data.run_id;
-  else if (!state.selectedRunId && runs.length > 0) state.selectedRunId = runs[0].id;
-
-  if (typeof data.run_dir === "string" && data.run_dir) state.selectedRunDir = data.run_dir;
-  else if (!state.selectedRunDir) {
-    const matched = runs.find((r) => r.id === state.selectedRunId) || runs[0];
-    if (matched?.run_dir) state.selectedRunDir = matched.run_dir;
-  }
-
-  if (!state.figDir && state.selectedRunDir) {
-    state.figDir = `${state.selectedRunDir}/raw_materials/figures`;
-  }
+  const selection = snap.selectedProject as Record<string,any> | null;
+  const requestId = data.project_id || selection?.id || state.selectedProjectId;
+  const project = projects.find(p => p.id === requestId) || (!requestId && !snap.selectedRunDir ? projects[0] : null);
+  const pid = selection?.id || project?.id || "";
+  const rid = snap.selectedRunId ?? (data.run_id || state.selectedRunId);
+  const run = runs.find(r => r.id === rid && (!pid || r.project_id === pid))
+    ?? (snap.selectedRunId === undefined ? runs.find(r => r.project_id === pid) : null);
+  const dir = run?.run_dir || (!pid && !rid ? snap.selectedRunDir || data.run_dir || "" : "");
+  const changed = state.selectedProjectId !== pid || state.selectedRunDir !== dir;
+  if (changed && !canLeaveSource()) return;
+  if (changed) clearRun();
+  state.snapshot = snap;
+  state.selectedProjectId = pid;
+  state.selectedProject = selection?.id === pid ? selection : null;
+  focusProject(pid);
+  state.selectedRunId = run?.id || "";
+  state.selectedRunDir = dir;
+  state.runSummary = dir && snap.runSummary ? snap.runSummary : null;
+  state.runLogs = run && Array.isArray(snap.runLogs) ? snap.runLogs : [];
+  if (!state.figDir && dir) state.figDir = `${dir}/raw_materials/figures`;
 }
 
 let snapshotRequest = 0;
@@ -354,9 +360,6 @@ async function refreshSnapshot(silent = false): Promise<void> {
     if (request !== snapshotRequest) return;
     state.error = "";
     applySnapshot(res);
-    if (state.selectedProjectId && res.selectedProject) state.selectedProject = res.selectedProject as Record<string, any>;
-    if (res.runSummary) state.runSummary = res.runSummary as Record<string, any>;
-    if (Array.isArray(res.runLogs)) state.runLogs = res.runLogs as any[];
   } catch (err) {
     if (request !== snapshotRequest) return;
     state.error = String(err);
@@ -383,7 +386,8 @@ function interventionText(): string {
 
 function activeRun(): Record<string, any> | null {
   const runs: any[] = state.snapshot.runs || [];
-  return runs.find((r) => r.id === state.selectedRunId || r.run_dir === state.selectedRunDir) || runs[0] || null;
+  return runs.find((r) => r.id === state.selectedRunId && r.run_dir === state.selectedRunDir &&
+    (!state.selectedProjectId || r.project_id === state.selectedProjectId)) || null;
 }
 
 function projectTitleById(pid?: string): string {
@@ -410,11 +414,30 @@ function renderOverview(): string {
   const stageIdx = Math.max(0, STAGE_ORDER.indexOf(String(run?.current_stage || "outline").toLowerCase()));
   const recentLogs = (state.runLogs || []).slice(-12).reverse();
   const prompt = interventionText();
+  const current = state.selectedProject;
+  const next = current ? (dirty(current.id) ? "有未保存的修改，回到项目继续编辑。" :
+    !current.idea_markdown?.trim() ? "先写下要解决的问题和研究范围。" :
+    !current.experimental_log_markdown?.trim() ? "补充实验条件和已有观察，缺少的证据可以单独标明。" :
+    run?.status==="running" ? "论文正在生成，查看当前进度和日志。" :
+    run?.status==="failed" ? "上次生成未完成。先看日志末尾，再决定是否继续。" :
+    run?.status==="succeeded" ? "上次生成已完成。请复核 PDF、数据和引用。" :
+    "材料已填写，生成前可以先做本地检查。") : "";
 
   return `
+    ${current ? `<section class="paper-next">
+      <div><strong>${esc(current.title || "未命名项目")}</strong><p>${next}</p></div>
+      <div class="btn-row">
+        <button class="btn small" data-open-project="${esc(current.id)}" type="button">编辑材料</button>
+        ${run ? `<button class="btn small primary" data-jump="runs">${run.status==="succeeded"?"查看成果":"查看日志"}</button>`
+          : `<button class="btn small primary" data-lab="project_readiness" data-project-hint="${esc(current.id)}" ${dirty(current.id) ? "disabled" : ""}>检查材料</button>`}
+      </div>
+    </section>` : !state.snapshot.projects?.length ? `<section class="paper-next">
+      <div><strong>从一份本地文稿开始</strong><p>先整理研究思路和实验记录，确认生成时才调用模型。</p></div>
+      <button class="btn primary" id="welcome-create" type="button">新建项目</button>
+    </section>` : ""}
     ${renderOrbit(state.snapshot, state.selectedProjectId)}
     <div class="page-head current-activity">
-      <div><div class="eyebrow">ACTIVITY</div><h2>运行与干预</h2></div>
+      <h2>本项目的运行</h2>
       <div class="btn-row">
         <button class="btn small" id="ov-open-desktop" type="button">打开桌面应用</button>
         <button class="btn small" data-lab="run_compare" type="button">对比运行</button>
@@ -440,10 +463,11 @@ function renderOverview(): string {
           <button class="btn small" data-jump="runs" type="button">查看日志与产物</button>
           <button class="btn small" data-jump="latex" type="button">打开 LaTeX 协同编辑</button>
           <button class="btn small" data-jump="exports" type="button">投稿体检 (8 工具)</button>
-          ${run.status === "running" ? `<button class="btn small danger" id="ov-resume-note" type="button">前往停止控制</button>` : `<button class="btn small primary" id="ov-resume-run" type="button">断点续跑 (resume)</button>`}
+          ${run.status === "running" ? `<button class="btn small" data-jump="runs" type="button">查看运行控制</button>` :
+            ["failed","cancelled","stopped"].includes(run.status) ? `<button class="btn small primary" id="ov-resume-run" type="button">从断点继续</button>` : ""}
         </div>
       </div>`
-        : `<div class="card card-pad"><div><strong>当前还没有运行记录</strong> · 请前往「项目与材料」导入 CVPR 示例或新建项目后启动流水线。</div></div>`
+        : `<div class="card card-pad"><div><strong>尚无运行记录</strong>　确认材料后，在「项目与材料」里选择「检查并生成」。</div></div>`
     }
 
     <div class="grid grid-4" style="margin-bottom:14px">
@@ -466,7 +490,7 @@ function renderOverview(): string {
         </div>
         <div class="grid grid-2">
           <div class="field">
-            <label>干预环节</label>
+            <label for="int-target">调整环节</label>
             <select id="int-target">
               ${["整体流程", "方法学", "文献证据", "图稿", "运行控制", "LaTeX 源码", "投稿检查"]
                 .map((opt) => `<option value="${esc(opt)}" ${state.interventionTarget === opt ? "selected" : ""}>${esc(opt)}</option>`)
@@ -474,7 +498,7 @@ function renderOverview(): string {
             </select>
           </div>
           <div class="field">
-            <label>自定义指令补充</label>
+            <label for="int-note">补充说明</label>
             <textarea id="int-note" placeholder="输入具体修改意见、要核查的指标或想聚焦的章节…">${esc(state.interventionNote)}</textarea>
           </div>
         </div>
@@ -500,14 +524,13 @@ function renderOverview(): string {
 
 function renderProjects(): string {
   const projects: any[] = state.snapshot.projects || [];
-  const p = state.selectedProject || projects.find((x) => x.id === state.selectedProjectId);
+  const p = state.selectedProject?.id === state.selectedProjectId ? state.selectedProject : null;
   const tpls: any[] = state.snapshot.templates || [];
   return `
     <div class="page-head">
       <div>
-        <div class="eyebrow">PROJECTS & INPUTS</div>
         <h1>项目与研究材料</h1>
-        <p>修改前保留 updatedAt 乐观锁，避免桌面端与 ${esc(bridge.hostName())} 双端同时编辑造成互相覆盖。</p>
+        <p>在这里整理思路、记录和图表。保存前会检查其他窗口是否修改过同一项目。</p>
       </div>
       <div class="btn-row">
         <button class="btn" id="proj-import-cvpr" type="button">导入 CVPR 官方示例</button>
@@ -515,22 +538,14 @@ function renderProjects(): string {
       </div>
     </div>
 
-    <div class="card card-pad" id="proj-new-box" hidden>
-      <div class="grid grid-2">
-        <div class="field"><label>项目标题</label><input id="new-proj-title" type="text" placeholder="如：Physics-Informed Tensor Decomposition for …"></div>
-        <div class="field"><label>目标模板</label><select id="new-proj-tpl">${(tpls.length ? tpls : [{ name: "cvpr2025" }, { name: "journal-nature" }]).map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("")}</select></div>
+    <div class="card project-directory">
+      <div class="card-head">
+        <h3>最近项目（${projects.length}）</h3>
+        <input id="project-search" aria-label="搜索最近项目" type="text" placeholder="搜索题目或模板">
       </div>
-      <div class="btn-row">
-        <button class="btn primary small" id="proj-create-submit" type="button">确认创建</button>
-        <button class="btn small" id="proj-intake-parse" type="button">解析立项单文件路径</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head"><div><h3>全部项目（${projects.length}）</h3></div></div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>项目名称</th><th>模板</th><th>图稿 / 运行</th><th>最近更新</th><th></th></tr></thead>
+          <thead><tr><th>项目名称</th><th>模板</th><th>图稿 / 运行</th><th>最近更新</th><th>操作</th></tr></thead>
           <tbody>
             ${
               projects.length === 0
@@ -539,11 +554,11 @@ function renderProjects(): string {
                     .map(
                       (item) => `
                   <tr>
-                    <td><strong>${esc(item.title)}</strong><div class="mono" style="color:var(--muted)">${esc(item.id)}</div></td>
+                    <td><strong title="${esc(item.id)}">${esc(item.title)}</strong></td>
                     <td class="mono">${esc(item.template_name)}</td>
                     <td>${esc(item.figure_count ?? (item.figures?.length ?? 0))} 图 / ${esc(item.run_count ?? 0)} 次运行</td>
                     <td>${esc(fmtDate(item.updated_at))}</td>
-                    <td><button class="btn small ${item.id === state.selectedProjectId ? "primary" : ""}" data-select-proj="${esc(item.id)}" type="button">${item.id === state.selectedProjectId ? "已选中" : "打开"}</button></td>
+                    <td><button class="btn small ${item.id === state.selectedProjectId ? "primary" : ""}" data-select-proj="${esc(item.id)}" type="button">${dirty(item.id) ? "未保存" : item.id === state.selectedProjectId ? "编辑" : "打开"}</button></td>
                   </tr>`,
                     )
                     .join("")
@@ -556,30 +571,7 @@ function renderProjects(): string {
     ${
       p
         ? `
-      <div class="card">
-        <div class="card-head">
-          <div><h3>编辑当前项目 · ${esc(p.title)}</h3><p class="mono">updatedAt lock: ${esc(p.updated_at || "")}</p></div>
-          <div class="btn-row">
-            <button class="btn primary small" id="proj-start-run" type="button">启动论文生成流水线</button>
-            <button class="btn danger small" id="proj-delete" type="button">删除项目</button>
-          </div>
-        </div>
-        <div class="card-body">
-          <div class="grid grid-2">
-            <div class="field"><label>标题</label><input id="ep-title" type="text" value="${esc(p.title || "")}"></div>
-            <div class="field"><label>模板</label><input id="ep-tpl" type="text" value="${esc(p.template_name || "cvpr2025")}"></div>
-            <div class="field"><label>写作模型 (writer_model)</label><input id="ep-writer" type="text" value="${esc(p.writer_model || "auto")}"></div>
-            <div class="field"><label>审阅模型 (reflection_model)</label><input id="ep-refl" type="text" value="${esc(p.reflection_model || "auto")}"></div>
-          </div>
-          <label style="display:inline-flex;align-items:center;gap:6px;margin-bottom:10px;cursor:pointer">
-            <input type="checkbox" id="ep-plot" ${p.use_plotting ? "checked" : ""}> 启用多轮图稿 Critic 闭环
-          </label>
-          <div class="field"><label>核心研究想法 (idea_markdown)</label><textarea id="ep-idea" rows="5">${esc(p.idea_markdown || "")}</textarea></div>
-          <div class="field"><label>实验记录与数据 (experimental_log_markdown)</label><textarea id="ep-log" rows="5">${esc(p.experimental_log_markdown || "")}</textarea></div>
-          <div class="btn-row">
-            <button class="btn primary" id="ep-save" type="button">防冲突保存修改</button>
-            <button class="btn" id="ep-add-fig" type="button">挂载图稿文件</button>
-          </div>
+      ${editorHtml(p,tpls)}
           ${
             (p.figures || []).length
               ? `<div style="margin-top:14px">
@@ -591,7 +583,7 @@ function renderProjects(): string {
                       <div class="stat-card">
                         <div class="mono">${esc(f.file_name)}</div>
                         <div class="mono" style="font-size:11px;color:var(--muted)">${esc(f.source_path)}</div>
-                        <div class="field" style="margin:8px 0"><input type="text" data-fig-cap="${esc(f.id)}" value="${esc(f.caption || "")}" placeholder="填写图注…"></div>
+                        <div class="field" style="margin:8px 0"><input type="text" aria-label="${esc(f.file_name)} 的图注" data-fig-cap="${esc(f.id)}" value="${esc(f.caption || "")}" placeholder="填写图注…"></div>
                         <div class="btn-row">
                           <button class="btn small" data-save-cap="${esc(f.id)}" type="button">更新图注</button>
                           <button class="btn small danger" data-del-fig="${esc(f.id)}" type="button">移除</button>
@@ -927,7 +919,7 @@ function renderLatex(): string {
           </div>
         </div>
         <div class="card-body">
-          <textarea id="ltx-editor" class="code-editor">${esc(state.latexContent)}</textarea>
+          <textarea id="ltx-editor" aria-label="LaTeX 源码" class="code-editor">${esc(state.latexContent)}</textarea>
         </div>
       </div>`
     : "";
@@ -1354,36 +1346,35 @@ function renderModal(): string {
   if (!m) return "";
   const locked = Boolean(m.requireText && m.typed.trim() !== m.requireText);
   return `
-    <div class="po-modal-backdrop" id="confirm-backdrop">
-      <div class="po-modal" role="dialog" aria-modal="true">
-        <h2 style="margin:0 0 8px;font-size:16px">${esc(m.title)}</h2>
+    <dialog class="po-modal" id="confirm-backdrop" aria-labelledby="confirm-title">
+        <h2 id="confirm-title" style="margin:0 0 8px;font-size:16px">${esc(m.title)}</h2>
         <p style="margin:0 0 12px;color:var(--muted)">${esc(m.body)}</p>
         ${(m.inputs || [])
           .map(
             (inp) => `
           <div class="field">
-            <label>${esc(inp.label)}</label>
-            <input type="text" data-modal-input="${esc(inp.key)}" value="${esc(m.values[inp.key] ?? inp.value)}" placeholder="${esc(inp.placeholder || "")}">
+            <label for="modal-${esc(inp.key)}">${esc(inp.label)}</label>
+            <input id="modal-${esc(inp.key)}" type="text" data-modal-input="${esc(inp.key)}" value="${esc(m.values[inp.key] ?? inp.value)}" placeholder="${esc(inp.placeholder || "")}">
           </div>`,
           )
           .join("")}
         ${
           m.requireText
-            ? `<div class="field"><label>请输入 <span class="mono">${esc(m.requireText)}</span> 以确认此操作：</label><input id="confirm-typed" type="text" value="${esc(m.typed)}" placeholder="${esc(m.requireText)}"></div>`
+            ? `<div class="field"><label for="confirm-typed">请输入 <span class="mono">${esc(m.requireText)}</span> 以确认此操作：</label><input id="confirm-typed" type="text" value="${esc(m.typed)}" placeholder="${esc(m.requireText)}"></div>`
             : ""
         }
         <div class="btn-row" style="justify-content:flex-end">
           <button class="btn" id="confirm-cancel" type="button">取消</button>
           <button class="btn ${m.danger ? "danger" : "primary"}" id="confirm-ok" type="button" ${locked ? "disabled" : ""}>确认执行</button>
         </div>
-      </div>
-    </div>
+    </dialog>
   `;
 }
 
 function render(): void {
   const root = document.getElementById("root")!;
   const bridgeOnline = Boolean(state.snapshot.bridge?.online);
+  const shortcut = /mac|ipad|iphone/i.test(navigator.platform) ? "⌘ K" : "Ctrl K";
   const existingEd = document.getElementById("ltx-editor") as HTMLTextAreaElement | null;
   const prevEd = existingEd
     ? {
@@ -1416,7 +1407,7 @@ function render(): void {
       <aside class="po-sidebar">
         <div class="po-brand">
           <div class="po-brand-mark">${icon("network",22)}</div>
-          <div><strong>PaperOrchestra</strong><span>STUDIO · 1.6</span></div>
+          <div><strong>PaperOrchestra</strong><span>STUDIO · 1.7</span></div>
         </div>
         <nav class="po-nav">
           ${NAV_ITEMS.map((item) => {
@@ -1462,7 +1453,7 @@ function render(): void {
             <span class="connection-light ${bridgeOnline?'online':''}">${bridgeOnline?"Desktop 桥接在线":state.snapshot.env?"MCP 直连":"连接中…"}</span>
           </div>
           <div class="studio-cluster">
-            ${action("studio-search","search","快速查找",'<span>查找</span><kbd>⌘ K</kbd>')}
+            ${action("studio-search","search","快速查找",`<span>查找</span><kbd>${shortcut}</kbd>`)}
             ${action("studio-look","paint","外观")}
           </div>
         </header>
@@ -1477,7 +1468,12 @@ function render(): void {
   `;
 
   bindEvents();
-  bindOrbit(render);
+  bindOrbit(render, id => {
+    if (!selectProject(id)) return;
+    render();
+    void refreshSnapshot(true);
+  });
+  bindEditor(state.selectedProject,bridge,render,refreshSnapshot,()=>state.selectedProject);
   bindAnalysis(bridge,render);
   bindStudio(()=>[
     ...NAV_ITEMS.map(item=>({label:item.label,detail:"工作台",run:()=>jumpTo(item.id)})),
@@ -1536,7 +1532,9 @@ function askConfirm(opts: Omit<ConfirmState, "typed" | "values">): void {
 }
 
 async function runToolJson(name: string, args: Record<string, unknown>, targetKey: "toolOutput" | "libOutput" | "figResult" | "latexResultText" | "auditResult" | "exportResult" = "toolOutput"): Promise<Record<string, any>> {
+  const dir = state.selectedRunDir;
   const res = await bridge.callTool(name, args);
+  if (dir !== state.selectedRunDir && ["figResult","latexResultText","auditResult","exportResult"].includes(targetKey)) return res;
   state[targetKey] = JSON.stringify(res, null, 2);
   render();
   return res;
@@ -1550,12 +1548,68 @@ function jumpTo(next:TabId):void {
   if(next==="skills"&&!state.readinessData)void loadEnvSetup();
 }
 
-function openProject(id:string):void {
-  state.selectedProjectId=id;
-  state.selectedProject=null;
+let sourceBase = "";
+function canLeaveSource(): boolean {
+  if (!state.latexFile || state.latexContent === sourceBase) return true;
+  showToast("当前 LaTeX 仍有修改。请先保存或撤销，再切换文件或项目。", true);
+  return false;
+}
+
+function chooseDirectory(key:string): boolean {
+  const path = (document.getElementById(key) as HTMLInputElement)?.value.trim();
+  if (!path) { showToast("请先填写运行目录。", true); return false; }
+  if (path === state.selectedRunDir) return true;
+  if (!canLeaveSource()) return false;
+  const run = (state.snapshot.runs || []).find((r:any)=>r.run_dir===path);
+  ++snapshotRequest;
+  clearRun();
+  state.selectedRunDir = path;
+  state.selectedRunId = run?.id || "";
+  state.selectedProjectId = run?.project_id || "";
+  state.selectedProject = null;
+  focusProject(state.selectedProjectId);
+  render();
+  return true;
+}
+
+function clearRun(): void {
+  if (syncDebounceTimer !== null) window.clearTimeout(syncDebounceTimer);
+  pendingEditorJumpLine = null;
+  pendingScrollToHighlight = false;
+  sourceBase = "";
+  Object.assign(state, {
+    selectedRunId:"", selectedRunDir:"", runLogs:[], runSummary:null, artifactPreview:null,
+    figDir:"", figBundles:[], selectedBundle:"", selectedImagePath:"", figDataUrl:"", figResult:"",
+    latexOpen:null, latexFile:"", latexContent:"", latexMtimeMs:0, latexHasBackup:false,
+    latexCompileResult:null, latexResultText:"", latexPdfPath:"", latexPdfDataUrl:"",
+    latexPdfPage:1, latexPdfPageCount:0, latexPdfError:"", latexPdfLoading:false,
+    latexHasSyncTeX:false, latexSyncHighlight:null, latexSyncBusy:false, latexPolishResult:null,
+    auditResult:"", exportResult:"",
+  });
+}
+
+function selectProject(id:string, run?:Record<string,any>): boolean {
+  const latest = run || (state.snapshot.runs || []).find((r:any) => r.project_id === id);
+  if (state.selectedProjectId !== id || (run && state.selectedRunId !== run.id)) {
+    if (!canLeaveSource()) return false;
+    snapshotRequest++;
+    clearRun();
+    state.selectedProjectId = id;
+    state.selectedProject = null;
+    state.selectedRunId = latest?.id || "";
+    state.selectedRunDir = latest?.run_dir || "";
+  }
   focusProject(id);
+  return true;
+}
+
+function openProject(id:string):void {
+  if (!selectProject(id)) return;
   jumpTo("projects");
-  void refreshSnapshot(true);
+  void refreshSnapshot(true).then(() => {
+    if(state.tab==="projects" && state.selectedProjectId===id)
+      document.getElementById("project-paper")?.scrollIntoView({ block:"start" });
+  });
 }
 
 function bindEvents(): void {
@@ -1597,10 +1651,10 @@ function bindEvents(): void {
   });
   document.getElementById("ov-resume-run")?.addEventListener("click", () => {
     const r = activeRun();
-    if (!r) return;
+    if (!r || !canLeaveSource() || !["failed","cancelled","stopped"].includes(r.status)) return;
     askConfirm({
-      title: "确认从检查点恢复流水线",
-      body: `将携带 --resume 继续执行 ${r.run_dir}。这会调用已配置的 LLM 模型。`,
+      title: "从断点继续？",
+      body: `将使用运行 ${String(r.id).slice(0,8)} 保存的材料快照。后来的编辑不会带入，继续可能消耗模型额度。`,
       onConfirm: async () => {
         await bridge.callTool("po_projects", { action: "resume_run", run_id: r.id });
         showToast("已触发断点续跑");
@@ -1646,85 +1700,63 @@ function bindEvents(): void {
   });
 
   // Projects
-  document.getElementById("proj-toggle-new")?.addEventListener("click", () => {
-    const box = document.getElementById("proj-new-box");
-    if (box) box.hidden = !box.hidden;
+  document.getElementById("welcome-create")?.addEventListener("click", () => {
+    jumpTo("projects");
+    document.getElementById("proj-toggle-new")?.click();
   });
+  document.getElementById("proj-toggle-new")?.addEventListener("click", () => {
+    if (!canLeaveSource()) return;
+    newProjectDialog(bridge, state.snapshot.templates || [], openProject);
+  });
+  const projectSearch=document.getElementById("project-search") as HTMLInputElement | null;
+  if (projectSearch) projectSearch.oninput=()=>{
+    const query=projectSearch.value.trim().toLowerCase();
+    const rows=document.querySelectorAll<HTMLTableRowElement>(".project-directory tbody tr");
+    let matches=0;
+    for(const row of rows){
+      row.hidden = !(row.textContent||"").toLowerCase().includes(query);
+      if(!row.hidden) matches++;
+    }
+    const heading=document.querySelector<HTMLElement>(".project-directory h3")!;
+    heading.textContent=matches ? `最近项目（${matches}）` : "未找到匹配项目";
+  };
   document.getElementById("proj-import-cvpr")?.addEventListener("click", () => {
+    if (!canLeaveSource()) return;
     askConfirm({
       title: "导入 CVPR 官方示例项目",
       body: "将在本地数据库新建一条 TSAM (CVPR 2025) 示例项目记录并挂载示例图。",
       onConfirm: async () => {
         const res = await bridge.callTool("po_projects", { action: "import_cvpr_example" });
-        state.selectedProjectId = String((res.project as any)?.id || "");
+        selectProject(String((res.project as any)?.id || ""));
         showToast("CVPR 示例项目已导入");
         await refreshSnapshot(true);
       },
     });
   });
-  document.getElementById("proj-create-submit")?.addEventListener("click", async () => {
-    const title = (document.getElementById("new-proj-title") as HTMLInputElement)?.value.trim();
-    const tpl = (document.getElementById("new-proj-tpl") as HTMLSelectElement)?.value || "cvpr2025";
-    if (!title) return showToast("请输入项目标题", true);
-    try {
-      const res = await bridge.callTool("po_projects", { action: "create", title, template_name: tpl });
-      state.selectedProjectId = String((res.project as any)?.id || "");
-      showToast("项目已创建");
-      await refreshSnapshot(true);
-    } catch (e) {
-      showToast(String(e), true);
-    }
-  });
-  document.getElementById("proj-intake-parse")?.addEventListener("click", () => {
-    askConfirm({
-      title: "解析立项单文档",
-      body: "支持 .pdf / .docx / .md / .txt，自动抽取标题、模板、研究想法与实验记录。",
-      inputs: [{ key: "file_path", label: "立项单绝对路径", value: "", placeholder: "/path/to/intake_form.pdf" }],
-      onConfirm: async (vals) => {
-        const p = (vals.file_path || "").trim();
-        if (!p) return showToast("请输入立项单路径", true);
-        const res = await bridge.callTool("po_parse_intake_form", { file_path: p });
-        showToast("已解析立项单：" + String((res as any).title || "完成"));
-      },
-    });
-  });
   document.querySelectorAll<HTMLElement>("[data-select-proj]").forEach((el) => {
     el.addEventListener("click", async () => {
-      state.selectedProjectId = el.dataset.selectProj!;
-      focusProject(state.selectedProjectId);
-      await refreshSnapshot(true);
+      openProject(el.dataset.selectProj!);
     });
-  });
-  document.getElementById("ep-save")?.addEventListener("click", async () => {
-    const p = state.selectedProject;
-    if (!p) return;
-    try {
-      await bridge.callTool("po_projects", {
-        action: "update",
-        project_id: p.id,
-        expected_updated_at: p.updated_at,
-        title: (document.getElementById("ep-title") as HTMLInputElement).value,
-        template_name: (document.getElementById("ep-tpl") as HTMLInputElement).value,
-        writer_model: (document.getElementById("ep-writer") as HTMLInputElement).value,
-        reflection_model: (document.getElementById("ep-refl") as HTMLInputElement).value,
-        use_plotting: (document.getElementById("ep-plot") as HTMLInputElement).checked,
-        idea_markdown: (document.getElementById("ep-idea") as HTMLTextAreaElement).value,
-        experimental_log_markdown: (document.getElementById("ep-log") as HTMLTextAreaElement).value,
-      });
-      showToast("已通过 updatedAt 锁验证并保存项目");
-      await refreshSnapshot(true);
-    } catch (e) {
-      showToast(String(e), true);
-    }
   });
   document.getElementById("proj-start-run")?.addEventListener("click", () => {
     const p = state.selectedProject;
-    if (!p) return;
+    if (!p || dirty(p.id) || !canLeaveSource()) return;
+    const missing = !p.idea_markdown?.trim() ? "ep-idea" : !p.experimental_log_markdown?.trim() ? "ep-log" : "";
+    if (missing || [p.idea_markdown,p.experimental_log_markdown].some(text => text.includes("【待填："))) {
+      const field = missing || (p.idea_markdown.includes("【待填：") ? "ep-idea" : "ep-log");
+      document.getElementById(field)?.focus();
+      return showToast("请先填完研究思路和实验记录，替换或删除提纲中的待填项。", true);
+    }
+    if (p.runs?.some((run:any)=>run.status==="running")) return showToast("这个项目已经在生成，请到运行页查看进度。",true);
     askConfirm({
-      title: "启动论文多智能体流水线",
-      body: `将为项目「${p.title}」在后台物化材料并启动写作流水线（会消耗已配模型额度）。`,
+      title: "确认生成论文？",
+      body: `将使用「${p.title}」的已保存材料、${p.template_name} 模板和 ${p.figures?.length || 0} 张附图。所选模型和文献服务可能收到相关内容，并消耗 API 费用或订阅额度。`,
       onConfirm: async () => {
-        const res = await bridge.callTool("po_start_paper_run", { project_id: p.id });
+        if (state.selectedProjectId !== p.id || dirty(p.id)) return showToast("请先核对当前项目。",true);
+        const res = await bridge.callTool("po_start_paper_run", { project_id: p.id, expected_updated_at: p.updated_at });
+        if (state.selectedProjectId !== p.id) return;
+        clearRun();
+        state.selectedRunId = String(res.run_id || "");
         state.selectedRunDir = String(res.run_dir || "");
         state.tab = "runs";
         showToast("已启动后台运行: " + String(res.job_id || ""));
@@ -1734,16 +1766,16 @@ function bindEvents(): void {
   });
   document.getElementById("proj-delete")?.addEventListener("click", () => {
     const p = state.selectedProject;
-    if (!p) return;
+    if (!p || !canLeaveSource()) return;
     askConfirm({
-      title: "删除项目（破坏性操作）",
-      body: `将从数据库删除项目「${p.title}」及其运行索引。`,
+      title: "删除项目及其材料版本？",
+      body: `将删除「${p.title}」的材料、版本、附件关联和运行记录，保留磁盘上的原图与生成文件。`,
       requireText: "delete",
       danger: true,
       onConfirm: async () => {
         await bridge.callTool("po_projects", { action: "delete", project_id: p.id });
-        state.selectedProjectId = "";
-        state.selectedProject = null;
+        forget(p.id);
+        if (state.selectedProjectId === p.id) selectProject("");
         showToast("项目已删除");
         await refreshSnapshot(true);
       },
@@ -1802,7 +1834,7 @@ function bindEvents(): void {
     state.autoPoll = !state.autoPoll;
     if (state.autoPoll) {
       state.pollTimer = window.setInterval(() => {
-        if (!document.hidden && (state.tab === "runs" || state.tab === "overview")) {
+        if (!document.hidden && !state.confirmModal && (state.tab === "runs" || state.tab === "overview")) {
           void refreshSnapshot(true);
         }
       }, 6000);
@@ -1814,15 +1846,17 @@ function bindEvents(): void {
   });
   document.querySelectorAll<HTMLElement>("[data-select-run]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      state.selectedRunId = btn.dataset.selectRun!;
-      state.selectedRunDir = btn.dataset.selectDir || "";
+      const run = (state.snapshot.runs || []).find((r:any) => r.id === btn.dataset.selectRun);
+      if (!run || !selectProject(run.project_id,run)) return;
       state.artifactPreview = null;
+      render();
       await refreshSnapshot(true);
     });
   });
   document.querySelectorAll<HTMLElement>("[data-del-run]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const rid = btn.dataset.delRun!;
+      if (rid === state.selectedRunId && !canLeaveSource()) return;
       askConfirm({
         title: "删除运行数据库记录",
         body: "仅从 SQLite 删除运行与日志索引（不删除磁盘产出目录）。",
@@ -1855,7 +1889,10 @@ function bindEvents(): void {
   document.getElementById("run-load-summary")?.addEventListener("click", async () => {
     if (!state.selectedRunDir) return;
     try {
-      state.runSummary = await bridge.callTool("po_inspect_run", { action: "summary", run_dir: state.selectedRunDir });
+      const dir = state.selectedRunDir;
+      const summary = await bridge.callTool("po_inspect_run", { action: "summary", run_dir: dir });
+      if (state.selectedRunDir !== dir) return;
+      state.runSummary = summary;
       render();
     } catch (e) {
       showToast(String(e), true);
@@ -1864,7 +1901,9 @@ function bindEvents(): void {
   document.getElementById("run-load-logs")?.addEventListener("click", async () => {
     if (!state.selectedRunId) return;
     try {
-      const res = await bridge.callTool("po_projects", { action: "get_run_logs", run_id: state.selectedRunId, limit: 200 });
+      const id = state.selectedRunId;
+      const res = await bridge.callTool("po_projects", { action: "get_run_logs", run_id: id, limit: 200 });
+      if (id !== state.selectedRunId) return;
       state.runLogs = (res.logs as any[]) || [];
       render();
     } catch (e) {
@@ -1886,12 +1925,14 @@ function bindEvents(): void {
   document.querySelectorAll<HTMLElement>("[data-read-art]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
+        const dir = state.selectedRunDir;
         const res = await bridge.callTool("po_inspect_run", {
           action: "read_artifact",
-          run_dir: state.selectedRunDir,
+          run_dir: dir,
           relative_path: btn.dataset.readArt!,
           max_chars: 40000,
         });
+        if (dir !== state.selectedRunDir) return;
         state.artifactPreview = { path: String(res.path || ""), content: String(res.content || "") };
         render();
       } catch (e) {
@@ -2112,10 +2153,9 @@ function bindEvents(): void {
   });
 
   // LaTeX
-  document.getElementById("ltx-run-dir")?.addEventListener("input", (ev) => {
-    state.selectedRunDir = (ev.target as HTMLInputElement).value;
+  document.getElementById("ltx-open-btn")?.addEventListener("click", () => {
+    if (chooseDirectory("ltx-run-dir") && canLeaveSource()) void openLatexDir();
   });
-  document.getElementById("ltx-open-btn")?.addEventListener("click", () => void openLatexDir());
   document.getElementById("ltx-toggle-split")?.addEventListener("click", () => {
     state.latexSplitView = !state.latexSplitView;
     render();
@@ -2123,7 +2163,14 @@ function bindEvents(): void {
   document.querySelectorAll<HTMLElement>("[data-ltx-file]").forEach((btn) => {
     btn.addEventListener("click", () => void readLatexFile(btn.dataset.ltxFile!));
   });
-  document.getElementById("ltx-reload")?.addEventListener("click", () => void readLatexFile(state.latexFile));
+  document.getElementById("ltx-reload")?.addEventListener("click", () => {
+    if (state.latexContent === sourceBase) return void readLatexFile(state.latexFile);
+    const file = state.latexFile;
+    askConfirm({
+      title: "放弃未保存的源码修改？", body: `将重新读取 ${file}。`, danger: true,
+      onConfirm: async () => { if (state.latexFile === file) await readLatexFile(file,true); },
+    });
+  });
   const edEl = document.getElementById("ltx-editor") as HTMLTextAreaElement | null;
   edEl?.addEventListener("input", () => {
     state.latexContent = edEl.value;
@@ -2181,6 +2228,7 @@ function bindEvents(): void {
     }
   });
   document.getElementById("ltx-save")?.addEventListener("click", async () => {
+    const dir = state.selectedRunDir, file = state.latexFile, text = state.latexContent;
     try {
       const res = await bridge.callTool("po_latex_workbench", {
         action: "save",
@@ -2189,6 +2237,8 @@ function bindEvents(): void {
         content: state.latexContent,
         expected_mtime_ms: state.latexMtimeMs,
       });
+      if (state.selectedRunDir !== dir || state.latexFile !== file) return;
+      sourceBase = text;
       state.latexMtimeMs = Number(res.mtimeMs || state.latexMtimeMs);
       state.latexHasBackup = Boolean(res.hasBackup);
       showToast("已通过冲突检查并保存到源码（原稿保留于 .edit_backup/）");
@@ -2209,7 +2259,7 @@ function bindEvents(): void {
           run_dir: state.selectedRunDir,
           tex_file: state.latexFile,
         });
-        state.latexContent = String(res.content || "");
+        state.latexContent = sourceBase = String(res.content || "");
         state.latexMtimeMs = Number(res.mtimeMs || 0);
         showToast("已从 .edit_backup/ 恢复原稿");
         render();
@@ -2219,12 +2269,14 @@ function bindEvents(): void {
   document.getElementById("ltx-compile-btn")?.addEventListener("click", async () => {
     if (!state.selectedRunDir) return showToast("请先填写 run_dir", true);
     try {
-      showToast("正在编译 .live_preview/（自动识别 CJK XeLaTeX）…");
+      const dir = state.selectedRunDir;
+      showToast("正在编译预览…");
       const res = await bridge.callTool("po_latex_workbench", {
         action: "compile",
         run_dir: state.selectedRunDir,
         tex_file: state.latexFile || undefined,
       });
+      if (dir !== state.selectedRunDir) return;
       state.latexCompileResult = res;
       state.latexHasSyncTeX = Boolean(res.hasSyncTeX);
       render();
@@ -2352,12 +2404,9 @@ function bindEvents(): void {
   });
 
   // Exports & Audit
-  document.getElementById("aud-run-dir")?.addEventListener("input", (ev) => {
-    state.selectedRunDir = (ev.target as HTMLInputElement).value;
-  });
   document.querySelectorAll<HTMLElement>("[data-audit-act]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (!state.selectedRunDir) return showToast("请先输入 run_dir", true);
+      if (!chooseDirectory("aud-run-dir")) return;
       try {
         await runToolJson("po_submission_audit", { action: btn.dataset.auditAct!, run_dir: state.selectedRunDir }, "auditResult");
       } catch (e) {
@@ -2505,14 +2554,15 @@ function bindEvents(): void {
       state.confirmModal = null;
       render();
     });
-    document.getElementById("confirm-backdrop")?.addEventListener("click", (ev) => {
-      if (ev.target === ev.currentTarget) {
-        state.confirmModal = null;
-        render();
-      }
+    const confirm = document.getElementById("confirm-backdrop") as HTMLDialogElement;
+    confirm.showModal();
+    confirm.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      document.getElementById("confirm-cancel")?.click();
     });
     document.getElementById("confirm-ok")?.addEventListener("click", async () => {
       const m = state.confirmModal;
+      if (m?.requireText && m.typed.trim() !== m.requireText) return;
       state.confirmModal = null;
       render();
       if (m) {
@@ -2558,6 +2608,7 @@ async function selectBundle(bundlePath: string, imagePath: string): Promise<void
   if (imagePath) {
     try {
       const res = await bridge.callTool("po_ui_snapshot", { action: "read_image_data_url", path: imagePath });
+      if (imagePath !== state.selectedImagePath || bundlePath !== state.selectedBundle) return;
       state.figDataUrl = String(res.dataUrl || "");
       render();
     } catch {
@@ -2569,14 +2620,16 @@ async function selectBundle(bundlePath: string, imagePath: string): Promise<void
 async function openLatexDir(): Promise<void> {
   if (!state.selectedRunDir) return showToast("请填写 run_dir", true);
   try {
-    const res = await bridge.callTool("po_latex_workbench", { action: "open", run_dir: state.selectedRunDir });
+    const dir = state.selectedRunDir;
+    const res = await bridge.callTool("po_latex_workbench", { action: "open", run_dir: dir });
+    if (dir !== state.selectedRunDir || !canLeaveSource()) return;
     state.latexOpen = res;
     state.latexHasSyncTeX = Boolean(res.hasSyncTeX);
     state.latexSyncHighlight = null;
     const first = String(res.mainFile || (res.files || [])[0] || "");
     if (first) await readLatexFile(first);
     else render();
-    if (res.previewPdfPath && state.latexPdfPath !== String(res.previewPdfPath)) {
+    if (dir === state.selectedRunDir && res.previewPdfPath && state.latexPdfPath !== String(res.previewPdfPath)) {
       void loadLatexPdfPage(String(res.previewPdfPath), 1);
     }
   } catch (e) {
@@ -2584,16 +2637,19 @@ async function openLatexDir(): Promise<void> {
   }
 }
 
-async function readLatexFile(rel: string): Promise<void> {
-  if (!state.selectedRunDir || !rel) return;
+let fileRequest = 0;
+async function readLatexFile(rel: string, discard=false): Promise<void> {
+  if (!state.selectedRunDir || !rel || (!discard && !canLeaveSource())) return;
+  const request = ++fileRequest, dir = state.selectedRunDir, before = state.latexContent;
   try {
     const res = await bridge.callTool("po_latex_workbench", {
       action: "read",
       run_dir: state.selectedRunDir,
       tex_file: rel,
     });
+    if (request !== fileRequest || dir !== state.selectedRunDir || before !== state.latexContent) return;
     state.latexFile = String(res.file || rel);
-    state.latexContent = String(res.content || "");
+    state.latexContent = sourceBase = String(res.content || "");
     state.latexMtimeMs = Number(res.mtimeMs || 0);
     state.latexHasBackup = Boolean(res.hasBackup);
     state.latexHasSyncTeX = Boolean(res.hasSyncTeX || state.latexHasSyncTeX);
@@ -2633,6 +2689,7 @@ async function loadLatexPdfPage(pdfPath: string, page = 1, opts?: { preserveHigh
       page: reqPage,
       dpi: 140,
     });
+    if (pdfPath !== state.latexPdfPath || reqPage !== state.latexPdfPage) return;
     state.latexPdfPage = Number(res.page || reqPage);
     state.latexPdfPageCount = Number(res.pageCount || 0);
     state.latexPdfWidthPt = Number(res.pageWidthPt || 612);
@@ -2645,6 +2702,7 @@ async function loadLatexPdfPage(pdfPath: string, page = 1, opts?: { preserveHigh
     render();
   } catch (e) {
     state.latexPdfLoading = false;
+    if (pdfPath !== state.latexPdfPath || reqPage !== state.latexPdfPage) return;
     state.latexPdfError = String(e);
     render();
   }
@@ -2760,18 +2818,36 @@ async function syncPdfClickToLatex(ev: MouseEvent): Promise<void> {
 }
 
 async function init(): Promise<void> {
+  let connected = false;
   bridge.onToolInput((args) => {
+    if (!canLeaveSource()) return;
     if (typeof args.tab === "string" && NAV_ITEMS.some((n) => n.id === args.tab)) state.tab = args.tab as TabId;
     if (args.tab === "insights" && typeof args.tool_node_id==="string") chooseAnalysis(args.tool_node_id);
     if (args.tab === "tools") selectTool(args.tool_node_id);
-    if (typeof args.project_id === "string") state.selectedProjectId = args.project_id;
-    if (typeof args.run_id === "string") state.selectedRunId = args.run_id;
-    if (typeof args.run_dir === "string") state.selectedRunDir = args.run_dir;
+    snapshotRequest++;
+    const pid = typeof args.project_id === "string" ? args.project_id : "";
+    const rid = typeof args.run_id === "string" ? args.run_id : "";
+    const dir = typeof args.run_dir === "string" ? args.run_dir : "";
+    if (pid) selectProject(pid);
+    if (rid || dir) {
+      const run = (state.snapshot.runs || []).find((r:any) => rid ? r.id === rid : r.run_dir === dir);
+      if (run && (!pid || run.project_id === pid)) selectProject(run.project_id,run);
+      else if (!run) {
+        clearRun();
+        if (!pid) { state.selectedProjectId = ""; state.selectedProject = null; }
+        state.selectedRunId = rid;
+        state.selectedRunDir = dir;
+      }
+    }
     if (typeof args.notice === "string") state.notice = args.notice;
     render();
+    // Some hosts only send tool-input after the initial snapshot has started.
+    if (connected) void refreshSnapshot(true);
   });
 
   bridge.onToolResult((data) => {
+    snapshotRequest++;
+    state.loading = false;
     applySnapshot(data);
     render();
   });
@@ -2779,6 +2855,7 @@ async function init(): Promise<void> {
   render();
   try {
     await bridge.connect();
+    connected = true;
     await refreshSnapshot(true);
   } catch (err) {
     state.error = `MCP App 握手失败: ${err}`;

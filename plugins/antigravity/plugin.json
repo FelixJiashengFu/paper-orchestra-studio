@@ -1,7 +1,7 @@
 {
   "name": "paper-orchestra-studio",
   "displayName": "PaperOrchestra Studio",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Local scientific writing studio with a project map, 13 read-only analysis tools, manuscript and citation checks, library search, 19 LaTeX templates, SyncTeX, a multi-agent pipeline and offline HTML reports.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

@@ -7,6 +7,11 @@ import type {
   DataAnalysisResult,
   DataProfile,
   DocumentExportResult,
+  DraftVersion,
+  Materials,
+  NewWritingProject,
+  WritingReview,
+  WritingSelection,
   EnvSecretsConfig,
   EnvironmentStatus,
   ExportEnvironmentInfo,
@@ -79,6 +84,16 @@ export const api = {
   getProject: (id: string) => invoke<Project>("get_project", { id }),
   createProject: (title: string, templateName: string) =>
     invoke<Project>("create_project", { title, templateName }),
+  createWritingProject: ({ title, templateName, ...materials }: NewWritingProject) =>
+    invoke<Project>("create_writing_project", { title, templateName, materials }),
+  importExample: () => invoke<Project>("import_cvpr_example"),
+  keepDraftVersion: (projectId: string, expectedUpdatedAt: string, label: string) =>
+    invoke<void>("keep_draft_version", { projectId, expectedUpdatedAt, label }),
+  listDraftVersions: (projectId: string) =>
+    invoke<DraftVersion[]>("list_draft_versions", { projectId }),
+  getDraftVersion: (projectId: string, versionId: number) =>
+    invoke<Materials>("get_draft_version", { projectId, versionId }),
+  exportMaterials: (path: string, text: string) => invoke<void>("export_materials", { path, text }),
   saveProject: (input: SaveProjectInput) =>
     invoke<Project>("save_project", { input }),
   deleteProject: (id: string) => invoke<void>("delete_project", { id }),
@@ -92,13 +107,17 @@ export const api = {
   deleteProjectFigure: (figureId: string) =>
     invoke<void>("delete_project_figure", { figureId }),
 
-  startRun: (projectId: string) => invoke<RunRecord>("start_run", { projectId }),
+  reviewWriting: (projectId: string) => invoke<WritingReview>("review_writing", { projectId }),
+  startRun: (projectId: string, selection: WritingSelection) =>
+    invoke<RunRecord>("start_reviewed_run", { projectId, selection }),
   resumeRun: (runId: string) => invoke<RunRecord>("resume_run", { runId }),
   stopRun: (runId: string) => invoke<void>("stop_run", { runId }),
   listRuns: (projectId: string) => invoke<RunRecord[]>("list_runs", { projectId }),
   deleteRun: (runId: string) => invoke<void>("delete_run", { runId }),
   getRunLogs: (runId: string, afterId?: number, limit?: number) =>
     invoke<RunLogEntry[]>("get_run_logs", { runId, afterId, limit }),
+  getLogPage: (runId: string, beforeId?: number) =>
+    invoke<{ entries: RunLogEntry[]; earlierCount: number }>("get_log_page", { runId, beforeId }),
 
   getRunArtifactsSummary: (runDir: string) =>
     invoke<RunArtifactsSummary>("get_run_artifacts_summary", { runDir }),
@@ -107,6 +126,8 @@ export const api = {
   /** Zips the run's final LaTeX sources (Overleaf upload); resolves to the written .zip path. */
   exportRunLatex: (runDir: string, destPath: string) =>
     invoke<string>("export_run_latex", { runDir, destPath }),
+  savePdfCopy: (runDir: string, destPath: string) =>
+    invoke<void>("save_pdf_copy", { runDir, destPath }),
   readFileBase64: (filePath: string) =>
     invoke<string>("read_file_base64", { filePath }),
 

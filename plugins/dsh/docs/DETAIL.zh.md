@@ -1,6 +1,6 @@
 # PaperOrchestra Studio（DeepSeek Harness 插件）
 
-将完整的 **PaperOrchestra Studio v1.6.0** 科研工具链与交互工作台原生接入 DeepSeek Harness（DSH）：
+将完整的 **PaperOrchestra Studio v1.7.0** 科研工具链与交互工作台原生接入 DeepSeek Harness（DSH）：
 
 在 DSH 侧栏打开 **PaperOrchestra → 分析台**。使用 `⌘K` 或 `Ctrl+K` 搜索。无法显示内嵌界面时，可让助手调用 `po_export_document`，指定 `action=workspace` 和新的 HTML 绝对路径 `out_path`，生成离线项目地图。
 

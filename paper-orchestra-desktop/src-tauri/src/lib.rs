@@ -4,6 +4,7 @@ mod codex_actions;
 mod codex_bridge;
 mod db;
 mod diagnostics;
+mod drafts;
 mod env_config;
 mod export;
 mod live_edit;
@@ -66,6 +67,11 @@ pub fn run() {
             commands::list_projects,
             commands::get_project,
             commands::create_project,
+            drafts::create_writing_project,
+            drafts::list_draft_versions,
+            drafts::get_draft_version,
+            drafts::keep_draft_version,
+            drafts::export_materials,
             commands::save_project,
             commands::delete_project,
             commands::import_cvpr_example,
@@ -73,13 +79,17 @@ pub fn run() {
             commands::update_project_figure_caption,
             commands::delete_project_figure,
             commands::start_run,
+            runner::review::review_writing,
+            runner::start_reviewed_run,
             commands::stop_run,
             commands::list_runs,
             commands::delete_run,
             commands::get_run_logs,
+            commands::get_log_page,
             commands::get_run_artifacts_summary,
             commands::read_run_text_artifact,
             commands::export_run_latex,
+            commands::save_pdf_copy,
             commands::read_file_base64,
             commands::open_path_in_system,
             commands::reveal_path_in_explorer,

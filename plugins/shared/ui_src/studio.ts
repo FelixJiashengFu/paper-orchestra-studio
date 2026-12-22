@@ -202,6 +202,11 @@ export function bindStudio(commands: () => Command[]) {
   document.getElementById("studio-look")?.addEventListener("click", appearance);
   document.getElementById("studio-search")?.addEventListener("click", open);
   document.onkeydown = (event) => {
+    if (event.isComposing || document.querySelector("dialog[open]")) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      const button = document.querySelector<HTMLButtonElement>("#ep-save, #ltx-save");
+      if (button) { event.preventDefault(); button.click(); }
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       open();

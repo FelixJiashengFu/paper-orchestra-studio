@@ -591,15 +591,18 @@ def _export_pdf(md_text: str, out_path: str, title: str) -> str:
             story = pymupdf.Story(html=styled_html)
             mediabox = pymupdf.paper_rect("a4")
             where = mediabox + (36, 36, -36, -36)
-            writer = pymupdf.DocumentWriter(tmp_pdf)
-            more = 1
-            while more:
-                dev = writer.begin_page(mediabox)
-                more, _ = story.place(where)
-                story.draw(dev, None)
-                writer.end_page()
-            writer.close()
-            if os.path.isfile(tmp_pdf) and os.path.getsize(tmp_pdf) > 0:
+            # MuPDF may retain a Windows file handle past writer.close().
+            # Finish pagination before opening a file in the temporary folder.
+            buffer = io.BytesIO()
+            with pymupdf.DocumentWriter(buffer) as writer:
+                more = 1
+                while more:
+                    dev = writer.begin_page(mediabox)
+                    more, _ = story.place(where)
+                    story.draw(dev, None)
+                    writer.end_page()
+            if buffer.getvalue().startswith(b"%PDF-"):
+                pathlib.Path(tmp_pdf).write_bytes(buffer.getbuffer())
                 shutil.copy2(tmp_pdf, out_path)
                 return "pymupdf-story-pdf"
         except Exception:

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUpRight, Check, FileImage, ImagePlus, Trash2, TriangleAlert } from "lucide-react";
+import { FileImage, ImagePlus, Settings2, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, base64ToBlobUrl, guessImageMime } from "../api";
 import {
@@ -11,6 +11,7 @@ import { fetchedModelRefs, useFetchedModels } from "../modelCatalog";
 import { isAutoModelRef, providerKeys, resolveRouting } from "../autoRouting";
 import {
   IMAGE_MODEL_PRESETS,
+  KNOWN_TEMPLATES,
   MODEL_PRESETS,
   isJournalTemplate,
   templateLabel,
@@ -19,19 +20,19 @@ import {
 } from "../types";
 import { TaskModelPanel } from "./TaskModelPanel";
 import { IntakeImport } from "./IntakeImport";
+import { WritingDesk, type DeskActions } from "../writing/WritingDesk";
+import { TemplateOptions } from "../writing/NewProject";
 import "./settings.css";
 
-interface WorkspaceViewProps {
+interface WorkspaceViewProps extends DeskActions {
   project: Project;
   templates: string[];
   envStatus: EnvironmentStatus | null;
-  onChange: (patch: Partial<Project>) => void;
+  onChange: (patch: Partial<Project>, preserve?: boolean) => void;
   onAddFigure: (sourcePath: string, caption: string) => Promise<void>;
-  onUpdateFigureCaption: (figureId: string, caption: string) => Promise<void>;
   onDeleteFigure: (figureId: string) => Promise<void>;
   /** Re-run the environment check (after the task models were saved to .env). */
   onEnvUpdated: () => void | Promise<void>;
-  onOpenSettings: () => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -43,37 +44,32 @@ export function WorkspaceView({
   envStatus,
   onChange,
   onAddFigure,
-  onUpdateFigureCaption,
   onDeleteFigure,
   onEnvUpdated,
-  onOpenSettings,
   onToast,
+  ...desk
 }: WorkspaceViewProps) {
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [newCaption, setNewCaption] = useState("");
   const [addingFig, setAddingFig] = useState(false);
-  const [captionDrafts, setCaptionDrafts] = useState<Record<string, string>>({});
-  const captionTimers = useRef(new Map<string, number>());
-  const pendingCaptions = useRef(new Map<string, { caption: string }>());
-  const ideaRef = useRef<HTMLTextAreaElement>(null);
-  const experimentRef = useRef<HTMLTextAreaElement>(null);
-  const ideaReady = Boolean(project.ideaMarkdown.trim());
-  const experimentReady = Boolean(project.experimentalLogMarkdown.trim());
-  const environmentReady = Boolean(
-    envStatus?.pythonExists && envStatus.cliScriptExists &&
-    envStatus.pdflatexAvailable && envStatus.bibtexAvailable &&
-    !envStatus.providersJsonError
-  );
-
-  const templateList = templates.length > 0 ? templates : ["cvpr2025", "iclr2025"];
+  const settings = useRef<HTMLDetailsElement>(null);
+  const available = templates.length ? templates : KNOWN_TEMPLATES;
+  const templateList = available.includes(project.templateName) ? available : [project.templateName, ...available];
 
   useEffect(() => {
-    const timers = captionTimers.current;
-    return () => {
-      for (const timer of timers.values()) window.clearTimeout(timer);
-      timers.clear();
-    };
-  }, []);
+    const target = desk.jump?.target;
+    if (target !== "figures" && target !== "template") return;
+    if (target === "template" && settings.current) settings.current.open = true;
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(target === "figures" ? "ws-add-figure" : "ws-template");
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [desk.jump]);
+
+  // Caption edits do not change image bytes.
+  const sources = JSON.stringify(project.figures.map(({ id, fileName, sourcePath }) => ({ id, fileName, sourcePath })));
 
   useEffect(() => {
     let cancelled = false;
@@ -81,7 +77,7 @@ export function WorkspaceView({
 
     async function loadThumbs() {
       const next: Record<string, string> = {};
-      for (const fig of project.figures) {
+      for (const fig of JSON.parse(sources) as Project["figures"]) {
         const lowerName = fig.fileName.toLowerCase();
         if (lowerName.endsWith(".pdf")) continue;
         try {
@@ -104,7 +100,7 @@ export function WorkspaceView({
       cancelled = true;
       createdUrls.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [project.figures]);
+  }, [sources]);
 
   async function handlePickFigure() {
     try {
@@ -113,6 +109,11 @@ export function WorkspaceView({
         { name: "Figures", extensions: ["png", "jpg", "jpeg", "pdf"] },
       ]);
       if (!file) return;
+      const name = file.split(/[\\/]/).pop()!;
+      if (project.figures.some((fig) => fig.fileName.toLowerCase() === name.toLowerCase())) {
+        onToast(`已经有名为「${name}」的图表。请先重命名或移除原附件。`, true);
+        return;
+      }
       const caption = newCaption.trim() || "Figure attached by user.";
       await onAddFigure(file, caption);
       setNewCaption("");
@@ -121,32 +122,6 @@ export function WorkspaceView({
     } finally {
       setAddingFig(false);
     }
-  }
-
-  async function saveCaption(figureId: string, saved: string, caption: string) {
-    const pending = pendingCaptions.current.get(figureId);
-    if (caption === (pending?.caption ?? saved)) return;
-    const request = { caption };
-    pendingCaptions.current.set(figureId, request);
-    try {
-      await onUpdateFigureCaption(figureId, caption);
-      if (pendingCaptions.current.get(figureId) !== request) return;
-      setCaptionDrafts((current) => {
-        if (current[figureId] !== caption) return current;
-        const next = { ...current };
-        delete next[figureId];
-        return next;
-      });
-    } catch (error) {
-      onToast(`保存图注失败：${error}`, true);
-    } finally {
-      if (pendingCaptions.current.get(figureId) === request) pendingCaptions.current.delete(figureId);
-    }
-  }
-
-  function clearCaptionTimer(figureId: string) {
-    window.clearTimeout(captionTimers.current.get(figureId));
-    captionTimers.current.delete(figureId);
   }
 
   // ---- provider data from the last environment check ----------------------
@@ -259,79 +234,16 @@ export function WorkspaceView({
 
   return (
     <div className="ws-root">
-      <section className="card ws-readiness" aria-labelledby="ws-readiness-title">
-        <div className="ws-readiness-head">
-          <h2 id="ws-readiness-title">生成准备</h2>
-          <IntakeImport project={project} templates={templateList} onApply={onChange} onToast={onToast} />
-        </div>
-        <div className="ws-readiness-grid">
-          <button type="button" className="ws-readiness-item" onClick={() => ideaRef.current?.focus()}>
-            <span className={`ws-readiness-icon ${ideaReady ? "ready" : ""}`}>
-              {ideaReady ? <Check size={16} /> : <ArrowDown size={16} />}
-            </span>
-            <span>研究思路 <small>{ideaReady ? "已填写" : "待填写"}</small></span>
-          </button>
-          <button type="button" className="ws-readiness-item" onClick={() => experimentRef.current?.focus()}>
-            <span className={`ws-readiness-icon ${experimentReady ? "ready" : ""}`}>
-              {experimentReady ? <Check size={16} /> : <ArrowDown size={16} />}
-            </span>
-            <span>实验记录 <small>{experimentReady ? "已填写" : "待填写"}</small></span>
-          </button>
-          <button type="button" className="ws-readiness-item" onClick={onOpenSettings}>
-            <span className={`ws-readiness-icon ${environmentReady ? "ready" : ""}`}>
-              {environmentReady ? <Check size={16} /> : <ArrowUpRight size={16} />}
-            </span>
-            <span>
-              写作与编译环境
-              <small>{environmentReady ? "基本工具已就绪" : envStatus ? "需要检查" : "查看检测状态"}</small>
-            </span>
-          </button>
-        </div>
-      </section>
-      <div className="editors-split">
-        <div className="card ws-editor-card">
-          <div className="card-title">
-            <span className="ws-editor-title">
-              <span>研究思路</span>
-              <span className="ws-editor-file">idea_sparse.md</span>
-            </span>
-            <span className="ws-meta">{project.ideaMarkdown.length.toLocaleString()} 字符</span>
-          </div>
-          <textarea
-            ref={ideaRef}
-            className="markdown-editor"
-            aria-label="研究思路"
-            placeholder="输入研究问题、核心假设、方法设计与预期贡献（支持 Markdown）…"
-            value={project.ideaMarkdown}
-            onChange={(e) => onChange({ ideaMarkdown: e.target.value })}
-          />
-        </div>
+      <WritingDesk project={project} env={envStatus} onChange={onChange} {...desk}>
+        <IntakeImport project={project} templates={templateList}
+          onApply={(patch) => onChange(patch, true)} onToast={onToast} />
+      </WritingDesk>
 
-        <div className="card ws-editor-card">
-          <div className="card-title">
-            <span className="ws-editor-title">
-              <span>实验记录</span>
-              <span className="ws-editor-file">experimental_log.md</span>
-            </span>
-            <span className="ws-meta">
-              {project.experimentalLogMarkdown.length.toLocaleString()} 字符
-            </span>
-          </div>
-          <textarea
-            ref={experimentRef}
-            className="markdown-editor"
-            aria-label="实验记录"
-            placeholder="粘贴实验设置、数据集划分、消融与主实验表格数据、定性观察等…"
-            value={project.experimentalLogMarkdown}
-            onChange={(e) => onChange({ experimentalLogMarkdown: e.target.value })}
-          />
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-title">
-          <span>流水线参数</span>
-        </div>
+      <details className="card ws-parameters" ref={settings}>
+        <summary>
+          <Settings2 size={17} /> 模板与生成设置
+          <span>{templateLabel(project.templateName)} · {project.researchCutoff || "截至本月"}</span>
+        </summary>
 
         <div className="ws-group">
           <h4 className="ws-group-title">模板与范围</h4>
@@ -344,20 +256,7 @@ export function WorkspaceView({
                 value={project.templateName}
                 onChange={(e) => onChange({ templateName: e.target.value })}
               >
-                {[
-                  { label: "会议模板", items: templateList.filter((t) => !isJournalTemplate(t)) },
-                  { label: "期刊模板", items: templateList.filter(isJournalTemplate) },
-                ]
-                  .filter((g) => g.items.length > 0)
-                  .map((g) => (
-                    <optgroup key={g.label} label={g.label}>
-                      {g.items.map((t) => (
-                        <option key={t} value={t} title={t}>
-                          {templateLabel(t)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
+                <TemplateOptions templates={templateList} />
               </select>
               {isJournalTemplate(project.templateName) && (
                 <p className="hint">
@@ -386,7 +285,8 @@ export function WorkspaceView({
         </div>
 
         <div className="ws-group">
-          <h4 className="ws-group-title">模型</h4>
+          <h4 className="ws-group-title">分步模型</h4>
+          {envStatus?.hostAgent && <p className="ws-notice">已选择订阅工具。严格订阅模式下由该工具处理写作，下面的分步设置可能不会生效。生成前会检查实际配置。</p>}
           {legacyRoleModels.length > 0 && (
             <div className="ws-notice" role="note">
               <TriangleAlert size={14} />
@@ -429,14 +329,14 @@ export function WorkspaceView({
           <h4 className="ws-group-title">绘图</h4>
           <div className="config-grid">
             <div className="field">
-              <label htmlFor="ws-plotting-toggle">自动绘图 Agent</label>
+              <label htmlFor="ws-plotting-toggle">自动绘图</label>
               <select
                 id="ws-plotting-toggle"
                 className="select"
                 value={project.usePlotting ? "yes" : "no"}
                 onChange={(e) => onChange({ usePlotting: e.target.value === "yes" })}
               >
-                <option value="yes">启用 Plotting Agent</option>
+                <option value="yes">允许根据记录绘图</option>
                 <option value="no">关闭（仅使用下方附件图片）</option>
               </select>
             </div>
@@ -478,10 +378,10 @@ export function WorkspaceView({
           ))}
         </datalist>
 
-        {needsDefaultModel && (
+        {needsDefaultModel && !envStatus?.hostAgent && (
           <div className="ws-notice" role="note">
             <TriangleAlert size={14} />
-            <span>已配置的平台没有内置默认模型：请在「环境与密钥」中为它填写默认模型，或设置统一 auto 模型。</span>
+            <span>请在「环境与算力」中为平台选择默认模型，或设置统一的自动选择规则。</span>
           </div>
         )}
 
@@ -489,7 +389,7 @@ export function WorkspaceView({
           <div className="ws-notice is-danger" role="alert">
             <TriangleAlert size={14} />
             <span>
-              providers.json 有误，运行会失败：{providersJsonError}。请到「环境与密钥」修正。
+              providers.json 有误，运行会失败：{providersJsonError}。请到「环境与算力」修正。
             </span>
           </div>
         )}
@@ -508,9 +408,9 @@ export function WorkspaceView({
             </span>
           </div>
         )}
-      </div>
+      </details>
 
-      <div className="card">
+      <div className="card ws-attachments">
         <div className="card-title">
           <span>
             图表附件 <span className="ws-meta">{project.figures.length}</span>
@@ -518,7 +418,7 @@ export function WorkspaceView({
           <div className="ws-fig-actions">
             <input
               className="input"
-              placeholder="可选：先填写图注 Caption"
+              placeholder="可以先填写一行图注"
               aria-label="新图片的图注"
               value={newCaption}
               onChange={(e) => setNewCaption(e.target.value)}
@@ -526,6 +426,7 @@ export function WorkspaceView({
             <button
               type="button"
               className="btn btn-sm"
+              id="ws-add-figure"
               disabled={addingFig}
               onClick={handlePickFigure}
             >
@@ -538,7 +439,7 @@ export function WorkspaceView({
         {project.figures.length === 0 ? (
           <div className="ws-fig-empty">
             <p className="hint">
-              暂无附件图片。若关闭 Plotting Agent，建议至少添加一张架构图或结果图。
+              可以添加 PNG、JPG 或 PDF。生成时会从原位置复制文件，移动原图后请重新添加。
             </p>
           </div>
         ) : (
@@ -564,9 +465,10 @@ export function WorkspaceView({
                     className="btn btn-sm ws-fig-delete"
                     aria-label={`删除 ${fig.fileName}`}
                     title="删除"
-                    onClick={() => void onDeleteFigure(fig.id).catch((error) =>
-                      onToast(`删除附件失败：${error}`, true)
-                    )}
+                    onClick={() => {
+                      if (window.confirm(`从这个项目移除「${fig.fileName}」和图注？原始文件会保留。`))
+                        void onDeleteFigure(fig.id).catch((error) => onToast(`移除附件失败：${error}`, true));
+                    }}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -574,26 +476,12 @@ export function WorkspaceView({
                 <textarea
                   className="input ws-fig-caption"
                   rows={2}
-                  value={captionDrafts[fig.id] ?? fig.caption}
-                  placeholder="输入图注 Caption…"
+                  value={fig.caption}
+                  placeholder="简要说明这张图展示了什么…"
                   aria-label={`${fig.fileName} 的图注`}
                   onChange={(e) => {
                     const caption = e.target.value;
-                    setCaptionDrafts((current) => ({ ...current, [fig.id]: caption }));
-                    clearCaptionTimer(fig.id);
-                    captionTimers.current.set(fig.id, window.setTimeout(() => {
-                      clearCaptionTimer(fig.id);
-                      void saveCaption(fig.id, fig.caption, caption);
-                    }, 500));
-                  }}
-                  onBlur={(event) => {
-                    clearCaptionTimer(fig.id);
-                    void saveCaption(fig.id, fig.caption, event.target.value);
-                  }}
-                  onKeyDown={(event) => {
-                    if ((!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== "s") return;
-                    clearCaptionTimer(fig.id);
-                    void saveCaption(fig.id, fig.caption, event.currentTarget.value);
+                    onChange({ figures: project.figures.map((item) => item.id === fig.id ? { ...item, caption } : item) });
                   }}
                 />
               </div>

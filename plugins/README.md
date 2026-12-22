@@ -1,6 +1,10 @@
 # PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse · DSH)
 
-Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.6.0, **42 model-visible tools + 1 app-only snapshot tool**, **8 resources** including 2 SEP-1865 MCP Apps, **8 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **23 shared workflow skills**.
+Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.7.0, **42 model-visible tools + 1 app-only snapshot tool**, **8 resources** including 2 SEP-1865 MCP Apps, **8 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **23 shared workflow skills**.
+
+## Safer writing in 1.7
+
+The embedded workbench keeps unsaved project edits in the open session. It saves only changed fields, marks clipped text read-only and can load the original before editing. Switching projects also switches the linked run, log and output directory. The desktop version history includes text replaced by this plugin. Save before closing the host. [Writing guide](../docs/WRITING_1.7.en.md)
 
 ## Workspace and review tools in 1.6
 

@@ -1,6 +1,6 @@
 # PaperOrchestra Studio — OpenAI Codex Plugin
 
-The Codex plugin (v1.6.0) includes the shared zero-dependency Python MCP server (**42 model tools + 1 app-only snapshot, 8 resources, and 8 prompts**), the Studio desktop bridge server (71 tools, Node), and **23 workflow skills**.
+The Codex plugin (v1.7.0) includes the shared zero-dependency Python MCP server (**42 model tools + 1 app-only snapshot, 8 resources, and 8 prompts**), the Studio desktop bridge server (71 tools, Node), and **23 workflow skills**.
 
 Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
 

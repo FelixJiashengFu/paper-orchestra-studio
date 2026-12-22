@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { Project } from "./types";
+import { useWindowClose } from "./windowClose";
 
 type SaveState = "saved" | "dirty" | "saving";
 
@@ -20,9 +21,11 @@ function editableFields(project: Project) {
   };
 }
 
-export function useProjectDraft(onError: (message: string, isError?: boolean) => void) {
+export function useProjectDraft(onError: (message: string, isError?: boolean) => void, pendingSettings: boolean) {
   const [project, setProject] = useState<Project | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [saveError, setSaveError] = useState("");
+  const preservePrevious = useRef(false);
   const latestProject = useRef<Project | null>(null);
   const status = useRef<SaveState>("saved");
   const timer = useRef<number | undefined>(undefined);
@@ -41,6 +44,8 @@ export function useProjectDraft(onError: (message: string, isError?: boolean) =>
 
   const replaceProject = useCallback((next: Project | null) => {
     clearTimer();
+    setSaveError("");
+    preservePrevious.current = false;
     latestProject.current = next;
     setProject(next);
     setStatus("saved");
@@ -57,6 +62,7 @@ export function useProjectDraft(onError: (message: string, isError?: boolean) =>
   const applySavedProject = useCallback((before: Project, saved: Project) => {
     const current = latestProject.current;
     if (current?.id !== saved.id) return;
+    setSaveError("");
     if (current === before) {
       replaceProject(saved);
       return;
@@ -71,10 +77,19 @@ export function useProjectDraft(onError: (message: string, isError?: boolean) =>
         .filter((key) => currentFields[key] !== oldFields[key])
         .map((key) => [key, currentFields[key]])
     );
-    const next = { ...saved, ...newerEdits };
+    const captions = new Map(current.figures.map((f) => [f.id, f.caption]));
+    const oldCaptions = new Map(before.figures.map((f) => [f.id, f.caption]));
+    let captionsChanged = false;
+    const figures = saved.figures.map((fig) => {
+      const caption = captions.get(fig.id);
+      if (caption === undefined || caption === oldCaptions.get(fig.id)) return fig;
+      captionsChanged = true;
+      return { ...fig, caption };
+    });
+    const next = { ...saved, ...newerEdits, figures };
     latestProject.current = next;
     setProject(next);
-    setStatus(Object.keys(newerEdits).length > 0 ? "dirty" : "saved");
+    setStatus(Object.keys(newerEdits).length > 0 || captionsChanged ? "dirty" : "saved");
   }, [replaceProject, setStatus]);
 
   // Call from inside the queue for actions that must follow the last edit.
@@ -83,25 +98,35 @@ export function useProjectDraft(onError: (message: string, isError?: boolean) =>
     let current = latestProject.current;
     while (current && status.current !== "saved") {
       setStatus("saving");
+      const preserve = preservePrevious.current;
+      preservePrevious.current = false;
       try {
         const saved = await api.saveProject({
           id: current.id,
           expectedUpdatedAt: current.updatedAt,
+          figureCaptions: Object.fromEntries(current.figures.map((f) => [f.id, f.caption])),
+          preservePrevious: preserve,
           ...editableFields(current),
         });
         applySavedProject(current, saved);
       } catch (error) {
+        preservePrevious.current ||= preserve;
         setStatus("dirty");
-        throw new Error(`保存失败：${error}`);
+        const message = String(error).includes("The project changed")
+          ? "其他窗口已修改这个项目。请先导出这份材料，再重新载入合并。"
+          : `暂时无法保存。请检查磁盘空间和写入权限。\n${error}`;
+        setSaveError(message);
+        throw new Error(message);
       }
       current = latestProject.current;
     }
     return current;
   }, [applySavedProject, clearTimer, setStatus]);
 
-  const editProject = useCallback((patch: Partial<Project>) => {
+  const editProject = useCallback((patch: Partial<Project>, preserve = false) => {
     const current = latestProject.current;
     if (!current) return;
+    preservePrevious.current ||= preserve;
     const next = { ...current, ...patch };
     latestProject.current = next;
     setProject(next);
@@ -111,9 +136,12 @@ export function useProjectDraft(onError: (message: string, isError?: boolean) =>
       timer.current = undefined;
       void enqueue(async () => {
         if (latestProject.current?.id === next.id) await flush();
-      }).catch((error) => onError(String(error), true));
+      }).catch(() => { /* persistent recovery actions are displayed by App */ });
     }, 500);
-  }, [clearTimer, enqueue, flush, onError, setStatus]);
+  }, [clearTimer, enqueue, flush, setStatus]);
 
-  return { project, saveState, latestProject, status, replaceProject, enqueue, applySavedProject, flush, editProject };
+  const isDirty = useCallback(() => status.current !== "saved", []);
+  const save = useCallback(() => enqueue(flush), [enqueue, flush]);
+  useWindowClose(isDirty, save, onError, pendingSettings);
+  return { project, saveState, saveError, latestProject, status, replaceProject, enqueue, applySavedProject, flush, editProject };
 }

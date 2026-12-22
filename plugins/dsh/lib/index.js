@@ -20,7 +20,7 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_RPC_BODY_BYTES = 2 * 1024 * 1024;
-const PLUGIN_VERSION = "1.6.0";
+const PLUGIN_VERSION = "1.7.0";
 
 function loadSchemastery() {
   try {

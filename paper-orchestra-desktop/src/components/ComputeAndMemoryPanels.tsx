@@ -26,7 +26,10 @@ interface ComputeAndMemoryProps {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
+export function ResearchPreferencesSection({ onToast, onPending }: ComputeAndMemoryProps & {
+  onPending: (pending: boolean) => void;
+}) {
+  const [baseline, setBaseline] = useState<ResearchPreferences>();
   const [prefs, setPrefs] = useState<ResearchPreferences>({
     outputLanguage: "zh",
     citationStyle: "GB/T 7714",
@@ -41,10 +44,16 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
   const [memContent, setMemContent] = useState("");
   const [savingMem, setSavingMem] = useState(false);
 
-  async function refresh() {
+  const changed = Boolean(baseline && (Object.keys(prefs) as (keyof ResearchPreferences)[])
+    .some((key) => prefs[key] !== baseline[key]));
+  useEffect(() => {
+    onPending(changed || Boolean(memTitle || memContent));
+  }, [onPending, changed, memTitle, memContent]);
+
+  async function refresh(initial = false) {
     try {
-      const [p, m] = await Promise.all([api.getResearchPreferences(), api.listResearchMemories()]);
-      setPrefs(p);
+      const [p, m] = await Promise.all([initial ? api.getResearchPreferences() : undefined, api.listResearchMemories()]);
+      if (p) { setPrefs(p); setBaseline(p); }
       setMemories(m);
     } catch (e) {
       onToast(`加载研究记忆失败：${e}`, true);
@@ -52,7 +61,7 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
   }
 
   useEffect(() => {
-    void refresh();
+    void refresh(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -60,8 +69,9 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
     setSavingPrefs(true);
     try {
       const saved = await api.saveResearchPreferences(prefs);
-      setPrefs(saved);
-      onToast("全局研究偏好已保存，将自动注入后续论文流水线与 SOP");
+      setPrefs((current) => current === prefs ? saved : current);
+      setBaseline(saved);
+      onToast("已保存全局偏好。生成前可以核对或临时排除。");
     } catch (e) {
       onToast(`保存偏好失败：${e}`, true);
     } finally {
@@ -112,31 +122,36 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
     <div className="stack">
       <div className="card st-card">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-          <strong>全局交付偏好与学术规范（ClawsGO Persistent Rules）</strong>
+          <strong>写作与交付偏好</strong>
+          {changed && <span className="hint">有未保存的偏好</span>}
+          {changed && baseline && <button type="button" className="btn btn-ghost btn-sm"
+            onClick={() => setPrefs(baseline)} disabled={savingPrefs}>还原偏好</button>}
           <button type="button" className="btn btn-primary btn-sm" onClick={handleSavePrefs} disabled={savingPrefs}>
             {savingPrefs ? <Loader2 size={13} className="spin" /> : <Check size={13} />} 保存偏好
           </button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
           <div className="field">
-            <label>默认输出语言</label>
-            <select
+            <label htmlFor="pref-0">默认输出语言</label>
+            <select id="pref-0"
               className="select"
               value={prefs.outputLanguage}
               onChange={(e) => setPrefs((p) => ({ ...p, outputLanguage: e.target.value }))}
             >
+              <option value="">沿用项目和模板设置</option>
               <option value="zh">中文为主 (学术表达)</option>
               <option value="en">英文为主 (English Academic)</option>
               <option value="bilingual">中英双语（如计算机学报双摘要）</option>
             </select>
           </div>
           <div className="field">
-            <label>默认引文格式</label>
-            <select
+            <label htmlFor="pref-1">默认引文格式</label>
+            <select id="pref-1"
               className="select"
               value={prefs.citationStyle}
               onChange={(e) => setPrefs((p) => ({ ...p, citationStyle: e.target.value }))}
             >
+              <option value="">沿用项目和模板设置</option>
               <option value="GB/T 7714">国标 GB/T 7714-2015 顺序编码</option>
               <option value="Nature">Nature 上标顺序编码</option>
               <option value="IEEE">IEEE 编号</option>
@@ -144,25 +159,26 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
             </select>
           </div>
           <div className="field">
-            <label>默认交付载体</label>
-            <select
+            <label htmlFor="pref-2">默认交付载体</label>
+            <select id="pref-2"
               className="select"
               value={prefs.deliveryFormat}
               onChange={(e) => setPrefs((p) => ({ ...p, deliveryFormat: e.target.value }))}
             >
+              <option value="">沿用项目和模板设置</option>
               <option value="latex">LaTeX 源码 + 可编译 PDF</option>
               <option value="markdown">结构化 Markdown 报告</option>
             </select>
           </div>
         </div>
         <div className="field" style={{ marginTop: 10 }}>
-          <label>长期自定义科研规范（自动注入每次论文写作与 SOP 任务）</label>
-          <textarea
+          <label htmlFor="pref-custom">长期写作要求（适用于后续项目）</label>
+          <textarea id="pref-custom"
             className="textarea"
             rows={3}
             value={prefs.customRules}
             onChange={(e) => setPrefs((p) => ({ ...p, customRules: e.target.value }))}
-            placeholder="例如：必须对所有表格单元格居中；所有结论标注出处位置；计量单位统一 SI；不使用生成式 AI 伪造实验图。"
+            placeholder="例如，比较时写清基准，统一使用 SI 单位，每个关键结论标明出处。"
           />
         </div>
       </div>
@@ -172,10 +188,10 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
           <Bookmark size={15} />
           <strong>长期研究记忆库（方向 · 实验约束 · 审稿教训）</strong>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "140px 180px minmax(0, 1fr) auto", gap: 8, alignItems: "end" }}>
+        <div className="memory-fields">
           <div className="field">
-            <label>分类</label>
-            <select className="select" value={memCat} onChange={(e) => setMemCat(e.target.value)}>
+            <label htmlFor="memory-category">分类</label>
+            <select id="memory-category" className="select" value={memCat} onChange={(e) => setMemCat(e.target.value)}>
               <option value="direction">研究方向</option>
               <option value="equipment">设备与数据集</option>
               <option value="style">写作与审稿偏好</option>
@@ -183,8 +199,8 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
             </select>
           </div>
           <div className="field">
-            <label>标题</label>
-            <input
+            <label htmlFor="memory-title">标题</label>
+            <input id="memory-title"
               className="input"
               value={memTitle}
               onChange={(e) => setMemTitle(e.target.value)}
@@ -192,8 +208,8 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
             />
           </div>
           <div className="field">
-            <label>记忆正文</label>
-            <input
+            <label htmlFor="memory-content">记忆正文</label>
+            <input id="memory-content"
               className="input"
               value={memContent}
               onChange={(e) => setMemContent(e.target.value)}
@@ -226,8 +242,9 @@ export function ResearchPreferencesSection({ onToast }: ComputeAndMemoryProps) {
                   className="btn btn-ghost btn-sm"
                   title="删除"
                   onClick={async () => {
-                    await api.deleteResearchMemory(m.id);
-                    await refresh();
+                    if (!window.confirm(`从所有项目的全局偏好中移除「${m.title}」？`)) return;
+                    try { await api.deleteResearchMemory(m.id); await refresh(); }
+                    catch (e) { onToast(`未能移除记忆：${e}`, true); }
                   }}
                 >
                   <Trash2 size={13} />

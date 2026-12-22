@@ -1,9 +1,10 @@
 {
   "name": "paper-orchestra-desktop",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
+    "test": "node --experimental-strip-types --test tests/referenceExchange.test.mjs tests/writing.test.mjs",
     "test:references": "node --experimental-strip-types --test tests/referenceExchange.test.mjs",
     "dev": "vite",
     "build": "tsc && vite build",

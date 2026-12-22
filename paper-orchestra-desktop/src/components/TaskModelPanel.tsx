@@ -4,6 +4,7 @@
 // the repo's .env. Each field shows what that step really runs with.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AGENTS } from "../writing/review";
 import { api } from "../api";
 import { PIPELINE_TASKS, taskModelEnv } from "../providerCatalog";
 import {
@@ -153,6 +154,7 @@ export function TaskModelPanel({ project, envStatus, listId, imageListId, onSave
 
   const filled = PIPELINE_TASKS.filter((t) => (drafts[t.id] ?? "").trim()).length;
   const autoModel = routingInput.autoModel;
+  const subscription = envStatus?.hostAgent && AGENTS[envStatus.hostAgent];
   // With web search on, the search-query model is not called, and Gemini results skip the relevance screen.
   const search = effective["literature_search"];
   const webSearch = !!search && !search.model.startsWith(SCHOLAR_SEARCH);
@@ -166,7 +168,8 @@ export function TaskModelPanel({ project, envStatus, listId, imageListId, onSave
         </span>
         <span className="ws-route-note">
           共 {PIPELINE_TASKS.length} 步 · {filled > 0 ? `已指定 ${filled} 步` : "都没指定"}
-          {autoModel ? ` · 留空的用统一 auto 模型 ${autoModel}` : " · 留空的按 Key 自动分工"}
+          {subscription ? ` · 已选择 ${subscription}，生成前核对` :
+            autoModel ? ` · 留空时用统一模型 ${autoModel}` : " · 留空时按平台配置选择"}
         </span>
       </div>
 
@@ -205,6 +208,8 @@ export function TaskModelPanel({ project, envStatus, listId, imageListId, onSave
                     <span className="ws-route-src is-pending" title={t.id === "literature_query" || t.id === "relevance_screen" ? "联网检索时直接由搜索模型找论文" : t.hint}>
                       {HELPER_ONLY[t.id] ? "不参与写论文" : notCalled}
                     </span>
+                  ) : subscription ? (
+                    <span className="ws-route-src is-task">核对订阅设置</span>
                   ) : legacy ? (
                     <span className="ws-route-src is-workbench" title={`这个项目还留着旧版的${legacyName}设置，这一项暂时不生效；点上方的「清除」即可`}>
                       被旧版{legacyName}覆盖
@@ -222,8 +227,8 @@ export function TaskModelPanel({ project, envStatus, listId, imageListId, onSave
                   className="input ws-model-input"
                   list={list}
                   value={drafts[t.id] ?? ""}
-                  placeholder={HELPER_ONLY[t.id] ?? placeholder}
-                  title={eff ? `${t.hint}\n实际使用：${eff.model}` : t.hint}
+                  placeholder={HELPER_ONLY[t.id] ?? (subscription ? "按订阅和分步设置选择" : placeholder)}
+                  title={eff && !subscription ? `${t.hint}\n预计使用 ${eff.model}` : t.hint}
                   spellCheck={false}
                   autoComplete="off"
                   disabled={saved === null || savingTask === t.id}
@@ -249,7 +254,9 @@ export function TaskModelPanel({ project, envStatus, listId, imageListId, onSave
       </datalist>
 
       <div className="ws-route-foot">
-        和「环境与密钥」页的「按任务指定模型」是同一份设置，改完离开输入框就保存到 .env，对所有项目生效。留空的步骤：标「跟随」的用它所属那一步的模型，其余用统一 auto 模型，统一模型也没填才按已配置的 Key 自动分工。鼠标停在名字上能看到每一步做什么。
+        这里和「环境与算力」共用分步设置。离开输入框后会保存到 .env，影响所有项目。
+        {subscription ? "如已启用严格订阅模式，写作由订阅工具处理。" :
+          "留空的步骤跟随上级任务或统一模型，也可由已配置的平台自动选择。"}
       </div>
     </div>
   );

@@ -1450,27 +1450,6 @@
   color: var(--danger);
 }
 
-.ws-editor-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.ws-editor-title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.ws-editor-file {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--text-muted);
-}
-
 .ws-fig-actions {
   display: flex;
   align-items: center;
@@ -1574,37 +1553,6 @@
 }
 
 /* 「导入填写单」 review dialog */
-.intake-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.45);
-}
-.intake-dialog {
-  width: min(760px, 100%);
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-  padding: 18px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-md);
-  color: var(--text-primary);
-}
-.intake-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.intake-head h3 {
-  margin: 0;
-  font-size: 16px;
-}
 .intake-file {
   margin: 2px 0 0;
   font-family: var(--font-mono);

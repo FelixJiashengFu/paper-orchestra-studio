@@ -8,7 +8,21 @@ PaperOrchestra Studio turns research ideas, experimental notes and figures into 
 [![Plugin parity](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml/badge.svg)](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-## Plugin 1.6 · Workspace map and analysis
+## 1.7.0 source build · Writing and recovery
+
+Desktop **0.4.0** lets you start a local draft before configuring a model. Choose a guided outline, a blank project or existing text files. Write side by side, focus on one page, or preview Markdown, equations and tables. The screenshot uses sample data.
+
+![Drafting a research question beside a preview of an experimental table](docs/assets/writing-workspace-1.7.png)
+
+- **Recover a paragraph.** Compare saved versions of both inputs. Restore just the log or just the idea without rolling back the other.
+- **Review what goes to the model.** Local wording checks flag phrases to reconsider. Before generation, choose a writing style and inspect or omit stored preferences and memories for this run.
+- **Pick up where you left off.** Follow a failure to its log line, read a PDF at fit width, save a copy or export an Overleaf archive. Resuming uses the previous input snapshot.
+
+[Writing and recovery guide](docs/WRITING_1.7.en.md) · [Release notes](docs/releases/v1.7.0.md)
+
+These features are in the source tree. The v1.5.1 downloads below are for the older published build.
+
+## Workspace map and analysis since 1.6
 
 All seven bundles offer **42 model tools, 23 shared skills, 8 resources and 8 prompts**. Open PaperOrchestra in the DeepSeek Harness sidebar or call `po_open_workbench` in an MCP Apps host. Text-only clients can use the tools directly and export an offline HTML report.
 
@@ -32,11 +46,9 @@ The seven agent bundles add five tools and six workflows. Try asking your agent 
 
 ## From experimental notes to a draft
 
-![Desktop Studio showing manuscript readiness, paired idea and experimental log editors, and the CVPR 2025 template](docs/screenshots/12-desktop-workspace.png)
+![Reviewing the writing style and excluded preferences before a run](docs/assets/writing-guide-choices-1.7.png)
 
-*Desktop Studio demo. Edit the research question and experimental log side by side and check the inputs and compilation environment before running.*
-
-1. **Prepare your materials.** Write your idea in `idea_sparse.md` and your experimental log in `experimental_log.md`. Attach any figures. Create a project, pick a venue template, configure a model, and start a run.
+1. **Prepare your materials.** Create a project, write or import both inputs and attach figures. The desktop writes `idea_sparse.md` and `experimental_log.md` into each run's snapshot. Choose a template, configure the model, review the preflight and confirm generation.
 2. **Follow the run.** The pipeline outlines the paper, searches the literature, optionally generates plots, then drafts, reviews, refines and typesets it. Check the stage and logs in Studio or the browser workbench. The workbench’s Subscription Models page can switch the model or pause new calls.
 3. **Review the outputs.** Use SyncTeX to check the LaTeX against its PDF, read the citation report for unresolved entries, and run the layout, double-blind and submission checks.
 
@@ -210,6 +222,7 @@ paper-orchestra/.venv/bin/python -m unittest discover -s paper-orchestra/tests -
 python3 plugins/scripts/verify_platforms.py --strict
 python3 -m unittest discover -s plugins/tests -v
 (cd paper-orchestra-desktop && npm run build)
+(cd paper-orchestra-desktop && npm test)
 cargo test --manifest-path paper-orchestra-desktop/src-tauri/Cargo.toml
 ```
 

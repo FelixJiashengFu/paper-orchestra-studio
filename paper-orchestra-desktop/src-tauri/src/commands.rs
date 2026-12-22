@@ -73,12 +73,16 @@ pub fn validate_providers_json(text: String) -> String {
 }
 
 #[tauri::command]
-pub fn check_environment(state: State<'_, DbState>) -> Result<EnvironmentStatus, String> {
+pub async fn check_environment(state: State<'_, DbState>) -> Result<EnvironmentStatus, String> {
     let settings = {
         let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
         db::get_settings(&conn, &state.db_path)?
     };
-    Ok(env_config::check_environment(&settings))
+    // Starting the interpreter or a TeX distribution can be slow on first use.
+    // Keep these probes off the UI thread and release the database lock first.
+    tauri::async_runtime::spawn_blocking(move || env_config::check_environment(&settings))
+        .await
+        .map_err(|e| format!("环境检查未完成：{e}"))
 }
 
 /// Runs `tools/check_providers.py --json [--ping] [--scholar]` with the saved
@@ -240,6 +244,16 @@ pub fn get_run_logs(
 }
 
 #[tauri::command]
+pub fn get_log_page(
+    state: State<'_, DbState>,
+    run_id: String,
+    before_id: Option<i64>,
+) -> Result<db::LogPage, String> {
+    let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+    db::log_page(&conn, &run_id, before_id)
+}
+
+#[tauri::command]
 pub fn get_run_artifacts_summary(run_dir: String) -> Result<RunArtifactsSummary, String> {
     artifacts::get_run_artifacts_summary(&run_dir)
 }
@@ -250,6 +264,24 @@ pub fn read_run_text_artifact(run_dir: String, relative_path: String) -> Result<
 }
 
 /// Zips the run's final LaTeX sources for Overleaf; returns the written path.
+#[tauri::command]
+pub async fn save_pdf_copy(app: AppHandle, run_dir: String, dest_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = serde_json::json!({ "runDir": run_dir, "destPath": dest_path });
+        crate::codex_actions::copy_run_pdf(&app, args)
+            .map(|_| ())
+            .map_err(|error| {
+                if error.starts_with("Output already exists:") {
+                    "同名文件已存在，请换一个文件名。".to_string()
+                } else {
+                    format!("无法另存 PDF。请确认原文件仍在，并选择可写入的 .pdf 路径。{error}")
+                }
+            })
+    })
+    .await
+    .map_err(|e| format!("另存 PDF 时遇到问题：{e}"))?
+}
+
 #[tauri::command]
 pub async fn export_run_latex(run_dir: String, dest_path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || export::export_run_latex(&run_dir, &dest_path))

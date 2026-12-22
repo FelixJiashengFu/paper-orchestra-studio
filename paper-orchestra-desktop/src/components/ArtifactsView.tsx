@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
+  Download,
   ExternalLink,
   FileArchive,
   FileCode2,
@@ -49,6 +50,7 @@ import type {
   UsageReport,
 } from "../types";
 import { RunDuration, StatusBadge } from "./RunsView";
+import { templateLabel } from "../types";
 import { DocumentArtifactView } from "./DocumentArtifactView";
 import { FigureReviewBench } from "./FigureReviewBench";
 import {
@@ -63,10 +65,13 @@ import {
 import "./runs.css";
 import "./live-editor.css";
 
-// CodeMirror + pdf.js are big: load the editor only when it is opened.
+// Keep the reader and the editor out of the startup bundle.
+const FinalPaper = lazy(() => import("./FinalPaper").then((m) => ({ default: m.FinalPaper })));
 const LiveEditor = lazy(() => import("./LiveEditor").then((m) => ({ default: m.LiveEditor })));
 
 interface ArtifactsViewProps {
+  onWorkspace: () => void;
+  projectTitle: string;
   run: RunRecord | null;
   /** "导出 Overleaf 包"; resolves to the written .zip path, or null when cancelled / failed. */
   onExportLatex?: (run: RunRecord, opts?: { quietSuccess?: boolean }) => Promise<string | null>;
@@ -122,11 +127,12 @@ interface LoadedReport<T> {
   data: T | null;
 }
 
-export function ArtifactsView({ run, onExportLatex, onToast }: ArtifactsViewProps) {
+export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projectTitle }: ArtifactsViewProps) {
   const [subTab, setSubTab] = useState<ArtifactSubTab>("pdf");
   const [summary, setSummary] = useState<RunArtifactsSummary | null>(null);
   const [loading, setLoading] = useState(false);
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [copyingPdf, setCopyingPdf] = useState(false);
+  const [pdfRevision, setPdfRevision] = useState(0);
   const [outlineJson, setOutlineJson] = useState<string>("");
   const [citationJson, setCitationJson] = useState<string>("");
   const [worklogJson, setWorklogJson] = useState<string>("");
@@ -162,6 +168,7 @@ export function ArtifactsView({ run, onExportLatex, onToast }: ArtifactsViewProp
     try {
       const s = await api.getRunArtifactsSummary(run.runDir);
       setSummary(s);
+      setPdfRevision((n) => n + 1);
 
       if (s.hasOutline) {
         setOutlineJson(await api.readRunTextArtifact(run.runDir, "outline.json"));
@@ -254,30 +261,6 @@ export function ArtifactsView({ run, onExportLatex, onToast }: ArtifactsViewProp
   }, [run?.id, isRunning, subTab]);
 
   useEffect(() => {
-    let urlToRevoke: string | null = null;
-    let cancelled = false;
-    async function loadPdf() {
-      if (!summary?.finalPdfPath) {
-        setPdfUrl(null);
-        return;
-      }
-      try {
-        const b64 = await api.readFileBase64(summary.finalPdfPath);
-        if (cancelled) return;
-        urlToRevoke = base64ToBlobUrl(b64, "application/pdf");
-        setPdfUrl(urlToRevoke);
-      } catch {
-        setPdfUrl(null);
-      }
-    }
-    loadPdf();
-    return () => {
-      cancelled = true;
-      if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
-    };
-  }, [summary?.finalPdfPath]);
-
-  useEffect(() => {
     const urls: string[] = [];
     let cancelled = false;
     async function loadImgs() {
@@ -324,7 +307,8 @@ export function ArtifactsView({ run, onExportLatex, onToast }: ArtifactsViewProp
           <FileText size={20} strokeWidth={1.6} />
         </span>
         <h2 className="empty-state-title">还没有运行产物</h2>
-        <p>当前项目还没有可查看的运行产物。请先在工作台启动一次论文生成。</p>
+        <p>生成论文后，正文、PDF、引文报告和可以导出的源码都会出现在这里。</p>
+        <button type="button" className="btn" onClick={onWorkspace}>返回写作材料</button>
       </div>
     );
   }
@@ -505,14 +489,27 @@ export function ArtifactsView({ run, onExportLatex, onToast }: ArtifactsViewProp
             ? `${formatInt(usage.data.totals.calls)} 次调用`
             : "";
 
-  const showPdfFrame = subTab === "pdf" && !!pdfUrl;
+  const showPdfFrame = subTab === "pdf" && Boolean(summary?.finalPdfPath);
+  async function savePdf() {
+    if (!run || copyingPdf) return;
+    setCopyingPdf(true);
+    try {
+      const base = (projectTitle || "论文").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").slice(0, 90);
+      const path = await api.pickSaveFile(`${base}-${run.id.slice(0, 8)}.pdf`, [{ name: "PDF", extensions: ["pdf"] }]);
+      if (!path) return;
+      await api.savePdfCopy(run.runDir, path);
+      onToast?.(`PDF 已另存到 ${path}`);
+    } catch (e) {
+      onToast?.(String(e), true);
+    } finally { setCopyingPdf(false); }
+  }
 
   return (
     <div className="av-layout">
       <header className="card av-head">
         <div className="av-head-main">
           <div className="av-title-row">
-            <h2 className="av-title">运行产物</h2>
+            <h2 className="av-title">论文与报告</h2>
             <StatusBadge status={run.status} />
           </div>
           <div className="av-meta">
@@ -520,9 +517,9 @@ export function ArtifactsView({ run, onExportLatex, onToast }: ArtifactsViewProp
             <span>
               {running ? "已用时" : "用时"} <RunDuration run={run} />
             </span>
-            <span>{run.templateName}</span>
+            <span>{templateLabel(run.templateName)}</span>
             <span className="rv-mono" title={run.writerModel}>
-              {run.writerModel}
+              {run.writerModel === "auto" ? "自动选择模型" : run.writerModel}
             </span>
           </div>
           <div className="av-path" title={run.runDir}>
@@ -560,15 +557,18 @@ export function ArtifactsView({ run, onExportLatex, onToast }: ArtifactsViewProp
             </button>
           )}
           {liveEditButton()}
-          {summary?.finalPdfPath && (
+          {summary?.finalPdfPath && <>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-sm"
               onClick={() => api.openPathInSystem(summary.finalPdfPath!)}
             >
-              <ExternalLink size={13} aria-hidden="true" /> 用系统阅读器打开 PDF
+              <ExternalLink size={13} aria-hidden="true" /> 系统阅读器
             </button>
-          )}
+            <button className="btn btn-primary btn-sm" type="button" onClick={savePdf} disabled={copyingPdf || running}>
+              <Download size={14} /> {copyingPdf ? "另存中…" : "另存 PDF"}
+            </button>
+          </>}
         </div>
       </header>
 
@@ -654,12 +654,10 @@ export function ArtifactsView({ run, onExportLatex, onToast }: ArtifactsViewProp
 
           <div className={`av-preview-body${showPdfFrame ? " is-pdf" : ""}`}>
             {subTab === "pdf" &&
-              (pdfUrl ? (
-                <iframe className="av-pdf" src={pdfUrl} title="生成的论文 PDF" />
-              ) : summary?.finalPdfPath ? (
-                <EmptyPreview icon={<FileText size={20} strokeWidth={1.6} />} title="论文 PDF 已生成">
-                  预览载入中。如未显示，请点右上角「用系统阅读器打开 PDF」。
-                </EmptyPreview>
+              (summary?.finalPdfPath ? (
+                <Suspense fallback={<div role="status" className="empty-state">载入阅读器…</div>}>
+                  <FinalPaper key={pdfRevision} path={summary.finalPdfPath} />
+                </Suspense>
               ) : (
                 <EmptyPreview icon={<FileText size={20} strokeWidth={1.6} />} title="论文 PDF 尚未生成">
                   {running ? (

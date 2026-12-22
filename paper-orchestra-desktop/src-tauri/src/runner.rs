@@ -469,16 +469,47 @@ async fn spawn_and_monitor_run(
     Ok(run_record)
 }
 
+pub mod review;
+use review::review_figures;
+
 pub async fn start_run(app: AppHandle, project_id: String) -> Result<RunRecord, String> {
+    start_with_revision(app, project_id, None).await
+}
+
+#[tauri::command]
+pub async fn start_reviewed_run(
+    app: AppHandle, project_id: String, selection: review::Selection,
+) -> Result<RunRecord, String> {
+    start_with_revision(app, project_id, Some(selection)).await
+}
+
+async fn start_with_revision(
+    app: AppHandle, project_id: String, selection: Option<review::Selection>,
+) -> Result<RunRecord, String> {
     let (settings, project, prefs_md) = {
         let db = app.state::<DbState>();
         let conn = db.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
         let settings = get_settings(&conn, &db.db_path)?;
         let project = get_project(&conn, &project_id)?;
-        let prefs_md = build_research_preferences_markdown(&conn).unwrap_or_default();
+        let prefs_md = build_research_preferences_markdown(&conn)?;
         (settings, project, prefs_md)
     };
 
+    let prefs_md = if let Some(choice) = selection {
+        if choice.revision != project.updated_at {
+            return Err("检查期间材料有改动。请重新检查后再开始生成。".into());
+        }
+        choice.render(&prefs_md)?
+    } else {
+        prefs_md
+    };
+    let (missing, duplicated) = review_figures(&project);
+    if !missing.is_empty() {
+        return Err(format!("找不到图表文件，请移除后重新添加：{}", missing.join("、")));
+    }
+    if !duplicated.is_empty() {
+        return Err(format!("图表文件同名，复制时会互相覆盖，请先改名：{}", duplicated.join("、")));
+    }
     if project.idea_markdown.trim().is_empty() {
         return Err("Research Idea cannot be empty before running PaperOrchestra.".to_string());
     }

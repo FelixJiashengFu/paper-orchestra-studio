@@ -98,6 +98,8 @@ pub struct EnvironmentStatus {
     pub has_vertex_ai: bool,
     pub has_openai_key: bool,
     pub has_semantic_scholar_key: bool,
+    /// Requested routing mode only. The local preflight resolves auto and checks the CLI.
+    pub host_agent: String,
     /// LLM providers that currently have credentials (builtin presets + providers.json).
     pub configured_providers: Vec<String>,
     /// Names declared in providers.json (configured or not).
@@ -168,6 +170,10 @@ pub struct ProjectSummary {
 pub struct SaveProjectInput {
     pub id: String,
     pub expected_updated_at: Option<String>,
+    #[serde(default)]
+    pub figure_captions: BTreeMap<String, String>,
+    #[serde(default)]
+    pub preserve_previous: bool,
     pub title: String,
     pub template_name: String,
     pub writer_model: String,

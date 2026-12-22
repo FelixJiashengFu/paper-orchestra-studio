@@ -307,7 +307,6 @@ img {
 /* Text fields show a soft ring (box-shadow) instead of an outline */
 .input:focus-visible,
 .select:focus-visible,
-.markdown-editor:focus-visible,
 .textarea-code:focus-visible,
 .project-title-input:focus-visible,
 .sidebar-search input:focus-visible {
@@ -388,8 +387,7 @@ img {
 }
 
 /* Logo mark (BrandMark, 22 px in the 32 px tile: whole-pixel stems) */
-.brand-badge > svg,
-.empty-state-mark > svg {
+.brand-badge > svg {
   display: block;
 }
 
@@ -879,7 +877,7 @@ img {
 }
 
 .topbar-eyebrow-sep {
-  color: var(--border-strong);
+  color: var(--text-muted);
 }
 
 .topbar-title {
@@ -1341,33 +1339,6 @@ img {
   text-wrap: balance;
 }
 
-.empty-state-mark {
-  margin-bottom: var(--space-1);
-  font-family: var(--font-serif);
-  font-size: 36px;
-  line-height: 1;
-  color: var(--accent);
-  user-select: none;
-}
-
-.empty-state-hero {
-  max-width: 560px;
-  margin: 56px auto 0;
-  padding: 48px 40px 40px;
-}
-
-.empty-state-hero .empty-state-title {
-  font-size: 22px;
-}
-
-.empty-state-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-  margin-top: var(--space-4);
-}
-
 /* Data tables (diagnostics results, usage, citation audit) */
 .data-table-wrap {
   overflow-x: auto;
@@ -1739,41 +1710,6 @@ input[type="radio"] {
 /* --------------------------------------------------------------------------
    12. Workspace (editors, figures)
    -------------------------------------------------------------------------- */
-.editors-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-4);
-}
-
-@media (max-width: 1120px) {
-  .editors-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.markdown-editor {
-  display: block;
-  width: 100%;
-  min-height: 380px;
-  padding: 14px var(--space-4);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  line-height: 1.7;
-  tab-size: 2;
-  resize: vertical;
-  outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.markdown-editor:focus {
-  border-color: var(--accent);
-  box-shadow: var(--focus-ring);
-}
-
 .figures-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -2106,7 +2042,7 @@ input[type="radio"] {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 

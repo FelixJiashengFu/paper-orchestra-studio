@@ -8,7 +8,21 @@ PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续�
 [![Plugin parity](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml/badge.svg)](https://github.com/FelixJiashengFu/paper-orchestra-studio/actions/workflows/plugin-parity.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-## 插件 1.6 · 项目地图与分析台
+## 1.7.0 源码版 · 从草稿到可核对的初稿
+
+桌面端 **0.4.0** 可以先写作、稍后再配置模型。选择提纲、空白页或本地文件，按需切换单栏、并排和 Markdown 预览。下图使用示例数据。
+
+![左侧编辑研究问题，右侧预览实验表格](docs/assets/writing-workspace-1.7.png)
+
+- **找回修改前的文字。** 在「版本记录」对照两份材料，可以只恢复实验记录，保留已经改好的思路。
+- **决定哪些内容交给模型。** 「推敲措辞」在本机标出套话和证据范围。点击「检查并生成」后可选择本次写作风格，核对或排除全局偏好与记忆。
+- **接着上次的进度。** 从具体错误跳到日志行，或在成果页适宽阅读、另存 PDF 和导出 Overleaf 包。断点续跑沿用上次的材料快照。
+
+[写作与恢复指南](docs/WRITING_1.7.md) · [1.7.0 更新说明](docs/releases/v1.7.0.md) · [从源码运行](#从源码运行与验证)
+
+本节介绍当前源码。下方 v1.5.1 下载链接对应已发布的旧版。
+
+## 项目地图与分析台（1.6 起）
 
 七个平台共用 **42 个模型工具、23 个工作流技能、8 个资源和 8 个提示模板**。DeepSeek Harness 可从左侧栏打开 PaperOrchestra。支持 MCP Apps 的客户端可调用 `po_open_workbench` 打开工作台，其余客户端可使用工具或导出离线 HTML。
 
@@ -34,11 +48,9 @@ PaperOrchestra Studio 把研究想法、实验记录和图表组织成可继续�
 
 ## 从实验记录到初稿
 
-![桌面工作台中的准备状态、研究思路和实验记录编辑区，以及 CVPR 2025 模板](docs/screenshots/12-desktop-workspace.png)
+![本次生成可选择自然清晰的写作风格，查看已排除的偏好](docs/assets/writing-guide-choices-1.7.png)
 
-*桌面工作台演示。把要回答的问题和实验记录并排编辑，运行前查看材料和编译环境是否就绪。*
-
-1. **整理材料。** 准备研究想法 `idea_sparse.md`、实验记录 `experimental_log.md` 和可选图表。新建课题后，选择会议或期刊模板，配置模型，再启动流水线。
+1. **整理材料。** 新建项目后直接写入或导入研究思路和实验记录，按需添加图表。桌面端将两栏保存为运行快照中的 `idea_sparse.md` 和 `experimental_log.md`。选择模板、配置模型，核对「检查并生成」窗口后再点「开始生成」。
 2. **检查运行。** 大纲完成后进入文献检索与可选绘图，随后写出正文、模拟评审、润色和排版。桌面应用和浏览器工作台可以查看运行阶段及日志。需要调整订阅模型时，用浏览器的「订阅模型」页切换模型或暂停新调用。
 3. **复核交付物。** 在 LaTeX 编辑器用 SyncTeX 对照 PDF 检查正文，打开引文报告确认未匹配条目，再运行版式、双盲和投稿预检。
 
@@ -213,6 +225,7 @@ paper-orchestra/.venv/bin/python -m unittest discover -s paper-orchestra/tests -
 python3 plugins/scripts/verify_platforms.py --strict
 python3 -m unittest discover -s plugins/tests -v
 (cd paper-orchestra-desktop && npm run build)
+(cd paper-orchestra-desktop && npm test)
 cargo test --manifest-path paper-orchestra-desktop/src-tauri/Cargo.toml
 ```
 

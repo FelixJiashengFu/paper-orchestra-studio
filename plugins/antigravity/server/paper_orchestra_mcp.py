@@ -49,7 +49,7 @@ import uuid
 import zipfile
 
 SERVER_NAME = "paper-orchestra-studio"
-SERVER_VERSION = "1.6.0"
+SERVER_VERSION = "1.7.0"
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 # Sent in the MCP `initialize` result so every host receives the same guardrails once.
@@ -128,6 +128,15 @@ CREATE TABLE IF NOT EXISTS projects (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- Same text history as the desktop. External project edits must also be reversible.
+CREATE TABLE IF NOT EXISTS draft_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL,
+    idea TEXT NOT NULL, log TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_draft_versions_project ON draft_versions(project_id, id DESC);
 
 CREATE TABLE IF NOT EXISTS project_figures (
     id TEXT PRIMARY KEY,
@@ -1769,6 +1778,37 @@ def _fetch_project(conn: sqlite3.Connection, project_id: str) -> Dict[str, Any]:
     }
 
 
+_UI_TEXT_LIMIT = 16_000
+_MATERIAL_FIELDS = ("idea_markdown", "experimental_log_markdown")
+
+
+def _validate_material_edit(cur: dict, args: dict) -> bool:
+    changed = False
+    for name in _MATERIAL_FIELDS:
+        if args.get(name) is None or args[name] == cur[name]:
+            continue
+        # Also catch the partial value submitted by older embedded clients.
+        if len(cur[name]) > _UI_TEXT_LIMIT and args[name] == cur[name][:_UI_TEXT_LIMIT] + "…":
+            raise RuntimeError("This field is only a preview. Load the full text before editing it.")
+        if "***REDACTED***" in str(args[name]) and "***REDACTED***" not in cur[name]:
+            raise RuntimeError("A masked preview cannot replace the complete text. Edit the original locally.")
+        changed = True
+    return changed
+
+
+def _retain_replaced_materials(conn: sqlite3.Connection, cur: dict) -> None:
+    if not any(cur[name] for name in _MATERIAL_FIELDS):
+        return
+    conn.execute(
+        "INSERT INTO draft_versions(project_id,created_at,kind,label,idea,log) VALUES(?,?,'replace','插件修改前',?,?)",
+        (cur["id"], _now_iso(), cur["idea_markdown"], cur["experimental_log_markdown"]),
+    )
+    conn.execute(
+        "DELETE FROM draft_versions WHERE id IN (SELECT id FROM draft_versions WHERE project_id=? "
+        "AND kind!='manual' ORDER BY id DESC LIMIT -1 OFFSET 24)", (cur["id"],)
+    )
+
+
 def tool_projects(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "list").strip().lower()
     with ctx.connect() as conn:
@@ -1840,6 +1880,7 @@ def tool_projects(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
                     "Conflict: project changed since last read (`expected_updated_at` mismatch). "
                     "Re-read the project via action='get' before updating."
                 )
+            materials_changed = _validate_material_edit(cur, args)
             updated = conn.execute(
                 """
                 UPDATE projects SET
@@ -1868,6 +1909,8 @@ def tool_projects(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
             )
             if updated.rowcount != 1:
                 raise RuntimeError("Conflict: project changed since last read. Re-read the project before updating.")
+            if materials_changed:
+                _retain_replaced_materials(conn, cur)
             return {"ok": True, "project": _fetch_project(conn, pid)}
 
         if action == "delete":
@@ -2100,6 +2143,8 @@ def tool_start_paper_run(ctx: RuntimeContext, args: Dict[str, Any], *, existing_
         with ctx.connect() as conn:
             proj = _fetch_project(conn, project_id)
             _, _, prefs_md = _build_preferences_markdown(conn)
+        if args.get("expected_updated_at") and args["expected_updated_at"] != proj["updated_at"]:
+            raise RuntimeError("项目在检查后有变动，请刷新并核对材料后再生成。")
         if not proj["idea_markdown"].strip():
             raise RuntimeError("Project `idea_markdown` is empty; populate it before starting a run.")
         if not proj["experimental_log_markdown"].strip():
@@ -6202,21 +6247,52 @@ def _build_ui_snapshot_payload(ctx: RuntimeContext, args: Dict[str, Any]) -> Dic
         run_rows = conn.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT 25").fetchall()
         runs = [{**dict(r), "use_plotting": bool(r["use_plotting"])} for r in run_rows]
 
-        pid = str(args.get("project_id") or "").strip() or (projects[0]["id"] if projects else "")
-        selected_project: Optional[Dict[str, Any]] = None
-        if pid:
-            try:
-                sp = _fetch_project(conn, pid)
-                selected_project = _clip_dict_fields(sp, ("idea_markdown", "experimental_log_markdown"), 16000)
-            except Exception:
-                selected_project = None
-
-        rid = str(args.get("run_id") or "").strip() or (runs[0]["id"] if runs else "")
+        # Select a coherent project, run and output directory even if the
+        # requested record fell outside the two independently paged lists.
+        pid = str(args.get("project_id") or "").strip()
+        rid = str(args.get("run_id") or "").strip()
         rdir = str(args.get("run_dir") or "").strip()
-        if not rdir and rid:
-            matched_r = next((r for r in runs if r["id"] == rid), None)
-            if matched_r:
-                rdir = str(matched_r.get("run_dir") or "")
+        requested = None
+        if rid:
+            requested = conn.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
+        elif rdir:
+            requested = conn.execute(
+                "SELECT * FROM runs WHERE run_dir=? ORDER BY started_at DESC LIMIT 1", (rdir,)
+            ).fetchone()
+        if not pid:
+            if requested:
+                pid = requested["project_id"]
+            elif not (rid or rdir) and projects:
+                pid = projects[0]["id"]
+
+        selected_project: Optional[Dict[str, Any]] = None
+        if pid and conn.execute("SELECT 1 FROM projects WHERE id=?", (pid,)).fetchone():
+            sp = _fetch_project(conn, pid)
+            selected_project = _clip_dict_fields(sp, _MATERIAL_FIELDS, _UI_TEXT_LIMIT)
+            selected_project["preview_fields"] = [f for f in _MATERIAL_FIELDS if len(sp[f]) > _UI_TEXT_LIMIT]
+            selected_project["field_lengths"] = {f: len(sp[f]) for f in _MATERIAL_FIELDS}
+            if not any(p["id"] == pid for p in projects):
+                summary = {k: sp[k] for k in (
+                    "id", "title", "template_name", "writer_model", "reflection_model",
+                    "use_plotting", "created_at", "updated_at",
+                )}
+                projects.append({**summary, "figure_count": len(sp["figures"]), "run_count": len(sp["runs"])})
+            if not requested or requested["project_id"] != pid:
+                requested = conn.execute(
+                    "SELECT * FROM runs WHERE project_id=? ORDER BY started_at DESC LIMIT 1", (pid,)
+                ).fetchone()
+        elif pid:
+            requested = None
+
+        if requested:
+            rid = requested["id"]
+            rdir = requested["run_dir"]
+            if not any(r["id"] == rid for r in runs):
+                runs.append({**dict(requested), "use_plotting": bool(requested["use_plotting"])})
+        else:
+            # An explicitly supplied standalone run directory has no project logs.
+            rdir = rdir if not (rid or pid) else ""
+            rid = ""
 
         run_logs: List[Dict[str, Any]] = []
         if rid:
@@ -6267,6 +6343,8 @@ def _build_ui_snapshot_payload(ctx: RuntimeContext, args: Dict[str, Any]) -> Dic
         "bridge": bridge_status,
         "projects": projects,
         "selectedProject": selected_project,
+        "selectedRunId": rid,
+        "selectedRunDir": rdir,
         "runs": runs,
         "jobs": jobs,
         "runSummary": run_summary,
@@ -6552,6 +6630,7 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
         "Start (or resume) a full multi-agent PaperOrchestra paper generation run as a background job, supporting 19 venue templates and per-step model routing via PO_TASK_MODEL_*.",
         _schema({
             "project_id": {"type": "string", "description": "Existing SQLite project_id to materialize materials from"},
+            "expected_updated_at": {"type": "string", "description": "Only start the reviewed project revision."},
             "raw_materials_dir": {"type": "string", "description": "Alternative raw_materials directory when not using project_id"},
             "idea_filename": {"type": "string", "description": "Idea filename for raw_materials_dir (default: idea_sparse.md)"},
             "experimental_log_filename": {"type": "string", "description": "Experiment log filename for raw_materials_dir (default: experimental_log.md)"},

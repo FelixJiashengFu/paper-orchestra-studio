@@ -53,6 +53,7 @@ export function showToast(msg: string, isError = false): void {
     el.className = "po-toast";
     document.body.appendChild(el);
   }
+  el.setAttribute("role", isError ? "alert" : "status");
   el.textContent = msg;
   el.classList.toggle("error", isError);
   el.hidden = false;
@@ -82,7 +83,7 @@ export class ServerBridge {
   private readonly queue: Array<() => void> = [];
   private readonly maxConcurrent = 2;
 
-  constructor(name: string, version = "1.6.0") {
+  constructor(name: string, version = "1.7.0") {
     this.app = new App({ name, version }, {});
   }
 
@@ -297,14 +298,20 @@ export class ServerBridge {
 
 export function statusPillHtml(status?: string | null): string {
   const s = String(status || "unknown").toLowerCase();
+  const labels: Record<string,string> = {
+    completed:"已完成",succeeded:"已完成",ok:"正常",online:"在线",ready:"已就绪",
+    running:"生成中",pending:"待处理",queued:"排队中",in_progress:"进行中",
+    failed:"失败",error:"出错",cancelled:"已取消",stopped:"已停止",
+  };
+  const label = Object.prototype.hasOwnProperty.call(labels,s) ? labels[s] : status;
   if (["completed", "succeeded", "ok", "online", "ready"].includes(s)) {
-    return `<span class="pill green"><span class="dot"></span>${esc(status || "完成")}</span>`;
+    return `<span class="pill green"><span class="dot"></span>${esc(label || "完成")}</span>`;
   }
   if (["running", "pending", "queued", "in_progress"].includes(s)) {
-    return `<span class="pill blue"><span class="dot"></span>${esc(status || "运行中")}</span>`;
+    return `<span class="pill blue"><span class="dot"></span>${esc(label || "运行中")}</span>`;
   }
   if (["failed", "error", "cancelled", "stopped"].includes(s)) {
-    return `<span class="pill red"><span class="dot"></span>${esc(status || "停止")}</span>`;
+    return `<span class="pill red"><span class="dot"></span>${esc(label || "停止")}</span>`;
   }
   return `<span class="pill">${esc(status || "待启动")}</span>`;
 }

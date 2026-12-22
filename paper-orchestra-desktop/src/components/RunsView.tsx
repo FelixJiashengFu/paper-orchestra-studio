@@ -17,9 +17,11 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, formatIsoShort } from "../api";
+import { runAdvice, type RunAdvice } from "../writing/runHelp";
 import { formatCad, parseUsageReport } from "../runReports";
 import {
   PIPELINE_STAGES,
+  templateLabel,
   type PipelineState,
   type RunLogEntry,
   type RunRecord,
@@ -28,10 +30,15 @@ import "./runs.css";
 import "./studio.css";
 
 interface RunsViewProps {
+  onNavigate: (target: NonNullable<RunAdvice["destination"]>) => void;
+  resumeBlocked?: boolean;
   runs: RunRecord[];
   selectedRunId: string | null;
   onSelectRun: (runId: string) => void;
   logs: RunLogEntry[];
+  earlierLogs: number;
+  pagingLogs: boolean;
+  onEarlierLogs: () => Promise<void>;
   onStopRun: (runId: string) => Promise<void>;
   onResumeRun?: (runId: string) => Promise<void>;
   onDeleteRun: (runId: string) => Promise<void>;
@@ -267,10 +274,15 @@ function useRunCosts(runs: RunRecord[]): Record<string, number | undefined> {
 }
 
 export function RunsView({
+  onNavigate,
+  resumeBlocked,
   runs,
   selectedRunId,
   onSelectRun,
   logs,
+  earlierLogs,
+  pagingLogs,
+  onEarlierLogs,
   onStopRun,
   onResumeRun,
   onDeleteRun,
@@ -281,6 +293,8 @@ export function RunsView({
   const [exportingRunId, setExportingRunId] = useState<string | null>(null);
   const [textFilter, setTextFilter] = useState("");
   const [autoScroll, setAutoScroll] = useState(true);
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const [located, setLocated] = useState<number>();
   const [pipelineState, setPipelineState] = useState<PipelineState | null>(null);
   const [showGraph, setShowGraph] = useState(false);
   const consoleRef = useRef<HTMLDivElement | null>(null);
@@ -330,6 +344,33 @@ export function RunsView({
     };
   }, [selectedRun?.id, selectedRun?.status, selectedRun?.currentStage]);
 
+  const advice = useMemo(() => {
+    const result = selectedRun && runAdvice(selectedRun, logs);
+    if (result?.line) return { ...result, line: result.line + earlierLogs };
+    return result;
+  }, [selectedRun, logs, earlierLogs]);
+  useEffect(() => {
+    setAutoScroll(true);
+    setLocated(undefined);
+    setStageFilter("all");
+    setTextFilter("");
+    setShowGraph(false);
+    setIssuesOnly(false);
+  }, [selectedRun?.id]);
+
+  function reveal(line: number) {
+    setAutoScroll(false);
+    setStageFilter("all");
+    setTextFilter("");
+    setIssuesOnly(false);
+    setLocated(line);
+    requestAnimationFrame(() => {
+      const node = consoleRef.current?.querySelector<HTMLElement>(`[data-log-line="${line}"]`);
+      node?.focus({ preventScroll: true });
+      node?.scrollIntoView({ block: "center" });
+    });
+  }
+
   const visibleStages = useMemo(() => {
     if (!selectedRun || selectedRun.usePlotting) return PIPELINE_STAGES;
     return PIPELINE_STAGES.filter((s) => s.id !== "plotting");
@@ -338,11 +379,12 @@ export function RunsView({
   const filteredLogs = useMemo(() => {
     const q = textFilter.trim().toLowerCase();
     return logs.filter((l) => {
+      if (issuesOnly && !["warn", "error"].includes(lineInfo(l).tone)) return false;
       if (stageFilter !== "all" && l.stage !== stageFilter) return false;
       if (q && !l.line.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [logs, stageFilter, textFilter]);
+  }, [logs, stageFilter, textFilter, issuesOnly]);
 
   useEffect(() => {
     if (!autoScroll || !consoleRef.current) return;
@@ -359,7 +401,7 @@ export function RunsView({
   // stage marker is inserted wherever the stage changes.
   const logRows = useMemo(() => {
     const lineNo = new Map<RunLogEntry, number>();
-    logs.forEach((l, i) => lineNo.set(l, i + 1));
+    logs.forEach((l, i) => lineNo.set(l, earlierLogs + i + 1));
     const rows: LogRow[] = [];
     let prevStage: string | null = null;
     filteredLogs.forEach((entry, idx) => {
@@ -379,7 +421,7 @@ export function RunsView({
       });
     });
     return rows;
-  }, [logs, filteredLogs]);
+  }, [logs, filteredLogs, earlierLogs]);
 
   function getStageState(stageId: string): "done" | "active" | "pending" {
     if (!selectedRun) return "pending";
@@ -441,11 +483,11 @@ export function RunsView({
                     onClick={() => onSelectRun(r.id)}
                   >
                     <span className="rv-run-top">
-                      <span className="rv-run-no">No. {pad2(runs.length - i)}</span>
+                      <span className="rv-run-no">第 {runs.length - i} 次</span>
                       <StatusBadge status={r.status} />
                     </span>
                     <span className="rv-run-title" title={`${r.templateName} · ${r.writerModel}`}>
-                      {r.templateName} · {r.writerModel}
+                      {templateLabel(r.templateName)} · {r.writerModel === "auto" ? "自动选模型" : r.writerModel}
                     </span>
                     <span className="rv-run-time">
                       <span>{formatIsoShort(r.startedAt)}</span>
@@ -494,7 +536,8 @@ export function RunsView({
               <ScrollText size={20} strokeWidth={1.6} />
             </span>
             <h3 className="empty-state-title">还没有可查看的运行</h3>
-            <p>在工作台启动一次生成后，这里会显示阶段进度与持久化日志。</p>
+            <p>从工作台生成论文后，可以在这里查看进度、查找问题或继续上次运行。</p>
+            <button type="button" className="btn" onClick={() => onNavigate("workspace")}>整理写作材料</button>
           </div>
         ) : (
           <>
@@ -528,19 +571,21 @@ export function RunsView({
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      title="Loop 断点续跑：跳过已完成阶段（大纲/文献/绘图/初稿），从中断节点继续生成"
+                      disabled={resumeBlocked}
+                      title={resumeBlocked ? "请先等待正在进行的生成结束" : "沿用本次运行的材料快照，继续未完成的阶段"}
                       onClick={() => void onResumeRun(selectedRun.id)}
                     >
-                      <Play size={12} aria-hidden="true" /> 断点续跑 (Loop)
+                      <Play size={12} aria-hidden="true" /> 从断点继续
                     </button>
                   )}
                 <button
                   type="button"
                   className="btn btn-sm"
                   onClick={() => setShowGraph((v) => !v)}
-                  title="查看任务编队 DAG 状态图与中断问题记录"
+                  title="查看每个步骤的状态和中断记录"
+                  aria-expanded={showGraph}
                 >
-                  <GitFork size={13} aria-hidden="true" /> 编队图与问题记录
+                  <GitFork size={13} aria-hidden="true" /> 步骤与问题
                 </button>
                 <button
                   type="button"
@@ -586,18 +631,18 @@ export function RunsView({
             <dl className="rv-ledger">
               <div className="rv-ledger-cell">
                 <dt>模板</dt>
-                <dd title={selectedRun.templateName}>{selectedRun.templateName}</dd>
+                <dd title={selectedRun.templateName}>{templateLabel(selectedRun.templateName)}</dd>
               </div>
               <div className="rv-ledger-cell">
                 <dt>写作模型</dt>
                 <dd className="rv-mono" title={selectedRun.writerModel}>
-                  {selectedRun.writerModel}
+                  {selectedRun.writerModel === "auto" ? "自动选择" : selectedRun.writerModel}
                 </dd>
               </div>
               <div className="rv-ledger-cell">
                 <dt>评审模型</dt>
                 <dd className="rv-mono" title={selectedRun.reflectionModel}>
-                  {selectedRun.reflectionModel || "—"}
+                  {selectedRun.reflectionModel === "auto" ? "自动选择" : selectedRun.reflectionModel || "—"}
                 </dd>
               </div>
               <div className="rv-ledger-cell">
@@ -691,7 +736,7 @@ export function RunsView({
               })}
             </ol>
 
-            {selectedRun.errorMessage && (
+            {advice && (
               <div
                 className={`rv-alert${selectedRun.status === "cancelled" ? " is-stopped" : ""}`}
               >
@@ -701,10 +746,16 @@ export function RunsView({
                   <XCircle size={15} aria-hidden="true" />
                 )}
                 <div className="rv-alert-body">
-                  <div className="rv-alert-title">
-                    {selectedRun.status === "cancelled" ? "运行已停止" : "运行未成功"}
+                  <div className="rv-alert-title">{advice.title}</div>
+                  <div className="rv-alert-msg">{advice.message}</div>
+                  <div className="rv-advice-actions">
+                    {advice.destination && <button type="button" className="btn btn-sm"
+                      onClick={() => onNavigate(advice.destination!)}>{advice.action}</button>}
+                    {advice.line && <button type="button" className="btn btn-sm" onClick={() => reveal(advice.line!)}>
+                      查看日志第 {advice.line} 行
+                    </button>}
+                    {selectedRun.errorMessage && <details><summary>原始信息</summary>{selectedRun.errorMessage}</details>}
                   </div>
-                  <div className="rv-alert-msg">{selectedRun.errorMessage}</div>
                 </div>
               </div>
             )}
@@ -788,6 +839,8 @@ export function RunsView({
                   })}
                 </div>
 
+                <button type="button" className="chip rv-issues-only" aria-pressed={issuesOnly}
+                  onClick={() => setIssuesOnly((old) => !old)}>只看警告和错误</button>
                 <div className="rv-search">
                   <Search size={13} className="rv-search-icon" aria-hidden="true" />
                   <input
@@ -844,7 +897,8 @@ export function RunsView({
                       );
                     }
                     return (
-                      <div key={row.key} className={`rv-line is-${row.tone}`}>
+                      <div key={row.key} className={`rv-line is-${row.tone}${row.n === located ? " is-located" : ""}`}
+                        tabIndex={-1} data-log-line={row.n}>
                         <span className="rv-ln">{row.n}</span>
                         <span className="rv-time">{row.time}</span>
                         <span className="rv-text">{highlight(row.entry.line, query)}</span>
@@ -855,10 +909,22 @@ export function RunsView({
               </div>
 
               <div className="rv-log-foot">
+                {earlierLogs > 0 && (
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={pagingLogs}
+                    onClick={() => {
+                      setAutoScroll(false);
+                      setLocated(undefined);
+                      void onEarlierLogs().then(() => {
+                        if (consoleRef.current) consoleRef.current.scrollTop = 0;
+                      });
+                    }}>
+                    {pagingLogs ? "读取中…" : `加载更早日志（余 ${earlierLogs} 行）`}
+                  </button>
+                )}
                 <span>
                   {filteredLogs.length < logs.length
                     ? `显示 ${filteredLogs.length} / ${logs.length} 行`
-                    : `共 ${logs.length} 行`}
+                    : earlierLogs ? `已载入 ${logs.length} 行` : `共 ${logs.length} 行`}
                 </span>
                 {isRunning && (
                   <span className="rv-live">

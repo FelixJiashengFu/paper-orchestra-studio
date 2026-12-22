@@ -1037,6 +1037,13 @@ pub fn check_environment(settings: &AppSettings) -> EnvironmentStatus {
         has_vertex_ai: set("VERTEX_AI_PROJECT") && set("VERTEX_AI_LOCATION"),
         has_openai_key: set("OPENAI_API_KEY"),
         has_semantic_scholar_key: set("SEMANTIC_SCHOLAR_API_KEY"),
+        host_agent: match std::env::var("PO_HOST_AGENT").ok()
+            .or_else(|| env.get("PO_HOST_AGENT").cloned())
+            .unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+            "" | "off" | "0" | "false" | "no" | "none" => String::new(),
+            known @ ("claude-code" | "codex" | "auto" | "antigravity" | "qoder" | "codebuddy" | "muse") => known.into(),
+            _ => "custom".into(),
+        },
         configured_providers: llm.configured_providers,
         custom_providers: llm.custom_providers,
         providers_json_error: llm.providers_json_error,

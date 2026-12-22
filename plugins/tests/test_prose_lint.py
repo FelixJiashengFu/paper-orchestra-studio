@@ -31,6 +31,15 @@ class ProseLintTest(unittest.TestCase):
     def call(self, path=None, **kwargs):
         return lint.run(dict(source_path=str(path or self.source), **kwargs))
 
+    def test_generic_openers_are_review_cues_and_preserve_the_source(self):
+        path = self.paper / "notes.md"
+        text = "众所周知，值得注意的是，样本有差异。\nIt is worth noting that the sample is small.\n"
+        path.write_bytes(text.encode())
+        report = self.call(path)
+        self.assertEqual(report["counts"], {"GenericOpening": 1, "LongLeadIn": 2})
+        self.assertEqual(path.read_bytes(), text.encode())
+        self.assertEqual(report["issues"][-1]["line"], 2)
+
     def test_bilingual_positions_no_model_or_command(self):
         with mock.patch.object(lint.subprocess, "run", side_effect=AssertionError):
             report = self.call()
@@ -104,7 +113,11 @@ class ProseLintTest(unittest.TestCase):
             self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
             self.assertNotIn(self.source.name, command)
             self.assertNotIn("\\cite{TODO}", (work / "draft.txt").read_text("utf-8"))
-            self.assertEqual(len(list((work / "styles" / "Studio").glob("*.yml"))), 7)
+            self.assertEqual(
+                {p.stem for p in (work / "styles" / "Studio").glob("*.yml")},
+                {"Placeholder", "Novelty", "VagueQuantity", "StatisticalClaim", "Causality",
+                 "Overclaim", "Repetition", "LongLeadIn", "GenericOpening"},
+            )
             self.assertNotIn("Packages", (work / ".vale.ini").read_text("utf-8"))
             kwargs["stdout"].write(b'{"draft.txt":[{"Check":"Studio.Novelty","Line":500,"Span":[1],"Match":"bad"}]}')
             return subprocess.CompletedProcess(command, 0)

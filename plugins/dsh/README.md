@@ -1,6 +1,6 @@
 # PaperOrchestra Studio for DeepSeek Harness (DSH)
 
-Native DeepSeek Harness (`dsh`) bundle for **PaperOrchestra Studio v1.6.0**.
+Native DeepSeek Harness (`dsh`) bundle for **PaperOrchestra Studio v1.7.0**.
 
 In the DSH sidebar, open **PaperOrchestra → 分析台**. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
 

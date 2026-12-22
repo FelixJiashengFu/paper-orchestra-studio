@@ -88,6 +88,7 @@ export interface EnvironmentStatus {
   hasVertexAi: boolean;
   hasOpenaiKey: boolean;
   hasSemanticScholarKey: boolean;
+  hostAgent?: string;
   /** Names of LLM providers that currently have credentials (builtin presets + providers.json entries). */
   configuredProviders: string[];
   /** Names declared in providers.json (configured or not). */
@@ -151,6 +152,8 @@ export interface ProjectSummary {
 export interface SaveProjectInput {
   id: string;
   expectedUpdatedAt?: string;
+  figureCaptions?: Record<string, string>;
+  preservePrevious?: boolean;
   title: string;
   templateName: string;
   writerModel: string;
@@ -162,6 +165,45 @@ export interface SaveProjectInput {
   plottingMaxCriticRounds: number;
   ideaMarkdown: string;
   experimentalLogMarkdown: string;
+}
+
+export type Materials = Pick<Project, "ideaMarkdown" | "experimentalLogMarkdown">;
+
+export interface NewWritingProject extends Materials {
+  title: string;
+  templateName: string;
+}
+
+export interface DraftVersion {
+  id: number;
+  createdAt: string;
+  kind: "auto" | "replace" | "manual";
+  label: string;
+  ideaLength: number;
+  logLength: number;
+}
+
+export interface WritingSelection {
+  revision: string;
+  preferences: string | null;
+  writingNote: string;
+}
+
+export interface WritingReview {
+  revision: string;
+  preferences: string;
+  environment: EnvironmentStatus;
+  missingFigures: string[];
+  duplicateFigures: string[];
+  templateComplete: boolean;
+  outputConflict: boolean;
+  model: {
+    status: "configured" | "noProvider" | "unknownAgent" | "missingCli" | "credentials"
+      | "dependencies" | "configuration" | "legacy" | "unavailable";
+    agent?: string;
+    strict?: boolean;
+    autoFallback?: boolean;
+  };
 }
 
 export interface RunRecord {
@@ -467,6 +509,9 @@ const TEMPLATE_LABELS: Record<string, string> = {
   "math-modeling-mcm": "数学建模 · 美赛 MCM/ICM",
   "math-modeling-cumcm": "数学建模 · 国赛 CUMCM / 电工杯",
 };
+
+/** Allow planning offline even if the backend is not installed yet. */
+export const KNOWN_TEMPLATES = Object.keys(TEMPLATE_LABELS);
 
 /** Journal templates carry a venue.json and live in folders named journal-*. */
 export function isJournalTemplate(name: string): boolean {

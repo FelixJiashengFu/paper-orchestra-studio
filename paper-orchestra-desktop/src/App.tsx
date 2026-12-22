@@ -4,21 +4,24 @@ import {
   CheckCircle2,
   Loader2,
   Play,
-  Plus,
   Save,
   Square,
   X,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { downloadDir, join } from "@tauri-apps/api/path";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import { ArtifactsView } from "./components/ArtifactsView";
-import { BrandMark } from "./components/BrandMark";
-import { LibraryView } from "./components/LibraryView";
-import { ResearchStudioView } from "./components/ResearchStudioView";
-import { RunsView } from "./components/RunsView";
-import { SettingsView } from "./components/SettingsView";
+import { Dialog } from "./writing/Dialog";
+import { NewProject } from "./writing/NewProject";
+import { ReviewDialog } from "./writing/ReviewDialog";
+import { ProseDialog } from "./writing/ProseDialog";
+import { History } from "./writing/History";
+import { HandoffDialog, type ImportMode } from "./writing/HandoffDialog";
+import { exportName, issueHint, prefer, remember, toIntake } from "./writing/materials";
+import type { Destination } from "./writing/review";
+import type { Jump } from "./writing/MaterialEditor";
+import { templateLabel } from "./types";
 import { Sidebar } from "./components/Sidebar";
 import {
   SEARCH_ICON,
@@ -34,12 +37,21 @@ import { useProjectDraft } from "./useProjectDraft";
 import type {
   EnvironmentStatus,
   NavTab,
+  Materials,
+  NewWritingProject,
+  WritingSelection,
   Project,
   ProjectSummary,
   RunLogEntry,
   RunRecord,
   WorkspaceHandoff,
 } from "./types";
+
+const ArtifactsView = lazy(() => import("./components/ArtifactsView").then(m => ({ default: m.ArtifactsView })));
+const LibraryView = lazy(() => import("./components/LibraryView").then(m => ({ default: m.LibraryView })));
+const ResearchStudioView = lazy(() => import("./components/ResearchStudioView").then(m => ({ default: m.ResearchStudioView })));
+const RunsView = lazy(() => import("./components/RunsView").then(m => ({ default: m.RunsView })));
+const SettingsView = lazy(() => import("./components/SettingsView").then(m => ({ default: m.SettingsView })));
 
 const STAGE_LABELS: Record<string, string> = {
   outline: "大纲",
@@ -62,6 +74,8 @@ function readSidebarPref() {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("workspace");
+  const [studioVisited, setStudioVisited] = useState(false);
+  const [pendingSettings, setPendingSettings] = useState(false);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [projectLoading, setProjectLoading] = useState(true);
@@ -69,28 +83,66 @@ export function App() {
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [logs, setLogs] = useState<RunLogEntry[]>([]);
+  const [earlierLogs, setEarlierLogs] = useState(0);
+  const [pagingLogs, setPagingLogs] = useState(false);
+  const logRequest = useRef(0);
   const [envStatus, setEnvStatus] = useState<EnvironmentStatus | null>(null);
   const [envCheckFailed, setEnvCheckFailed] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarPref);
   const [commandOpen, setCommandOpen] = useState(false);
   const [runPending, setRunPending] = useState(false);
+  const [panel, setPanel] = useState<"new" | "review" | "history" | "prose" | null>(null);
+  const [jump, setJump] = useState<Jump>();
+  const [creating, setCreating] = useState(false);
+  const [handoff, setHandoff] = useState<WorkspaceHandoff>();
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 920px)").matches);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const creatingRef = useRef(false);
+  const viewRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 920px)");
+    function sync() { setCompact(media.matches); setDrawerOpen(false); }
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    viewRef.current?.scrollTo(0, 0);
+    if (activeTab === "studio") setStudioVisited(true);
+  }, [activeTab, selectedProjectId]);
+
+  function navigate(target: Destination) {
+    setPanel(null);
+    setDrawerOpen(false);
+    setJump({ target });
+    setActiveTab(["local", "models", "models-custom", "scholar"].includes(target) ? "settings" : "workspace");
+  }
+
+  function showTab(tab: NavTab) {
+    setDrawerOpen(false);
+    setJump(undefined);
+    setActiveTab(tab);
+  }
 
   const selectedProjectIdRef = useRef<string | null>(null);
   const selectedRunIdRef = useRef<string | null>(null);
   const projectsRequest = useRef(0);
+  const environmentRequest = useRef(0);
   const runPendingRef = useRef(false);
 
   const showToast = useCallback((msg: string, isError = false) => {
-    setToast({ msg, isError });
+    const item = { msg, isError };
+    setToast(item);
     window.setTimeout(() => {
-      setToast((prev) => (prev?.msg === msg ? null : prev));
-    }, 3500);
+      setToast((prev) => (prev === item ? null : prev));
+    }, isError ? 9000 : 3500);
   }, []);
 
   const {
-    project, saveState, latestProject, status, replaceProject, enqueue, applySavedProject, flush, editProject,
-  } = useProjectDraft(showToast);
+    project, saveState, saveError, latestProject, status, replaceProject, enqueue, applySavedProject, flush, editProject,
+  } = useProjectDraft(showToast, pendingSettings);
 
   const handleProjectChange = editProject;
 
@@ -98,6 +150,9 @@ export function App() {
     if (selectedRunIdRef.current === runId) return;
     selectedRunIdRef.current = runId;
     setSelectedRunId(runId);
+    logRequest.current++;
+    setEarlierLogs(0);
+    setPagingLogs(false);
     setLogs([]);
   }, []);
 
@@ -105,6 +160,9 @@ export function App() {
     if (id === selectedProjectIdRef.current) return;
     selectedProjectIdRef.current = id;
     setSelectedProjectId(id);
+    if (id) remember("last-project", id);
+    setPanel(null);
+    setJump(undefined);
     replaceProject(existing ?? null);
     setProjectLoading(id !== null && !existing);
     setProjectError("");
@@ -113,8 +171,9 @@ export function App() {
   }, [replaceProject, selectRun]);
 
   const toggleSidebar = useCallback(() => {
-    setSidebarCollapsed((collapsed) => !collapsed);
-  }, []);
+    if (compact) setDrawerOpen((open) => !open);
+    else setSidebarCollapsed((collapsed) => !collapsed);
+  }, [compact]);
 
   useEffect(() => {
     try {
@@ -156,12 +215,14 @@ export function App() {
   );
 
   const refreshEnv = useCallback(async () => {
+    const request = ++environmentRequest.current;
     try {
       const st = await api.checkEnvironment();
+      if (request !== environmentRequest.current) return;
       setEnvStatus(st);
       setEnvCheckFailed(false);
     } catch {
-      setEnvCheckFailed(true);
+      if (request === environmentRequest.current) setEnvCheckFailed(true);
     }
   }, []);
 
@@ -175,8 +236,9 @@ export function App() {
       const current = selectedProjectIdRef.current;
       if (list.some((p) => p.id === current)) return;
       if (current && status.current !== "saved") return;
-      selectProject(list[0]?.id ?? null);
-      if (list.length === 0) setProjectLoading(false);
+      const last = prefer("last-project");
+      selectProject(list.find((item) => item.id === last)?.id ?? list[0]?.id ?? null);
+      if (list.length === 0) { setProjectLoading(false); setProjectError(""); }
     });
   }, [enqueue, selectProject, status]);
 
@@ -262,14 +324,32 @@ export function App() {
     };
   }, [latestProject, replaceProject, selectRun, selectedProjectId]);
 
+  async function loadEarlierLogs() {
+    const before = logs[0]?.id;
+    if (!selectedRunId || pagingLogs || !before || before < 0 || !earlierLogs) return;
+    const seq = ++logRequest.current;
+    setPagingLogs(true);
+    try {
+      const page = await api.getLogPage(selectedRunId, before);
+      if (seq !== logRequest.current) return;
+      setLogs((current) => [...page.entries, ...current]);
+      setEarlierLogs(page.earlierCount);
+    } catch (e) {
+      if (seq === logRequest.current) showToast(`未能读取更早的日志：${e}`, true);
+    } finally {
+      if (seq === logRequest.current) setPagingLogs(false);
+    }
+  }
+
   // Load persisted logs when selected run changes
   useEffect(() => {
     if (!selectedRunId) return;
     let cancelled = false;
     api
-      .getRunLogs(selectedRunId, 0, 10000)
-      .then((rows) => {
+      .getLogPage(selectedRunId)
+      .then(({ entries: rows, earlierCount }) => {
         if (cancelled || selectedRunIdRef.current !== selectedRunId) return;
+        setEarlierLogs(earlierCount);
         setLogs((live) => {
           const key = (row: RunLogEntry) => JSON.stringify([row.createdAt, row.stage, row.line]);
           const persistedCounts = new Map<string, number>();
@@ -377,27 +457,81 @@ export function App() {
   }, [enqueue, flush, showToast]);
 
   const handleSelectProject = useCallback((id: string) => {
-    if (id === selectedProjectIdRef.current) return;
+    setDrawerOpen(false);
+    if (id === selectedProjectIdRef.current) { setActiveTab("workspace"); return; }
     void enqueue(async () => {
       await flush();
       selectProject(id);
+      setActiveTab("workspace");
     }).catch((error) => showToast(String(error), true));
   }, [enqueue, flush, selectProject, showToast]);
 
   function handleCreateProject() {
-    void enqueue(async () => {
+    setDrawerOpen(false);
+    if (!project && !projectLoading && !projectError && projects.length === 0) {
+      showTab("workspace");
+      requestAnimationFrame(() => document.getElementById("start-title")?.focus());
+    } else setPanel("new");
+  }
+
+  async function createWritingProject(input: NewWritingProject | "example") {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      await enqueue(async () => {
+        await flush();
+        const created = input === "example" ? await api.importExample() : await api.createWritingProject(input);
+        projectsRequest.current++;
+        selectProject(created.id, created);
+        setProjects((old) => [{ ...created, runCount: 0, lastRunStatus: null }, ...old]);
+        setActiveTab("workspace");
+        if (input !== "example") {
+          remember("last-template", created.templateName);
+          setJump({ target: "ideaMarkdown" });
+        }
+        showToast(input === "example" ? "已载入示例材料，未启动生成。" : "项目已创建。接下来的修改会自动保存在本机。");
+      });
+      refreshProjectList();
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
+  }
+
+  async function handleExportMaterials() {
+    const draft = latestProject.current;
+    if (!draft) return;
+    try {
+      const path = await api.pickSaveFile(exportName(draft.title, new Date()), [{ name: "Markdown", extensions: ["md"] }]);
+      if (!path) return;
+      await api.exportMaterials(path, toIntake(draft));
+      showToast("写作材料已导出。可用「导入填写单」重新读入文字。");
+    } catch (e) { showToast(issueHint(e), true); }
+  }
+
+  async function keepVersion(label: string) {
+    await enqueue(async () => {
+      const draft = await flush();
+      if (!draft || draft.id !== project?.id) throw new Error("请先打开原项目。");
+      await api.keepDraftVersion(draft.id, draft.updatedAt, label);
+    });
+  }
+
+  async function restoreVersion(patch: Partial<Materials>) {
+    const expected = latestProject.current;
+    await enqueue(async () => {
+      if (!expected || latestProject.current !== expected || expected.id !== project?.id)
+        throw new Error("当前内容已更新。请重新打开版本记录核对。");
       await flush();
-      const defaultTpl = envStatus?.templates[0] ?? "cvpr2025";
-      const created = await api.createProject("新研究论文项目", defaultTpl);
-      projectsRequest.current++;
-      selectProject(created.id, created);
-      setActiveTab("workspace");
-      showToast("已创建新项目");
-    }).then(refreshProjectList).catch((error) => showToast(String(error), true));
+      editProject(patch, true);
+      await flush();
+    });
+    showToast("已恢复所选材料。替换前的文字可在版本记录里找回。");
   }
 
   function handleDeleteProject(id: string, title: string) {
-    if (!window.confirm(`确定删除项目「${title}」及其 SQLite 运行日志吗？已生成的文件将保留。`)) return;
+    if (!window.confirm(`删除「${title}」？\n\n这会永久删除写作材料、材料版本、附件关联和运行记录。原始图片和已生成的文件会保留。`)) return;
     void enqueue(async () => {
       await flush();
       await api.deleteProject(id);
@@ -424,11 +558,6 @@ export function App() {
     if (!project) return;
     const fig = await mutateFigures(project.id, () => api.addProjectFigure(project.id, sourcePath, caption));
     showToast(`已添加附件：${fig.fileName}`);
-  }
-
-  async function handleUpdateFigureCaption(figureId: string, caption: string) {
-    if (!project) return;
-    await mutateFigures(project.id, () => api.updateProjectFigureCaption(figureId, caption));
   }
 
   async function handleDeleteFigure(figureId: string) {
@@ -477,21 +606,28 @@ export function App() {
     }
   }
 
-  async function handleStartRun() {
-    if (!project) return;
-    if (!project.ideaMarkdown.trim() || !project.experimentalLogMarkdown.trim()) {
-      setActiveTab("workspace");
-      showToast("请先填写研究思路和实验记录。", true);
-      return;
+  const reviewWriting = useCallback(async () => {
+    const draft = await enqueue(flush);
+    if (!draft || draft.id !== selectedProjectIdRef.current) throw new Error("请重新打开要检查的项目。");
+    const request = ++environmentRequest.current;
+    const review = await api.reviewWriting(draft.id);
+    if (draft.id !== selectedProjectIdRef.current) throw new Error("项目已切换，请重新检查。");
+    if (request === environmentRequest.current) {
+      setEnvStatus(review.environment);
+      setEnvCheckFailed(false);
     }
-    if (envStatus?.providersJsonError) {
-      showToast(`providers.json 有误，运行会失败：${envStatus.providersJsonError}`, true);
-      return;
-    }
-    await openRun(() => api.startRun(project.id), project.id, "PaperOrchestra 流水线已启动");
+    if (review.revision !== draft.updatedAt) throw new Error("其他窗口已修改项目。请先重新载入项目，再检查。");
+    return review;
+  }, [enqueue, flush]);
+
+  function handleStartRun(selection: WritingSelection) {
+    if (!project || activeRunForProject || runPendingRef.current) return;
+    setPanel(null);
+    void openRun(() => api.startRun(project.id, selection), project.id, "已启动生成，可在这里查看进度");
   }
 
   async function handleStopRun(runId: string) {
+    if (!window.confirm("停止本次生成？已写入的文件会保留，可以稍后从上次断点继续。")) return;
     try {
       await api.stopRun(runId);
       showToast("已发送停止信号");
@@ -501,34 +637,51 @@ export function App() {
   }
 
   async function handleResumeRun(runId: string) {
-    if (!project) return;
+    if (!project || activeRunForProject || runPendingRef.current) return;
+    if (!window.confirm("继续上次运行？会沿用上次的输入快照，之后编辑的材料不会带入。继续可能消耗模型额度。")) return;
     await openRun(() => api.resumeRun(runId), project.id, "已从最近断点恢复执行");
   }
 
-  async function handleApplyHandoff(handoff: WorkspaceHandoff) {
+  async function handleApplyHandoff(handoff: WorkspaceHandoff, mode: ImportMode) {
     await enqueue(async () => {
       const before = await flush();
+      if (mode !== "new" && (!before || before.id !== project?.id))
+        throw new Error("项目已切换，请重新核对要导入的项目。");
       const templates = envStatus?.templates ?? [];
       const targetTpl = templates.includes(handoff.recommendedTemplate)
         ? handoff.recommendedTemplate
         : before?.templateName || templates[0] || "cvpr2025";
-      if (!before) {
-        const created = await api.createProject(handoff.title || "科研工坊导入课题", targetTpl);
+      if (mode === "new" || !before) {
+        const created = await api.createWritingProject({
+          title: handoff.title || "科研工坊导入课题",
+          templateName: targetTpl,
+          ideaMarkdown: handoff.ideaMarkdown || "",
+          experimentalLogMarkdown: handoff.experimentalLogMarkdown || "",
+        });
         projectsRequest.current++;
         selectProject(created.id, created);
+      } else {
+        const append = mode === "append";
+        const combine = (prior: string, update: string) => {
+          if (!update?.trim() || update === prior) return prior;
+          return append && prior.trim() ? `${prior}\n\n${update}` : update;
+        };
+        editProject({
+          title: append ? before.title : handoff.title || before.title,
+          templateName: append ? before.templateName : targetTpl,
+          ideaMarkdown: combine(before.ideaMarkdown, handoff.ideaMarkdown),
+          experimentalLogMarkdown: combine(before.experimentalLogMarkdown, handoff.experimentalLogMarkdown),
+        }, true);
       }
-      editProject({
-        title: handoff.title || before?.title || "科研工坊导入课题",
-        templateName: targetTpl,
-        ideaMarkdown: handoff.ideaMarkdown || before?.ideaMarkdown || "",
-        experimentalLogMarkdown: handoff.experimentalLogMarkdown || before?.experimentalLogMarkdown || "",
-      });
       const saved = await flush();
       if (!saved) return;
       let missingFigures = 0;
+      const attached = new Set(saved.figures.map((f) => f.sourcePath));
       for (const figPath of handoff.figurePaths || []) {
+        if (attached.has(figPath)) continue;
         try {
           await api.addProjectFigure(saved.id, figPath, "Generated in Research Studio");
+          attached.add(figPath);
         } catch {
           missingFigures++;
         }
@@ -546,6 +699,7 @@ export function App() {
 
   async function handleDeleteRun(runId: string) {
     if (!project) return;
+    if (!window.confirm(`移除「${project.title}」的这次运行记录和日志？已生成的文件会保留在磁盘上。`)) return;
     try {
       await api.deleteRun(runId);
       await refreshRunsForProject(project.id);
@@ -585,7 +739,7 @@ export function App() {
     void enqueue(async () => {
       if (selectedProjectIdRef.current !== id) return;
       const draft = latestProject.current;
-      if (status.current !== "saved" && !window.confirm("重新载入会放弃未保存的项目编辑。继续？")) return;
+      if (status.current !== "saved" && !window.confirm("重新载入会放弃这份未保存的修改。需要保留文字时，请先取消并导出副本。仍要重新载入吗？")) return;
       const loaded = await api.getProject(id);
       if (latestProject.current !== draft) {
         showToast("载入期间有新的编辑，已保留当前稿件。");
@@ -626,10 +780,21 @@ export function App() {
     ...VIEW_IDS.map((id) => ({
       id: `view-${id}`,
       ...STUDIO_VIEWS[id],
-      run: () => setActiveTab(id),
+      run: () => showTab(id),
     })),
     { id: "new-project", label: "新建项目", search: "new create project", run: handleCreateProject },
-    ...(project ? [{ id: "reload-project", label: "重新载入当前项目", search: "reload project", run: reloadActiveProject }] : []),
+    ...(project ? [
+      { id: "edit-idea", label: "编辑研究思路", search: "idea markdown", run: () => navigate("ideaMarkdown") },
+      { id: "edit-log", label: "编辑实验记录", search: "experiments log", run: () => navigate("experimentalLogMarkdown") },
+      { id: "review-inputs", label: "生成前检查", search: "check preflight", run: () => setPanel("review") },
+      { id: "choose-template", label: "更换投稿模板", search: "template 会议 期刊", run: () => navigate("template") },
+      { id: "attach", label: "添加图表附件", search: "figures images PDF", run: () => navigate("figures") },
+      { id: "history", label: "材料版本记录", search: "history restore 恢复", run: () => setPanel("history") },
+      { id: "prose", label: "推敲措辞", search: "写作 润色 套话 文字 prose lint", run: () => setPanel("prose") },
+      { id: "export-materials", label: "导出写作材料", search: "export markdown backup 备份", run: handleExportMaterials },
+      { id: "reload-project", label: "重新载入当前项目", search: "reload project", run: reloadActiveProject },
+    ] : []),
+    { id: "model-settings", label: "选择订阅或模型服务", search: "agent API provider", run: () => navigate("models") },
     {
       id: "toggle-sidebar",
       label: sidebarCollapsed ? "展开侧栏" : "收起侧栏",
@@ -643,7 +808,6 @@ export function App() {
       detail: item.templateName,
       run: () => {
         handleSelectProject(item.id);
-        setActiveTab("workspace");
       },
     })),
   ];
@@ -656,12 +820,12 @@ export function App() {
     ? STAGE_LABELS[activeRunForProject.currentStage] || activeRunForProject.currentStage || "准备中"
     : "";
 
-  return (
-    <div className={`app-shell${sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+  const sidebarHidden = compact ? !drawerOpen : sidebarCollapsed;
+  const sidebar = (
       <Sidebar
-        collapsed={sidebarCollapsed}
+        collapsed={!compact && sidebarCollapsed}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={showTab}
         projects={projects}
         selectedProjectId={selectedProjectId}
         onSelectProject={handleSelectProject}
@@ -672,16 +836,29 @@ export function App() {
         runningProjectIds={runningProjectIds}
       />
 
+  );
+  const startForm = {
+    projects, templates: envStatus?.templates ?? [], onCreate: createWritingProject,
+    canUseExample: Boolean(envStatus?.cliScriptExists), onSettings: () => navigate("local"),
+  };
+  return (
+    <div className={`app-shell${!compact && sidebarCollapsed ? " sidebar-collapsed" : ""}`}>
+      {!compact ? sidebar : drawerOpen && (
+        <Dialog title="项目和导航" className="navigation-dialog" onClose={() => setDrawerOpen(false)}>
+          {sidebar}
+        </Dialog>
+      )}
       <main className="main-area" aria-label={STUDIO_VIEWS[activeTab].label}>
+        <h1 className="writing-sr">{projectHeader ? project?.title || "未命名论文" : STUDIO_VIEWS[activeTab].label}</h1>
         <header className="topbar">
           <div className="topbar-title-group">
             <button
               type="button"
               className="btn btn-ghost btn-icon"
-              aria-label={sidebarCollapsed ? "展开侧栏" : "收起侧栏"}
-              aria-controls="sidebar-projects-and-environment"
-              aria-expanded={!sidebarCollapsed}
-              title={`${sidebarCollapsed ? "展开" : "收起"}侧栏（${shortcutModifier}B）`}
+              aria-label={sidebarHidden ? "展开侧栏" : "收起侧栏"}
+              aria-controls={compact ? undefined : "sidebar-projects-and-environment"}
+              aria-expanded={!sidebarHidden}
+              title={`${sidebarHidden ? "展开" : "收起"}侧栏（${shortcutModifier}B）`}
               onClick={toggleSidebar}
             >
               <StudioIcon source={SIDEBAR_ICON} />
@@ -694,7 +871,7 @@ export function App() {
                     <span className="topbar-eyebrow-sep" aria-hidden="true">
                       /
                     </span>
-                    <span className="mono">{project.templateName}</span>
+                    <span>{templateLabel(project.templateName)}</span>
                   </>
                 ) : (
                   <span>PaperOrchestra Studio</span>
@@ -755,16 +932,17 @@ export function App() {
                   ) : (
                     <Check size={13} />
                   )}
-                  {saveState === "saving" ? "保存中…" : saveState === "dirty" ? "未保存" : "已保存"}
+                  {saveState === "saving" ? "保存中…" : saveError ? "保存失败" : saveState === "dirty" ? "等待保存" : "已保存在本机"}
                 </span>
                 <button
                   type="button"
-                  className="btn btn-ghost"
+                  className="btn btn-ghost project-save"
+                  aria-label="保存项目"
                   onClick={handleFlushSave}
                   disabled={saveState === "saving"}
                   title={`保存到本地数据库（${shortcutModifier}S）`}
                 >
-                  <Save size={14} strokeWidth={1.75} /> 保存
+                  <Save size={14} strokeWidth={1.75} /> <span>保存</span>
                 </button>
                 <span className="topbar-sep" aria-hidden="true" />
                 {activeRunForProject ? (
@@ -790,9 +968,9 @@ export function App() {
                     )}
                   </>
                 ) : (
-                  <button type="button" className="btn btn-primary" onClick={handleStartRun} disabled={runPending}>
+                  <button type="button" className="btn btn-primary" aria-haspopup="dialog" onClick={() => setPanel("review")} disabled={runPending}>
                     {runPending ? <Loader2 size={13} className="spin" /> : <Play size={13} fill="currentColor" />}
-                    {runPending ? "启动中…" : "启动生成"}
+                    {runPending ? "启动中…" : "检查并生成"}
                   </button>
                 )}
               </>
@@ -800,13 +978,34 @@ export function App() {
           </div>
         </header>
 
-        <section className="view-scroll">
-          <div style={{ display: activeTab === "studio" ? undefined : "none" }}>
-            <ResearchStudioView onApplyHandoff={handleApplyHandoff} onToast={showToast} />
+        {pendingSettings && activeTab !== "settings" && (
+          <div className="settings-pending" role="status">
+            <span>有未保存的设置。本次生成仍会使用上次保存的配置。</span>
+            <button type="button" className="btn btn-sm" onClick={() => showTab("settings")}>返回设置</button>
           </div>
-          {activeTab === "studio" ? null : activeTab === "settings" ? (
-            <SettingsView onEnvUpdated={refreshEnv} onToast={showToast} />
-          ) : activeTab === "library" ? (
+        )}
+        {saveError && (
+          <div role="alert" className="draft-recovery">
+            <div><strong>修改仍在当前窗口</strong><p>{saveError}</p></div>
+            <button type="button" className="btn btn-sm" onClick={handleFlushSave}>重试保存</button>
+            <button type="button" className="btn btn-sm" onClick={handleExportMaterials}>导出材料副本</button>
+            <button type="button" className="btn btn-sm" onClick={reloadActiveProject}>重新载入</button>
+          </div>
+        )}
+        <section className="view-scroll" ref={viewRef}>
+          {(activeTab === "studio" || studioVisited) && <div hidden={activeTab !== "studio"}>
+            <Suspense fallback={<p role="status">正在打开科研工坊…</p>}>
+              <ResearchStudioView onApplyHandoff={setHandoff} onToast={showToast} />
+            </Suspense>
+          </div>}
+          {(activeTab === "settings" || pendingSettings) && <div hidden={activeTab !== "settings"}>
+            <Suspense fallback={<p role="status">正在打开环境设置…</p>}>
+              <SettingsView onEnvUpdated={refreshEnv} onToast={showToast} onPending={setPendingSettings}
+                jump={activeTab === "settings" ? jump : undefined} />
+            </Suspense>
+          </div>}
+          <Suspense fallback={<p role="status">正在打开{STUDIO_VIEWS[activeTab].label}…</p>}>
+          {activeTab === "studio" || activeTab === "settings" ? null : activeTab === "library" ? (
             <LibraryView activeProjectId={selectedProjectId} onToast={showToast} />
           ) : projectError ? (
             <div className="card empty-state" role="alert">
@@ -816,18 +1015,7 @@ export function App() {
           ) : projectLoading && !project ? (
             <div className="card empty-state" role="status">正在读取本地项目…</div>
           ) : !project ? (
-            <div className="card empty-state empty-state-hero">
-              <div className="empty-state-mark" aria-hidden="true">
-                <BrandMark size={44} />
-              </div>
-              <h2 className="empty-state-title">还没有论文项目</h2>
-              <p>新建一个项目，填好研究思路和实验记录，就能从研究思路一路生成到 PDF。</p>
-              <div className="empty-state-actions">
-                <button type="button" className="btn btn-primary" onClick={handleCreateProject}>
-                  <Plus size={15} /> 新建项目
-                </button>
-              </div>
-            </div>
+            <NewProject {...startForm} />
           ) : activeTab === "workspace" ? (
             <WorkspaceView
               key={project.id}
@@ -836,10 +1024,19 @@ export function App() {
               envStatus={envStatus}
               onChange={handleProjectChange}
               onAddFigure={handleAddFigure}
-              onUpdateFigureCaption={handleUpdateFigureCaption}
               onDeleteFigure={handleDeleteFigure}
               onEnvUpdated={refreshEnv}
-              onOpenSettings={() => setActiveTab("settings")}
+              jump={jump}
+              onNavigate={navigate}
+              onHistory={() => setPanel("history")}
+              onProse={() => setPanel("prose")}
+              onExport={handleExportMaterials}
+              onReview={() => activeRunForProject ? showTab("runs") : setPanel("review")}
+              lastRun={activeRunForProject ?? runs[0]}
+              onOpenRun={(run) => {
+                selectRun(run.id);
+                showTab(run.status === "succeeded" ? "artifacts" : "runs");
+              }}
               onToast={showToast}
             />
           ) : activeTab === "runs" ? (
@@ -848,8 +1045,13 @@ export function App() {
               selectedRunId={selectedRunId}
               onSelectRun={selectRun}
               logs={logs}
+              earlierLogs={earlierLogs}
+              pagingLogs={pagingLogs}
+              onEarlierLogs={loadEarlierLogs}
               onStopRun={handleStopRun}
               onResumeRun={handleResumeRun}
+              resumeBlocked={Boolean(activeRunForProject) || runPending}
+              onNavigate={(target) => target === "workspace" || target === "artifacts" ? showTab(target) : navigate(target)}
               onDeleteRun={handleDeleteRun}
               onOpenArtifacts={(runId) => {
                 selectRun(runId);
@@ -858,10 +1060,30 @@ export function App() {
               onExportLatex={handleExportLatex}
             />
           ) : (
-            <ArtifactsView run={selectedRun} onExportLatex={handleExportLatex} onToast={showToast} />
+            <ArtifactsView key={selectedRun?.id} run={selectedRun} projectTitle={project.title}
+              onWorkspace={() => showTab("workspace")} onExportLatex={handleExportLatex} onToast={showToast} />
           )}
+          </Suspense>
         </section>
       </main>
+
+      {handoff && <HandoffDialog current={project} handoff={handoff} onClose={() => setHandoff(undefined)}
+        onApply={(mode) => handleApplyHandoff(handoff, mode)} />}
+      {panel === "new" && <Dialog title="新建项目" onClose={() => setPanel(null)} busy={creating}>
+        <NewProject {...startForm} onCancel={() => setPanel(null)} />
+      </Dialog>}
+      {panel === "review" && project && <ReviewDialog key={project.id} project={project}
+        pendingSettings={pendingSettings}
+        busy={runPending} alreadyRunning={Boolean(activeRunForProject)} onClose={() => setPanel(null)}
+        onReview={reviewWriting} onFix={navigate} onStart={handleStartRun} />}
+      {panel === "history" && project && <History key={project.id} project={project}
+        onClose={() => setPanel(null)} onKeep={keepVersion} onRestore={restoreVersion} />}
+      {panel === "prose" && project && <ProseDialog key={project.id} draft={project}
+        onClose={() => setPanel(null)} onLocate={(cue) => {
+          setPanel(null);
+          setActiveTab("workspace");
+          setJump({ target: cue.field, selection: [cue.start, cue.end] });
+        }} />}
 
       <StudioCommandDialog open={commandOpen} onClose={() => setCommandOpen(false)} commands={commands} />
 

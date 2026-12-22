@@ -1366,14 +1366,15 @@ printf '{"providers":[],"scholar":[],"argv":"%s","cwd":"%s","utf8":"%s"}\n' "$*"
     #[test]
     fn doc_exporter_args_are_allowlisted() {
         assert!(validate_doc_exporter_args(&["google-drive-status".into()]).is_ok());
+        let base = std::env::temp_dir();
         assert!(validate_doc_exporter_args(&[
             "export".into(),
             "--input-md".into(),
-            "/abs/in.md".into(),
+            base.join("in.md").to_string_lossy().into_owned(),
             "--format".into(),
             "docx".into(),
             "--out".into(),
-            "/abs/out.docx".into(),
+            base.join("out.docx").to_string_lossy().into_owned(),
             "--title".into(),
             "报告".into(),
         ])

@@ -159,6 +159,8 @@ pub fn init_db(db_path: &Path) -> Result<Connection, String> {
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
+    crate::drafts::init_history(&conn)?;
+
     // MCP supervises its own runs, independently of the desktop process.
     let now = now_iso();
     conn.execute(
@@ -458,8 +460,11 @@ pub fn create_project(conn: &Connection, title: &str, template_name: &str) -> Re
 }
 
 pub fn save_project(conn: &Connection, input: &SaveProjectInput) -> Result<Project, String> {
+    // The revision check, text checkpoint and caption edits must succeed together.
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let before = get_project(&tx, &input.id)?;
     let now = now_iso();
-    let affected = conn
+    let affected = tx
         .execute(
             "UPDATE projects SET
                 title = ?2,
@@ -495,11 +500,25 @@ pub fn save_project(conn: &Connection, input: &SaveProjectInput) -> Result<Proje
         .map_err(|e| format!("Failed to update project: {e}"))?;
 
     if affected == 0 {
-        get_project(conn, &input.id)?;
         return Err("The project changed. Reload it before saving your edits.".into());
     }
 
-    get_project(conn, &input.id)
+    for (id, caption) in &input.figure_captions {
+        if before.figures.iter().any(|fig| fig.id == *id && fig.caption == *caption) {
+            continue;
+        }
+        let changed = tx.execute(
+            "UPDATE project_figures SET caption = ?1 WHERE id = ?2 AND project_id = ?3",
+            params![caption, id, input.id],
+        ).map_err(|e| format!("图注未能保存：{e}"))?;
+        if changed != 1 {
+            return Err("图表已经变动，编辑仍保留在当前窗口。".into());
+        }
+    }
+    crate::drafts::before_change(&tx, &before, input)?;
+    let saved = get_project(&tx, &input.id)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(saved)
 }
 
 pub fn delete_project(conn: &Connection, id: &str) -> Result<(), String> {
@@ -891,15 +910,7 @@ pub fn get_run_logs(
         .map_err(|e| format!("Failed to prepare get_run_logs: {e}"))?;
 
     let rows = stmt
-        .query_map(params![run_id, min_id, max_rows], |row| {
-            Ok(RunLogEntry {
-                id: row.get(0)?,
-                run_id: row.get(1)?,
-                stage: row.get(2)?,
-                line: row.get(3)?,
-                created_at: row.get(4)?,
-            })
-        })
+        .query_map(params![run_id, min_id, max_rows], map_run_log)
         .map_err(|e| format!("Failed to query run logs: {e}"))?;
 
     let mut out = Vec::new();
@@ -907,6 +918,43 @@ pub fn get_run_logs(
         out.push(item.map_err(|e| format!("Failed to read log row: {e}"))?);
     }
     Ok(out)
+}
+
+fn map_run_log(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunLogEntry> {
+    Ok(RunLogEntry {
+        id: row.get(0)?,
+        run_id: row.get(1)?,
+        stage: row.get(2)?,
+        line: row.get(3)?,
+        created_at: row.get(4)?,
+    })
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogPage {
+    pub entries: Vec<RunLogEntry>,
+    pub earlier_count: i64,
+}
+
+/// Read the tail first. Exclusive ids keep paging stable while this run is still writing.
+pub fn log_page(conn: &Connection, run_id: &str, before_id: Option<i64>) -> Result<LogPage, String> {
+    let mut stmt = conn.prepare(
+        "SELECT id,run_id,stage,line,created_at FROM run_logs
+         WHERE run_id=?1 AND id<?2 ORDER BY id DESC LIMIT 2000"
+    ).map_err(|e| e.to_string())?;
+    let mut entries = stmt
+        .query_map(params![run_id, before_id.unwrap_or(i64::MAX)], map_run_log)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    entries.reverse();
+    let earlier_count = if let Some(first) = entries.first() {
+        conn.query_row(
+            "SELECT count(*) FROM run_logs WHERE run_id=?1 AND id<?2",
+            params![run_id, first.id], |row| row.get(0)
+        ).map_err(|e| e.to_string())?
+    } else { 0 };
+    Ok(LogPage { entries, earlier_count })
 }
 
 pub fn resume_run_record(conn: &Connection, previous: &RunRecord) -> Result<RunRecord, String> {
@@ -1296,6 +1344,36 @@ pub fn delete_ssh_host(conn: &Connection, id: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn page_logs_from_the_error_back_without_losing_numbers() {
+        let conn = init_db(Path::new(":memory:")).unwrap();
+        let project = create_project(&conn, "Long logs", "acl").unwrap();
+        conn.execute(
+            "INSERT INTO runs(id,project_id,status,current_stage,template_name,writer_model,
+             reflection_model,run_dir,started_at) VALUES ('a',?1,'failed','writing','acl','auto','auto','out','now')",
+            [&project.id],
+        ).unwrap();
+        conn.execute_batch(
+            "WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM sequence WHERE n<10031)
+             INSERT INTO run_logs(run_id,stage,line,created_at) SELECT 'a','writing','line '||n,'now' FROM sequence;"
+        ).unwrap();
+        let page = log_page(&conn, "a", None).unwrap();
+        assert_eq!(page.entries.len(), 2000);
+        assert_eq!(page.earlier_count, 8031);
+        assert_eq!(page.entries.last().unwrap().line, "line 10031");
+        let mut cursor = page.entries[0].id;
+        let mut remaining = page.earlier_count;
+        conn.execute("INSERT INTO run_logs(run_id,stage,line,created_at) VALUES('a','writing','newer','now')",[]).unwrap();
+        while remaining > 0 {
+            let previous = log_page(&conn, "a", Some(cursor)).unwrap();
+            assert_eq!(previous.entries.last().unwrap().line, format!("line {remaining}"));
+            assert_eq!(previous.earlier_count + previous.entries.len() as i64, remaining);
+            cursor = previous.entries[0].id;
+            remaining = previous.earlier_count;
+        }
+        assert!(log_page(&conn, "a", Some(cursor)).unwrap().entries.is_empty());
+    }
+
     fn temp_db_path(name: &str) -> std::path::PathBuf {
         std::env::temp_dir()
             .join("paper_orchestra_desktop_tests")
@@ -1343,6 +1421,8 @@ mod tests {
             &conn,
             &SaveProjectInput {
                 expected_updated_at: None,
+                figure_captions: Default::default(),
+                preserve_previous: false,
                 id: created.id.clone(),
                 title: "Updated Paper".to_string(),
                 template_name: "cvpr2025".to_string(),
