@@ -6,7 +6,7 @@ export type PoRun = {
   id: string; projectId: string; status: string; stage: string; template: string
   runDir: string; pdfPath: string; startedAt: string; finishedAt: string; error: string
 }
-export type PoJob = { id: string; label: string; state: string }
+export type PoJob = { id: string; label: string; state: string; runId: string }
 export type PoLibItem = {
   id: string; title: string; authors: string; year: string; venue: string
   doi: string; url: string; folder: string; readStatus: string

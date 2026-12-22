@@ -11,7 +11,7 @@ const SERVER = 'paper-orchestra-studio'
 const REFRESH_MS = 60_000
 
 const VIEW0: PoView = { tab: 'home', projectId: '', runId: '', projQuery: '', libQuery: '', confirmStop: '' }
-const snapshot = atom({ plugin: 'paper-orchestra-pane', key: 'snapshot' } as const, null, { shape: 'snap-2' })
+const snapshot = atom({ plugin: 'paper-orchestra-pane', key: 'snapshot' } as const, null, { shape: 'snap-3' })
 const busy = atom({ plugin: 'paper-orchestra-pane', key: 'busy' } as const, false, { shape: 'busy-1' })
 const view = atom({ plugin: 'paper-orchestra-pane', key: 'view' } as const, VIEW0, { shape: 'view-1' })
 const details = atom({ plugin: 'paper-orchestra-pane', key: 'details' } as const, {}, { shape: 'details-1' })
@@ -62,7 +62,7 @@ async function refresh($: any): Promise<void> {
     } else errs.push(msg(bridge.reason))
     if (projects.status === 'fulfilled') {
       snap.projects = (projects.value.projects ?? []).map((p: Any): PoProject => ({
-        id: S(p.id), title: S(p.title) || '(untitled)', template: S(p.template_name),
+        id: S(p.id), title: S(p.title) || '未命名论文', template: S(p.template_name),
         writer: S(p.writer_model) || 'auto', reflection: S(p.reflection_model) || 'auto',
         plotting: !!p.use_plotting, runCount: N(p.run_count), figureCount: N(p.figure_count),
         createdAt: S(p.created_at), updatedAt: S(p.updated_at),
@@ -76,11 +76,11 @@ async function refresh($: any): Promise<void> {
       }))
     } else errs.push(msg(runs.reason))
     if (jobs.status === 'fulfilled') {
-      snap.jobs = (jobs.value.jobs ?? []).map((j: Any): PoJob => ({
-        id: S(j.job_id ?? j.id), label: S(j.label ?? j.kind ?? j.command ?? j.job_id) || 'job',
-        state: S(j.state ?? j.status),
+      snap.jobs = (jobs.value.jobs ?? []).filter((j: Any) => j.alive === true && (j.job_id || j.id)).map((j: Any): PoJob => ({
+        id: S(j.job_id ?? j.id), label: S(j.title || j.label || j.kind || j.job_id) || '后台任务',
+        state: S(j.state ?? j.status), runId: S(j.run_id),
       }))
-    }
+    } else errs.push('后台任务读取失败 · ' + msg(jobs.reason))
     if (lib.status === 'fulfilled') {
       snap.libraryTotal = N(lib.value.total)
       snap.library = (lib.value.items ?? []).map((i: Any): PoLibItem => ({
@@ -97,12 +97,12 @@ async function refresh($: any): Promise<void> {
         const was = before.get(r.id)
         if (was !== undefined && was !== r.status) {
           const title = snap.projects.find(p => p.id === r.projectId)?.title ?? r.id
-          $.ui.toast(`PaperOrchestra：${title.slice(0, 40)} → ${r.status}`)
+          $.ui.toast(`PaperOrchestra · ${title.slice(0, 40)} → ${zh(r.status)}`)
         }
       }
     }
     await update($, snapshot, () => snap)
-    const active = snap.jobs.length + snap.runs.filter(r => r.status === 'running').length
+    const active = snap.jobs.length + otherActiveRuns(snap.runs, snap.jobs).length
     $.ui.status(`PO ${snap.bridgeOnline ? '●' : '○'}${active > 0 ? ` · ${active} 个任务运行中` : ''}`)
   } finally {
     await update($, busy, () => false)
@@ -287,6 +287,12 @@ function importDoi($: any, doi: string): void {
 
 // ---------- formatting ----------
 
+// The same paper can appear in both the background job list and the run table.
+function otherActiveRuns(runs: PoRun[], jobs: PoJob[]): PoRun[] {
+  const linked = new Set(jobs.map(j => j.runId).filter(Boolean))
+  return runs.filter(r => (r.status === 'running' || r.status === 'queued') && !linked.has(r.id))
+}
+
 function statusColor(status: string): string {
   if (status === 'succeeded') return 'success'
   if (status === 'running' || status === 'queued') return 'warning'
@@ -295,6 +301,7 @@ function statusColor(status: string): string {
 }
 const STATUS_ZH: Record<string, string> = {
   succeeded: '成功', running: '运行中', queued: '排队中', failed: '失败', cancelled: '已取消',
+  stopping: '停止中', stopped: '已停止', finished: '已结束',
 }
 const zh = (s: string): string => STATUS_ZH[s] ?? s
 const p2 = (n: number): string => String(n).padStart(2, '0')
@@ -406,7 +413,7 @@ export const register: Register = on => {
 
     if (v.tab === 'home') {
       const latest = runs[0]
-      const running = runs.filter(r => r.status === 'running')
+      const running = otherActiveRuns(runs, jobs)
       body = (
         <Box flexDirection="column" gap={1}>
           <Box flexDirection="row" gap={1}>
@@ -417,15 +424,15 @@ export const register: Register = on => {
           </Box>
 
           <Text weight="semibold">进行中的任务</Text>
-          {jobs.length === 0 && running.length === 0 && <Text dimColor>现在没有任务在跑。</Text>}
+          {snap && !snap.error && jobs.length === 0 && running.length === 0 && <Text dimColor>目前没有正在进行的任务。</Text>}
           {running.map(r => (
             <Box key={`live-${r.id}`} flexDirection="column">
-              <Progress label={`${titleOf(r.projectId).slice(0, 40)} · ${r.stage}`} valueText={`已运行 ${span(r.startedAt, new Date(snap?.fetchedAt ?? 0).toISOString())}`} />
+              <Progress label={`${titleOf(r.projectId).slice(0, 40)} · ${STAGE_ZH[r.stage] ?? r.stage}`} valueText={r.status === 'queued' ? '排队中' : span(r.startedAt, new Date(snap?.fetchedAt ?? 0).toISOString()) || '刚刚开始'} />
             </Box>
           ))}
           {jobs.map(j => (
             <Box key={`job-${j.id}`} flexDirection="row" justifyContent="space-between" alignItems="center">
-              <Text wrap="truncate-end"><Text color="warning">● {j.state}</Text> · {j.label}</Text>
+              <Text wrap="truncate-end"><Text color="warning">● {zh(j.state)}</Text> · {j.label}</Text>
               {v.confirmStop === j.id
                 ? <Box flexDirection="row" gap={1}>
                     <Button key={`stop-yes-${j.id}`} variant="primary" label="确认停止" onPress={() => stopJob($, j.id)} />
@@ -446,7 +453,7 @@ export const register: Register = on => {
 
           <Text weight="semibold">在 Studio 中打开</Text>
           <Box flexDirection="row" flexWrap="wrap" gap={1}>
-            {[['workspace', '工作区'], ['studio', 'Studio'], ['library', '文献库'], ['runs', '运行'], ['artifacts', '产物'], ['settings', '设置']].map(([tab, label]) => (
+            {[['workspace', '工作台'], ['studio', '科研工坊'], ['library', '文献与图谱'], ['runs', '运行与日志'], ['artifacts', '成果与 PDF'], ['settings', '环境与算力']].map(([tab, label]) => (
               <Button key={`tab-${tab}`} label={label} onPress={() => openStudio($, tab as string)} />
             ))}
           </Box>
@@ -476,13 +483,13 @@ export const register: Register = on => {
             ])}
             <Text weight="semibold">操作</Text>
             <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              <Button key="p-run" variant="primary" label="开始生成论文" onPress={() => ask($, `用 PaperOrchestra 为${ref}启动一次论文生成运行。开始前先跟我确认模板和模型，并告诉我大概的花费。`)} />
+              <Button key="p-run" variant="primary" label="确认生成要求" onPress={() => ask($, `请先核对 PaperOrchestra ${ref}的材料、模板、模型和可能的费用，问我希望保留的写作风格。等我确认后再启动，并将核对过的 updated_at 作为 expected_updated_at。若内容变化，先重新确认。`)} />
               <Button key="p-edit" label="修改想法/设置" onPress={() => ask($, `我想修改 PaperOrchestra ${ref}的想法或设置。先把现在的内容给我看，再问我要改什么。`)} />
               <Button key="p-fig" label="添加图片" onPress={() => ask($, `我想给 PaperOrchestra ${ref}添加图片。问我图片路径和图注。`)} />
               <Button key="p-studio" label="在 Studio 中打开" onPress={() => openStudio($, 'workspace')} />
             </Box>
-            <Text weight="semibold">这个项目的运行（{mine.length}）</Text>
-            {mine.length === 0 && <Text dimColor>还没有运行过。</Text>}
+            <Text weight="semibold">近期运行（{mine.length}）</Text>
+            {mine.length === 0 && <Text dimColor>{proj.runCount ? '近期列表未包含该项目的运行，可在桌面端查看完整记录。' : '还没有运行过。'}</Text>}
             {mine.map(RunRow)}
           </Box>
         )
@@ -494,7 +501,7 @@ export const register: Register = on => {
             <Input key="proj-filter" placeholder="按标题或模板筛选，回车确认" value={v.projQuery} submitLabel="筛选"
               onSubmit={(value: string) => { void update($, view, cur => ({ ...cur, projQuery: value })) }} />
             {q !== '' && <Button key="proj-clear" label={`清除筛选「${v.projQuery}」`} onPress={go({ projQuery: '' })} />}
-            {shown.length === 0 && <Text dimColor>没有匹配的项目。</Text>}
+            {snap && !snap.error && shown.length === 0 && <Text dimColor>{q ? '没有匹配的项目，试试标题里的几个字。' : '还没有项目。打开工作台，先用提纲、空白页或本地笔记开始。'}</Text>}
             {shown.map(p => (
               <Box key={`proj-${p.id}`} flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
                 <Box flexDirection="row" justifyContent="space-between" alignItems="center">
@@ -606,6 +613,16 @@ export const register: Register = on => {
       body = (
         <Box flexDirection="column" gap={1}>
           <Text dimColor size="caption">本地只读 · 不会调用模型、联网检索或修改项目</Text>
+          <Input key="po-prose" placeholder="稿件绝对路径 · .tex / .md / .txt" submitLabel="推敲措辞"
+            onSubmit={(value: string) => analyze('推敲措辞', async () => {
+              const file = value.trim().replace(/^"(.+)"$/, '$1')
+              if (!file) return ['请输入本机 UTF-8 文稿的绝对路径，文件不超过 1 MiB。']
+              const data = await callJson($, 'po_prose_lint', { source_path: file, engine: 'builtin', limit: 12 })
+              const issues = data.issues ?? []
+              return [`${file.split(/[\\/]/).pop()} · ${data.issueCount} 处可复核${data.truncated ? '，显示前 12 处' : ''}`,
+                ...issues.map((i: Any) => `第 ${i.line} 行，第 ${i.column} 列 · “${i.match}” · ${i.review}`),
+                '措辞提示仅供审读。请对照原始记录核实数据与结论。']
+            })} />
           <Input key="po-lookup" placeholder="项目、运行阶段、文献或 DOI" submitLabel="查找"
             onSubmit={(value: string) => analyze('跨项目搜索', async () => {
               const data = await callJson($, 'po_workspace_search', { query: value, limit: 8 })

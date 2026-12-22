@@ -1,7 +1,7 @@
 {
   "name": "paper-orchestra-pane",
-  "version": "0.3.0",
-  "description": "PaperOrchestra sidebar with workspace search, run comparison, reading queues and local library checks.",
+  "version": "1.7.0",
+  "description": "PaperOrchestra sidebar with local manuscript wording checks, workspace search, active tasks, run comparison and reading queues.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "FelixJiashengFu",

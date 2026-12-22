@@ -422,6 +422,11 @@ def check_pane_mod(baseline: Dict[str, Any]) -> List[Check]:
     folder = P.PLUGINS_ROOT / "claude-code-pane"
     try:
         manifest = json.loads((folder / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        market = json.loads((P.REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        listing = next((p for p in market["plugins"] if p.get("name") == manifest["name"]), None)
+        if (not listing or listing.get("version") != manifest.get("version")
+                or (P.REPO_ROOT / listing["source"]).resolve() != folder.resolve()):
+            raise RuntimeError("Claude Code sidebar manifest and marketplace listing disagree")
         hooks = json.loads((folder / "hooks" / "hooks.json").read_text(encoding="utf-8"))
         modules = [folder / "hooks" / m for m in hooks["modules"]]
         missing = [m.name for m in modules if not m.is_file()]
