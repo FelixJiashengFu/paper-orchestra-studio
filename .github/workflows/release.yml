@@ -49,7 +49,9 @@ jobs:
           $exe = Get-Item 'src-tauri/target/release/paper-orchestra-desktop.exe'
           if ($exe.VersionInfo.ProductVersion -ne $version) { throw 'Desktop version mismatch' }
           $file = Get-Item "src-tauri/target/release/bundle/nsis/PaperOrchestra Studio_${version}_x64-setup.exe"
-          7z t $file.FullName
+          $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+          if (!$sevenZip) { $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe' }
+          & $sevenZip t $file.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Invalid NSIS installer' }
       - name: Collect installer
         run: |
