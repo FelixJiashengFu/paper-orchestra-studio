@@ -120,6 +120,9 @@ class ReferenceSyncTest(unittest.TestCase):
                 self.call(action="overleaf_link", remote_url="https://user:pw@example.com/x.git")
 
     @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    # This fixture uses only a temporary local bare repository. Windows may
+    # drop empty GIT_CONFIG_VALUE_n entries on an environment save/restore.
+    @mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "0"})
     def test_overleaf_round_trip_against_local_remote(self):
         bare = self.root / "remote.git"
         git("init", "--bare", "-b", "master", str(bare))
