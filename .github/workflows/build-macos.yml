@@ -34,8 +34,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Test local reference exchange
-        run: npm run test:references
+      - name: Test writing, recovery and reference exchange
+        run: npm test
 
       - name: Build frontend
         run: npm run build

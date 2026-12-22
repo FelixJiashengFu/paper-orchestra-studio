@@ -12,7 +12,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -38,8 +38,19 @@ jobs:
         with:
           workspaces: paper-orchestra-desktop/src-tauri
       - run: npm ci
+      - run: npm test
       - name: Build NSIS installer
         run: npx tauri build --bundles nsis
+      - name: Verify Windows installer and desktop version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = Get-Item 'src-tauri/target/release/paper-orchestra-desktop.exe'
+          if ($exe.VersionInfo.ProductVersion -ne $version) { throw 'Desktop version mismatch' }
+          $file = Get-Item "src-tauri/target/release/bundle/nsis/PaperOrchestra Studio_${version}_x64-setup.exe"
+          7z t $file.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid NSIS installer' }
       - name: Collect installer
         run: |
           mkdir -p ../out
@@ -73,8 +84,25 @@ jobs:
         with:
           workspaces: paper-orchestra-desktop/src-tauri
       - run: npm ci
+      - run: npm test
       - name: Build universal DMG
         run: npx tauri build --target universal-apple-darwin --bundles dmg
+      - name: Verify the mounted app, version and both Mac architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          dmg="src-tauri/target/universal-apple-darwin/release/bundle/dmg/PaperOrchestra Studio_${version}_universal.dmg"
+          hdiutil verify "$dmg"
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/PaperOrchestra Studio.app/Contents"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$version"
+          bin="$app/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")"
+          test -x "$bin"
+          lipo -info "$bin"
+          lipo "$bin" -verify_arch x86_64 arm64
       - name: Collect DMG
         run: |
           mkdir -p ../out
@@ -105,7 +133,10 @@ jobs:
           # Backend: tracked files only, plus the setup scripts and install guide.
           git archive HEAD paper-orchestra | tar -x -C stage/PaperOrchestra-Backend
           cp scripts/setup-backend.ps1 scripts/setup-backend.sh stage/PaperOrchestra-Backend/
-          cp docs/INSTALL.md stage/PaperOrchestra-Backend/INSTALL.md
+          cp LICENSE THIRD_PARTY_NOTICES.md stage/PaperOrchestra-Backend/
+          # Keep the guide usable after extraction without bundling unrelated source trees.
+          sed -E 's|\]\(\.\./|](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/'"$TAG"'/|g; s|\]\(([A-Z][A-Za-z0-9_.-]+\.md)|](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/'"$TAG"'/docs/\1|g' \
+            docs/INSTALL.md > stage/PaperOrchestra-Backend/INSTALL.md
           chmod +x stage/PaperOrchestra-Backend/setup-backend.sh
           (cd stage && zip -qr "../out/PaperOrchestra-Backend-$TAG.zip" PaperOrchestra-Backend)
           # Agent-platform plugins: one zip per platform (claude-code, antigravity, codex,
@@ -113,13 +144,18 @@ jobs:
           python3 plugins/scripts/verify_platforms.py --strict
           python3 plugins/scripts/install.py --platform all
           cp plugins/dist/paper-orchestra-studio-*.zip out/
-          # Claude Desktop one-click extension (.mcpb).
+          # Claude Desktop extension, Cowork plugin and the independent Claude Code pane.
           python3 plugins/claude-desktop/scripts/build-packages.py
           PLUGIN_VERSION="$(python3 -c "import json;print(json.load(open('plugins/claude-desktop/desktop-extension/manifest.json'))['version'])")"
           cp plugins/claude-desktop/dist/paper-orchestra-studio.mcpb "out/paper-orchestra-studio-$PLUGIN_VERSION.mcpb"
+          cp plugins/claude-desktop/dist/paper-orchestra-studio.plugin "out/paper-orchestra-studio-$PLUGIN_VERSION.plugin"
+          git archive --format=zip -o "out/paper-orchestra-pane-$PLUGIN_VERSION.zip" HEAD:plugins/claude-code-pane
+          git archive --format=zip --prefix=PaperOrchestra-Writing-Examples/ \
+            -o "out/PaperOrchestra-Writing-Examples-$TAG.zip" HEAD:docs/examples
           # Live paper workbench.
           git archive --format=zip --prefix=PaperOrchestra-LiveWorkbench/ \
             -o "out/PaperOrchestra-LiveWorkbench-$TAG.zip" HEAD:integrations/live-workbench
+          python3 scripts/check_release.py "$TAG" out --packages-only
           ls -l out
       - uses: actions/upload-artifact@v4
         with:
@@ -128,6 +164,8 @@ jobs:
 
   release:
     needs: [windows, macos, packages]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -137,6 +175,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Check packages, manifests, links and installer names
+        run: python3 scripts/check_release.py "$TAG" dist
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -147,7 +187,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           elif [ -f "$NOTES" ]; then
-            gh release create "$TAG" dist/* --title "PaperOrchestra Studio $TAG" --notes-file "$NOTES"
+            gh release create "$TAG" dist/* --verify-tag --title "PaperOrchestra Studio $TAG" --notes-file "$NOTES"
           else
-            gh release create "$TAG" dist/* --title "PaperOrchestra Studio $TAG" --generate-notes
+            gh release create "$TAG" dist/* --verify-tag --title "PaperOrchestra Studio $TAG" --generate-notes
           fi
