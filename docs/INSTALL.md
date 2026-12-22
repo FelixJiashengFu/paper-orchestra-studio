@@ -4,7 +4,7 @@
 
 [已发布的安装包](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest) · [1.7 写作指南](WRITING_1.7.md) · [English guide](WRITING_1.7.en.md)
 
-使用本地构建时，请按下表区分文件。版本号以所用构建为准。升级前建议关闭 Studio 并备份数据库、素材和运行目录。
+正式版与本地构建均可按下表区分文件。升级前建议关闭 Studio 并备份数据库、素材和运行目录。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -14,11 +14,14 @@
 | `paper-orchestra-studio-<版本>-<平台>.zip` | 可选：智能体平台插件，`<平台>` 为 `claude-code` / `antigravity` / `codex` / `qoder` / `workbuddy` / `muse` / `dsh`，装法见 [plugins/README.md](../plugins/README.md) |
 | `paper-orchestra-studio-<版本>.mcpb` | 可选：Claude Desktop 一键扩展 |
 | `PaperOrchestra-LiveWorkbench-<版本>.zip` | 可选：浏览器里的实时论文工作台 |
+| `paper-orchestra-studio-<版本>.plugin` | 可选的 Claude Cowork 插件，与同版 Claude Code 主插件对应 |
+| `paper-orchestra-pane-<版本>.zip` | Claude Code 独立侧栏，需要主插件 |
+| `PaperOrchestra-Writing-Examples-<版本>.zip` | 可离线使用的荧光光谱虚构示例 |
 | `SHA256SUMS.txt` | 文件校验值 |
 
-v1.5.1 发布中的桌面应用版本为 `0.3.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.5.1 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.5.1)
+v1.7.0 发布中的桌面应用版本为 `0.4.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.7.0 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.7.0)
 
-升级到 v1.5.1 时请更新整个插件目录或重新安装对应插件包，保留同目录的所有 Python 模块。PDF 定位复用后端环境中的 PyMuPDF 或 pypdf。Vale、bibtex-tidy、latexindent 和 arxiv-latex-cleaner 按需安装。[开源工具与技能说明](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/v1.5.1/docs/OPEN_SOURCE_TOOLS.md)
+升级到 v1.7.0 时请更新整个插件目录或重新安装对应插件包，保留同目录的所有 Python 模块。PDF 定位复用后端环境中的 PyMuPDF 或 pypdf。Vale、bibtex-tidy、latexindent 和 arxiv-latex-cleaner 按需安装。[开源工具与技能说明](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/v1.7.0/docs/OPEN_SOURCE_TOOLS.md)
 
 ## 准备工作
 
@@ -30,7 +33,7 @@ v1.5.1 发布中的桌面应用版本为 `0.3.0`。安装程序名以桌面版�
   - macOS：MacTeX（`brew install --cask mactex-no-gui`）或 BasicTeX
 - **模型入口**可以使用模型 API Key、本地 Ollama，或已在本机登录的官方命令行订阅。[订阅模式](SUBSCRIPTION.md)
 
-## 第 1 步：安装 Python 后端（先装这个）
+## 第 1 步：安装 Python 后端（仅本地写作可跳过）
 
 1. 下载 `PaperOrchestra-Backend-<版本>.zip` 并解压。
 2. 运行安装脚本：
@@ -52,17 +55,13 @@ v1.5.1 发布中的桌面应用版本为 `0.3.0`。安装程序名以桌面版�
 ### Windows
 
 1. 双击 `PaperOrchestra-Studio_<版本>_x64-setup.exe`。
-2. 安装程序没有代码签名，Windows 可能弹出「Windows 已保护你的电脑」：点「更多信息」→「仍要运行」。
+2. 此版本没有 Windows 代码签名。运行前请确认来源并核对同一发布页上的 SHA-256 校验值。
 3. 默认装在 `%LOCALAPPDATA%\PaperOrchestra Studio`，不需要管理员权限。缺 WebView2 时安装程序会自动下载。
 
 ### macOS
 
 1. 打开 `.dmg`，把 PaperOrchestra Studio 拖进「应用程序」。
-2. 应用没有经过 Apple 公证，第一次打开会被拦下：在「应用程序」里**右键 → 打开 → 打开**；或到「系统设置 → 隐私与安全性」点「仍要打开」。
-3. 如果提示「已损坏，无法打开」，在终端运行一次：
-   ```bash
-   xattr -dr com.apple.quarantine "/Applications/PaperOrchestra Studio.app"
-   ```
+2. 此版本未经过 Apple 公证。若系统拦截，请先核对下载来源和 SHA-256 校验值。若文件损坏或校验不符，请重新下载。
 
 ## 第 3 步：首次配置
 
@@ -82,7 +81,7 @@ v1.5.1 发布中的桌面应用版本为 `0.3.0`。安装程序名以桌面版�
 
 ## English quick guide
 
-1. Install Python 3.11+ and a TeX distribution (MiKTeX/TeX Live on Windows, MacTeX on macOS).
+1. For local drafting only, start at step 3. For generation install Python 3.11+ and a TeX distribution (MiKTeX/TeX Live on Windows, MacTeX on macOS).
 2. Download `PaperOrchestra-Backend-<version>.zip`, unzip it, and run `setup-backend.ps1` (Windows: `powershell -ExecutionPolicy Bypass -File .\setup-backend.ps1`) or `bash setup-backend.sh` (macOS/Linux). It installs the backend to `~/paper-orchestra` with its own `.venv`.
-3. Install the desktop app: the `-setup.exe` on Windows (unsigned: *More info → Run anyway*), or the `.dmg` on macOS (not notarized: right-click → *Open*, or run `xattr -dr com.apple.quarantine "/Applications/PaperOrchestra Studio.app"`).
+3. Install the desktop app: use the unsigned `-setup.exe` on Windows or the unnotarized universal `.dmg` on macOS. Confirm the download source and verify SHA-256 before installing.
 4. Open Studio → 环境与算力 (Environment). Verify both paths against the setup script output. Prior settings or an older desktop source bundle may point Studio to a previous backend. The 1.7 backend contains `tools/check_writing.py`. Configure model API keys or a local model on the same page, or enable a signed-in CLI subscription in the backend’s `.env`. [Subscription setup](SUBSCRIPTION.md#english-summary)

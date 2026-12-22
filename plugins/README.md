@@ -4,6 +4,8 @@ Seven agent platforms, one feature set. Every bundle is generated from `plugins/
 
 ## Safer writing in 1.7
 
+[Release downloads](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.7.0) include all seven host ZIPs, the [Cowork plugin](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.7.0/paper-orchestra-studio-1.7.0.plugin), [Claude Desktop MCPB](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.7.0/paper-orchestra-studio-1.7.0.mcpb) and the optional [Claude Code sidebar](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.7.0/paper-orchestra-pane-1.7.0.zip). Use the sidebar with its matching main plugin. It checks wording in local manuscripts and counts active jobs without double-counting their runs.
+
 The embedded workbench keeps unsaved project edits in the open session. It saves only changed fields, marks clipped text read-only and can load the original before editing. Switching projects also switches the linked run, log and output directory. The desktop version history includes text replaced by this plugin. Save before closing the host. [Writing guide](../docs/WRITING_1.7.en.md)
 
 ## Workspace and review tools in 1.6
