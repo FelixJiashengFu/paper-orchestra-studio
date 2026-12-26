@@ -14,6 +14,9 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
@@ -34,9 +37,12 @@ jobs:
           cache: npm
           cache-dependency-path: paper-orchestra-desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+      # Read the cache desktop.yml saves on main. One saved here would be private to this tag.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: paper-orchestra-desktop/src-tauri
+          shared-key: desktop-release
+          save-if: false
       - run: npm ci
       - run: npm test
       - name: Build NSIS installer
@@ -82,9 +88,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      # Read the cache desktop.yml saves on main. One saved here would be private to this tag.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: paper-orchestra-desktop/src-tauri
+          shared-key: desktop-release
+          save-if: false
       - run: npm ci
       - run: npm test
       - name: Build universal DMG

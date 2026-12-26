@@ -1,0 +1,98 @@
+name: Desktop app
+
+# Tests run on both systems the installers target. Pushes to main also build the installers,
+# which finds packaging problems before a tag is cut and fills the caches release.yml reads.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["paper-orchestra-desktop/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["paper-orchestra-desktop/**", ".github/workflows/desktop.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: paper-orchestra-desktop
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: paper-orchestra-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: paper-orchestra-desktop/src-tauri
+          shared-key: desktop-test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: npm ci
+      - name: Test writing, recovery and reference exchange
+        run: npm test
+      - name: Build frontend
+        run: npm run build
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  build:
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin --bundles app,dmg
+            artifact: PaperOrchestra-Studio-macOS-Universal
+            files: |
+              paper-orchestra-desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              paper-orchestra-desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app
+          - os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            args: --bundles nsis
+            artifact: PaperOrchestra-Studio-Windows-x64
+            files: paper-orchestra-desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: paper-orchestra-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      # A tag can only read caches saved by its own ref or by main, so this is the copy releases use.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: paper-orchestra-desktop/src-tauri
+          shared-key: desktop-release
+      - run: npm ci
+      - name: Build installer
+        run: npx tauri build ${{ matrix.args }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
