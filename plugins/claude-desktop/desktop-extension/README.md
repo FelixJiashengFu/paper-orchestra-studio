@@ -1,13 +1,22 @@
-# PaperOrchestra Studio — Claude Desktop Extension (`.mcpb`)
+# PaperOrchestra Studio extension for Claude Desktop (`.mcpb`)
 
-The standalone MCPB extension (`manifest_version: "0.3"`, v1.8.0) installs in Claude Desktop on macOS, Windows, and Linux. It runs the shared Python MCP server with **42 model-visible `po_*` tools**, **1 app-only snapshot**, and the **Workbench and Tool Tree MCP Apps**. Supported workflows include LaTeX editing with a SyncTeX PDF preview, figure audits, abstract revisions, author reports, desktop bridge calls, and provider configuration checks.
+Adds the 42 `po_*` tools and the embedded Workbench and Tool Tree to Claude Desktop. It needs Python 3.9+ and installs no packages. For the workflow skills and the auditor subagent as well, use the [Cowork plugin](../cowork-plugin/README.md).
 
-Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
+## Install
 
-## GUI Configuration Fields (`user_config`)
-- **PaperOrchestra Backend Directory** (optional): Override path to `paper-orchestra/` when not auto-detected via Desktop App SQLite settings or `~/paper-orchestra`.
-- **Backend Python Executable** (optional): Explicit `.venv` Python interpreter containing scientific packages.
-- **Default PDF Output Directory** (optional): Default directory for exported PDFs when no `--out` path is specified.
-- **Default HTML Output Directory** (optional): Default directory for exported interactive Artifacts-style HTML reports.
+Download the `.mcpb` file from the [latest release](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest) and open it with Claude Desktop.
 
-Drag or open `../dist/paper-orchestra-studio.mcpb` with Claude Desktop to install.
+All settings are optional:
+
+| Setting | Purpose |
+| --- | --- |
+| PaperOrchestra Backend Directory | Path to `paper-orchestra/`. Found automatically from Studio's settings or `~/paper-orchestra` |
+| Backend Python Executable | Python with the scientific packages. Defaults to the backend's `.venv` |
+| Default PDF Output Directory | Where exported PDFs go when no path is given |
+| Default HTML Output Directory | Where exported HTML reports go |
+
+## Use
+
+Start with `po_check_environment`. Ask for `po_open_workbench` with `{"tab":"insights"}` to open the analysis page, and press `⌘K` or `Ctrl+K` there to find a project or tool. If the host shows text only, ask for `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html`.
+
+To build the extension from a clone, run `python3 plugins/claude-desktop/scripts/build-packages.py`. [All platforms](../../README.md)

@@ -1,167 +1,101 @@
-# PaperOrchestra Studio 0.5.0
+# PaperOrchestra Studio 桌面应用
 
-这是 [PaperOrchestra](../paper-orchestra/README.md) 的 Windows 与 macOS 桌面工作台。可以先在本机新建论文并整理材料，生成前再选择模型。使用后端 1.8.0 可在启动前检查模型配置。
+[PaperOrchestra](../paper-orchestra/README.md) 的 macOS 与 Windows 工作台。可以先在本机写材料，准备好了再选模型生成论文。
 
-[写作与恢复指南](../docs/WRITING_1.7.md) · [English guide](../docs/WRITING_1.7.en.md)
+[下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest) · [安装指南](../docs/INSTALL.md) · [写作与恢复指南](../docs/WRITING_1.7.md) · [English guide](../docs/WRITING_1.7.en.md)
 
-![在工作台编辑研究思路和查看实验表格](../docs/assets/writing-workspace-1.7.png)
+![工作台：左侧写研究思路，右侧预览实验记录里的表格](../docs/screenshots/desktop-workspace.webp)
 
-- 选择提纲、空白页或已有文本文件。两份材料可并排编辑、单栏写作或独立预览。
-- 在「版本记录」保留和恢复文字，用「导出材料」保存独立副本。删除项目时，该项目的版本也会删除。
-- 「检查并生成」核对附件、模板和本机配置。可选择本次写作风格，也可排除全局偏好和研究记忆。开始生成后，材料可能发送给所选的模型和文献服务。
+**目录**：[六个页面](#六个页面) · [安装与首次设置](#安装与首次设置) · [配置模型](#配置模型) · [文献检索来源](#文献检索来源) · [运行、停止与续跑](#运行停止与续跑) · [成果与核查](#成果与核查) · [自己打包安装程序](#自己打包安装程序) · [常见问题](#常见问题)
 
-**目录**：[工作原理](#工作原理) · [快速开始](#快速开始) · [配置模型](#配置模型) · [文献检索来源](#文献检索来源) · [新功能](#新功能) · [自己打包安装程序](#自己打包安装程序) · [常见问题](#常见问题)
-
----
-
-## 面板导航
-
-- **快速跳转**把面板、项目和新建操作放在同一个搜索框。macOS 按 `⌘K`，Windows 或 Linux 按 `Ctrl+K`；方向键选择，回车打开，Esc 关闭。
-- **收起侧栏**保留六个面板入口，为稿件和图表腾出空间。macOS 按 `⌘B`，Windows 或 Linux 按 `Ctrl+B`。本机记住侧栏状态。
-- **检查并生成**逐项显示阻止生成的问题和可继续的提醒。点击修复操作可定位到材料、附图、模板或模型设置。「模板与生成设置」里可以更换模板、设置文献截止月份和控制自动绘图。
-
-面板遵循 Material 3 的语义色角色，导航图标由 Google Material Design Icons 提供。侧栏分组和工具栏层次参考 Apple 开源的 Swift‑DocC Render。桌面设置页的「开源界面资源」包含图标许可证。 [Google Material Design Icons](https://github.com/google/material-design-icons) · [Material Web](https://github.com/material-components/material-web) · [Swift‑DocC Render Navigator](https://github.com/apple/swift-docc-render/blob/main/src/components/Navigator.vue) · [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/sidebars)
-
-## 工作原理
-
-整个项目由两个文件夹组成，建议放在一起：
-
-```
-PaperOrchestra_源码/
-├── paper-orchestra/            ← Python 流水线（真正写论文的部分）
-└── paper-orchestra-desktop/    ← 本应用（界面、项目管理、日志、成果预览）
-```
-
-应用在后台调用 `python paper_writing_cli.py`，流水线依次执行：
-
-**大纲** → **文献检索 ∥ 绘图**（同时进行）→ **正文写作** → **润色**（编译 PDF、模拟同行评审、修改、版式检查）→ `final_paper.pdf`
-
-应用有四个页面：
+## 六个页面
 
 | 页面 | 用来做什么 |
 |---|---|
-| 工作台 | 新建项目，填写研究思路、实验记录、图片附件，选择模板和模型，检查并生成 |
-| 运行与日志 | 每次运行的阶段进度和完整日志，可以停止运行 |
-| 成果与 PDF | 预览 PDF、LaTeX 源码、大纲、图表；**引用核查**、**用量统计**、**导出 Overleaf 包** |
-| 环境与算力 | 仓库位置、Python、模型密钥、文献检索来源、**连接测试** |
+| 工作台 | 写研究思路和实验记录，添加图表，选模板，找回旧版本，检查并生成 |
+| 科研工坊 | 论文精读、文献综述、选题、数据分析、文献复现、数学建模，另有绘图审阅台和技能库 |
+| 文献与图谱 | 检索 8 个学术源，导入 DOI、PDF、BibTeX、RIS 和 CSL-JSON，生成知识图谱、阅读顺序和对比表 |
+| 运行与日志 | 每次运行的阶段、花费和日志，停止和续跑 |
+| 成果与 PDF | 读稿、边改 LaTeX 边看 PDF、引用核查、用量、投稿工具、导出 |
+| 环境与算力 | 后端路径、模型、文献源、连接测试、研究偏好与记忆、SSH / GPU 主机 |
+
+按 `⌘K`（macOS）或 `Ctrl+K`（Windows）搜索项目、页面和操作。按 `⌘B` 或 `Ctrl+B` 收起侧栏。
+
+应用在后台运行 Python 流水线：**大纲** → **文献检索与绘图**（同时进行）→ **正文** → **润色**（编译、模拟评审、修改、版式检查）→ `final_paper.pdf`。
 
 ---
 
-## 快速开始
+## 安装与首次设置
 
-你需要准备：
+只在本机写作、预览和保留版本，装好应用就能用。要生成论文，还需要：
 
-1. **Python 3.11 或更新版本**（用来运行流水线）；
-2. **至少一个模型平台的 API Key**（任意一家都可以）；
-3. **LaTeX**（可选，但强烈建议）：没有它就生成不了 PDF，润色阶段也会跳过，只能拿到 `.tex` 草稿（可以导出到 Overleaf 在线编译）。
+1. **Python 后端**，需要 Python 3.11 或更新版本；
+2. **一个模型来源**：API Key、本机模型服务，或[已有的订阅](../docs/SUBSCRIPTION.md)；
+3. **LaTeX**（强烈建议）。没有它就没有 PDF，润色也会跳过，只能得到 `.tex` 草稿。
 
-### Windows
+### 安装后端
 
-**① 安装 Python**
-
-从 <https://www.python.org/downloads/> 安装 3.11 或更新版本，安装时勾选 **Add python.exe to PATH**。
-
-**② 放好 `paper-orchestra` 文件夹**
-
-放在下面任意一个位置，应用会自动找到（找的是里面有 `paper_writing_cli.py` 的那一层）：
-
-- `D:\projects\paper-orchestra`
-- `桌面\PaperOrchestra_源码\paper-orchestra`
-- `C:\Users\<你的用户名>\paper-orchestra`，或「文档」「桌面」下的 `paper-orchestra`
-
-放在别处也没关系，之后在应用的「环境与算力 → 本地环境」里手动选择即可。
-
-**③ 在仓库里建一个虚拟环境并安装依赖**
-
-打开 PowerShell（把路径换成你自己的）：
-
-```powershell
-cd D:\projects\paper-orchestra
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-环境建在仓库里的 `.venv` 文件夹时，应用会自动使用 `.venv\Scripts\python.exe`，不用另外设置。
-（不需要 `activate`，直接用 `.venv` 里的 `python.exe` 安装即可，也就不会碰到 PowerShell 的脚本执行限制。）
-
-> 用 conda 也可以：`conda create -n paper_orchestra python=3.11`，装好依赖后在设置里把 Python 解释器选成
-> `C:\Users\<你>\miniconda3\envs\paper_orchestra\python.exe`。
-
-**④（可选）安装 LaTeX**
-
-二选一：
-
-- **MiKTeX**（<https://miktex.org/download>）：安装后打开 MiKTeX Console → Settings，把
-  “Install missing packages on-the-fly” 设为 **Always**，否则编译时缺宏包会卡住或失败。
-- **TeX Live**（<https://tug.org/texlive/>）：体积大，但宏包齐全，装好就能用。
-
-装完后**重启应用**，侧边栏「运行环境」里的「LaTeX 编译」显示「可用」即成功。
-
-**⑤ 安装并打开应用**
-
-双击 `PaperOrchestra Studio_x.y.z_x64-setup.exe` 安装（没有安装包？见[自己打包安装程序](#自己打包安装程序)）。
-如果弹出「Windows 已保护你的电脑」，点 **更多信息 → 仍要运行**（应用没有购买代码签名证书，这是正常提示）。
-
-**⑥ 首次设置**（见下方[首次设置](#首次设置两个系统相同)）
-
-### macOS
-
-**① 安装 Python**
+从[发布页](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest)下载 `PaperOrchestra-Backend-<版本>.zip`，解压后在该文件夹运行：
 
 ```bash
-brew install python@3.11      # 或者从 python.org 下载安装包
+bash setup-backend.sh                                              # macOS
 ```
 
-**② 放好 `paper-orchestra` 文件夹**
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup-backend.ps1       # Windows
+```
 
-自动查找的位置：`~/paper-orchestra`、`~/Documents/paper-orchestra`、`~/Desktop/paper-orchestra`、
-`~/Desktop/PaperOrchestra_源码/paper-orchestra`、`~/Documents/PaperOrchestra_源码/paper-orchestra`。
-放在别处就在设置里手动选择。
+脚本把后端装到用户目录下的 `paper-orchestra`，建好 `.venv` 并安装依赖。升级时再运行一次新版的脚本即可，密钥和 `.venv` 会保留。
 
-**③ 建虚拟环境并安装依赖**
+<details>
+<summary>手动安装，或放在别的位置</summary>
+
+应用会在这些位置找后端（找的是里面直接有 `paper_writing_cli.py` 的那一层）：用户目录、「文档」、「桌面」下的 `paper-orchestra`，以及 Windows 的 `D:\projects\paper-orchestra`。放在别处就在「环境与算力 → 本地环境」里手动选择。
 
 ```bash
 cd ~/paper-orchestra
-python3 -m venv .venv        # python3 --version 需为 3.11 或更新；否则写 python3.11
+python3 -m venv .venv        # python3 --version 需为 3.11 或更新
 .venv/bin/python -m pip install --prefer-binary -r requirements.txt
 ```
 
-应用会自动使用 `.venv/bin/python`。（`--prefer-binary` 让 macOS 11/12 也装现成的安装包，不去现场编译 OpenCV。）
-venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符号链接，venv 和 `node_modules` 放上去会出错。
+Windows 上是 `python -m venv .venv` 和 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`，不需要 `activate`。用 conda 也可以，在设置里选中那个环境的 Python。
 
-**④（可选）安装 LaTeX**
+`.venv` 请放在电脑自带的硬盘上：exFAT 格式的移动硬盘不支持符号链接，建环境会出错，外接盘上首次加载也会很慢。
 
-安装 **MacTeX**（<https://tug.org/mactex/>，或 `brew install --cask mactex-no-gui`）。
-应用会自动把 `/Library/TeX/texbin` 加进搜索路径，装完重启应用即可。
-（BasicTeX 体积小，但缺很多会议模板需要的宏包，不建议新手使用。）
-不想输管理员密码也可以装 **TinyTeX**（装在 `~/Library/TinyTeX`），应用同样能找到；
-它的宏包要自己补（`tlmgr` 默认不在终端的搜索路径里，所以写全路径）：
-`~/Library/TinyTeX/bin/*/tlmgr install lineno eso-pic silence cleveref enumitem caption courier times psnfss`。
+</details>
 
-**⑤ 打开应用**
+### 安装 LaTeX
 
-把 `PaperOrchestra Studio.app` 拖进「应用程序」。在自己这台 Mac 上编译出来的应用不会被拦，可以直接打开。
-从别处拷来或下载的未签名应用，第一次打开时 macOS 会拦截：
+- **macOS**：安装 [MacTeX](https://tug.org/mactex/)（或 `brew install --cask mactex-no-gui`）。不想输管理员密码可以装 TinyTeX，缺的宏包自己补：`~/Library/TinyTeX/bin/*/tlmgr install lineno eso-pic silence cleveref enumitem caption courier times psnfss`。
+- **Windows**：安装 [MiKTeX](https://miktex.org/download)，并在 MiKTeX Console → Settings 里把 “Install missing packages on-the-fly” 设为 **Always**，否则编译时会卡住；或安装 [TeX Live](https://tug.org/texlive/)。
 
-- **右键点击应用 → 打开 → 再点「打开」**；
-- 如果没有「打开」按钮（macOS 15 及以后）：先双击一次，再到 **系统设置 → 隐私与安全性**，在页面底部点 **仍要打开**；
-- 如果提示「已损坏，无法打开」，在终端执行：
+装完重启应用，侧栏「LaTeX 编译」显示「可用」即可。
 
-  ```bash
-  xattr -dr com.apple.quarantine "/Applications/PaperOrchestra Studio.app"
-  ```
+### 安装应用
 
-### 首次设置（两个系统相同）
+安装包没有代码签名，macOS 版也未经公证。请从发布页下载并核对 `SHA256SUMS.txt`。
 
-1. 打开 **环境与算力 → 本地环境**，确认：
-   - 「PaperOrchestra 仓库目录」显示 **已找到 paper_writing_cli.py**；
-   - 「Python 解释器」显示 **可用**；
-   - 「论文输出根目录」默认是 `<仓库>/desktop_runs`，可以改。
-2. 打开 **模型服务**，选择已安装并登录的本机订阅 CLI，或配置 API 平台、本地服务，然后保存。
-3. 可选的连接测试会向指定服务发送测试请求。只想核对本机配置时，直接使用工作台的生成前检查。
-4. 回到 **工作台**，新建项目，填完研究思路和实验记录。点 **检查并生成**，核对本次设置后再选择 **开始生成**。
+#### macOS
 
-一次完整运行要调用几十次模型，通常需要几十分钟，取决于模型速度和文献检索的限速。进度和日志在「运行与日志」里看，结果在「成果与 PDF」里看。
+打开 DMG，把 PaperOrchestra Studio 拖进「应用程序」。第一次打开被拦时：
+
+- 右键点击应用 → 打开 → 再点「打开」；
+- 没有「打开」按钮时，先双击一次，再到「系统设置 → 隐私与安全性」点「仍要打开」；
+- 提示「已损坏，无法打开」时，在终端执行：
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/PaperOrchestra Studio.app"
+```
+
+#### Windows
+
+双击 `PaperOrchestra-Studio_<版本>_x64-setup.exe`，不需要管理员权限。出现「Windows 已保护你的电脑」时，点「更多信息 → 仍要运行」。默认装在 `%LOCALAPPDATA%\PaperOrchestra Studio`。
+
+### 首次设置
+
+1. 打开「环境与算力 → 本地环境」，确认仓库目录显示「已找到 paper_writing_cli.py」，Python 显示版本号。
+2. 在「模型服务」选择本机订阅，或填写 API 平台、本地服务，然后保存。
+3. 回到「工作台」新建项目，写好两份材料，点「检查并生成」，核对后再点「开始生成」。
 
 ---
 
@@ -169,24 +103,27 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 所有模型设置都在 **环境与算力 → 模型服务**，保存后写入仓库根目录的 `.env`（密钥）和 `providers.json`（自定义平台），只保存在本机。
 
-工作台的「模板与生成设置」里可以按任务指定模型。过去按写作、评审、绘图和图像四个角色保存的项目配置仍会保留，在对应的提示中可以清除。模型名称支持以下写法。
+模型可以这样写：
 
-- `auto`：按已配置的密钥自动分工（默认，推荐）；
-- 模型名，例如 `claude-sonnet-4-6`、`gpt-4.1`；
+- `auto`：按已配置的密钥给每一步自动挑模型（默认，推荐）；
+- 模型名，例如 `claude-sonnet-5-5`、`gpt-6.2-sol`；
 - `平台:模型名`，例如 `qwen:qwen-max`。
+
+### 本机订阅
+
+安装并登录官方命令行（Claude Code、Codex、Antigravity、Qoder、CodeBuddy 或 Muse）后，在「模型服务 → 本机订阅」里选中它，就不需要 API Key。调用计入你自己账号的额度。严格模式下所有写作步骤都交给它，下面的分步设置不生效。[说明与限制](../docs/SUBSCRIPTION.md)
 
 ### 官方四家
 
 | 平台 | 密钥（.env 变量） | 可选：接口地址 | 模型示例 |
 |---|---|---|---|
-| Anthropic · Claude | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` | `claude-sonnet-4-6` |
-| OpenAI | `OPENAI_API_KEY` | `OPENAI_BASE_URL`（填了就能当 OpenAI 兼容中转用） | `gpt-4.1`、`o3` |
-| Google · Gemini | `GEMINI_API_KEY`，或 `VERTEX_AI_PROJECT` + `VERTEX_AI_LOCATION` | `GEMINI_BASE_URL` | `gemini-3.1-pro-preview` |
-| DeepSeek | `DEEPSEEK_API_KEY` | `DEEPSEEK_BASE_URL` | `deepseek-chat`、`deepseek-reasoner`（纯文本，图片会自动省略） |
+| Anthropic · Claude | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` | `claude-sonnet-5-5`、`claude-opus-5-5` |
+| OpenAI | `OPENAI_API_KEY` | `OPENAI_BASE_URL`（填了就能当 OpenAI 兼容中转用） | `gpt-6.2-sol`、`gpt-6.1-terra` |
+| Google · Gemini | `GEMINI_API_KEY`，或 `VERTEX_AI_PROJECT` + `VERTEX_AI_LOCATION` | `GEMINI_BASE_URL` | `gemini-4-argon`、`gemini-3.8-flash` |
+| DeepSeek | `DEEPSEEK_API_KEY` | `DEEPSEEK_BASE_URL` | `deepseek-v4-pro`、`deepseek-flash`（只有 `deepseek-flash` 能看图，其余会省略图片） |
 
-> - Gemini 只认 `GEMINI_API_KEY`，**不认** `GOOGLE_API_KEY`（和原版一致）。
-> - 有 Gemini Key 时，文献检索会用 Gemini + Google 搜索找候选论文，示意图会用 Gemini 图像模型绘制（原版行为）；
->   没有时自动改用学术数据库 API 和 Matplotlib 画示意图。
+- Gemini 只认 `GEMINI_API_KEY`，**不认** `GOOGLE_API_KEY`。
+- 有 Gemini Key 时，会用 Gemini 联网搜索找候选论文，用 Gemini 图像模型画示意图。没有时改用学术数据库检索和 Matplotlib 画图。
 
 ### 预设平台（填 Key 即用）
 
@@ -195,14 +132,14 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 | 平台 | 密钥（.env 变量） | 模型写法示例 | `auto` 回退时默认用 |
 |---|---|---|---|
 | 通义千问 · DashScope | `DASHSCOPE_API_KEY`（或 `QWEN_API_KEY`） | `qwen:qwen-max` | `qwen-max` |
-| Kimi · 月之暗面 | `MOONSHOT_API_KEY`（或 `KIMI_API_KEY`） | `moonshot:moonshot-v1-128k` | `moonshot-v1-128k` |
+| Kimi · 月之暗面 | `MOONSHOT_API_KEY`（或 `KIMI_API_KEY`） | `moonshot:kimi-k3.1-pro` | `kimi-k3.1-pro` |
 | 智谱 GLM | `ZHIPU_API_KEY`（或 `ZHIPUAI_API_KEY`、`GLM_API_KEY`） | `zhipu:glm-4-plus` | `glm-4-plus` |
 | 腾讯混元 HY · TokenHub | `HUNYUAN_API_KEY`（或 `TOKENHUB_API_KEY`） | `hunyuan:hy4` | `hy4` |
 | 百度文心 ERNIE · 千帆 | `QIANFAN_API_KEY`（或 `ERNIE_API_KEY`） | `qianfan:ernie-5.1` | `ernie-5.1` |
 | 蚂蚁数科 Ling · DTMaaS | `ANTDIGITAL_API_KEY`（或 `DTMAAS_API_KEY`） | `antdigital:ling-3.1-flash` | 不参与（需自己指定） |
 | 美团 LongCat | `LONGCAT_API_KEY` | `longcat:LongCat-2.5` | 不参与（需自己指定） |
 | 硅基流动 · SiliconFlow | `SILICONFLOW_API_KEY` | `siliconflow:deepseek-ai/DeepSeek-V3` | `deepseek-ai/DeepSeek-V3` |
-| OpenRouter | `OPENROUTER_API_KEY` | `openrouter:anthropic/claude-sonnet-4` | `anthropic/claude-sonnet-4` |
+| OpenRouter | `OPENROUTER_API_KEY` | `openrouter:anthropic/claude-sonnet-5.5` | `anthropic/claude-sonnet-5.5` |
 | xAI · Grok | `XAI_API_KEY`（或 `GROK_API_KEY`） | `xai:<模型名>` | 需自己填 |
 | Groq | `GROQ_API_KEY` | `groq:llama-3.3-70b-versatile` | `llama-3.3-70b-versatile` |
 | Mistral AI | `MISTRAL_API_KEY` | `mistral:mistral-large-latest` | `mistral-large-latest` |
@@ -226,20 +163,20 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
       "type": "openai",
       "base_url": "https://relay.example.com/v1",
       "api_key_env": "MY_RELAY_TOKEN",
-      "models": ["gpt-4o"],
-      "default_model": "gpt-4o"
+      "models": ["my-model"],
+      "default_model": "my-model"
     }
   ]
 }
 ```
 
-然后在 **其他环境变量** 里添加 `MY_RELAY_TOKEN = 你的密钥`，保存。之后模型框里写 `myrelay:gpt-4o` 就会走这个中转站。
+然后在 **其他环境变量** 里添加 `MY_RELAY_TOKEN = 你的密钥`，保存。之后模型框里写 `myrelay:my-model` 就会走这个中转站。
 
 - `type`：`openai`（默认，所有 OpenAI 兼容接口）、`anthropic`、`gemini`。
-- `models` 里列出的模型名，不带前缀时也会优先发到这里（上例中直接写 `gpt-4o`，或 `auto` 选中了 `gpt-4o`，都会走中转站）。
+- `models` 里列出的模型名，不带前缀时也会优先发到这里（上例中直接写 `my-model` 也会走中转站）。
   不想这样就删掉 `models` 这一行，只用 `myrelay:模型名` 调用。
 - 不写 `api_key_env` 时，程序会自动读取 `<名字大写>_API_KEY`（上例为 `MYRELAY_API_KEY`）。
-- 不建议把密钥直接写进 `api_key` 字段：`providers.json` 不在 `.gitignore` 里，容易被误传到网上。
+- 不建议把密钥直接写进 `api_key` 字段：单独安装的后端目录没有忽略 `providers.json`，上传或分享时容易带出去。
 - 编辑框旁边有「校验」按钮；格式不对时侧边栏会显示「providers.json 有误」，此时运行会直接失败。
 
 完整字段说明、更多示例见 [`paper-orchestra/docs/PROVIDERS_zh.md`](../paper-orchestra/docs/PROVIDERS_zh.md)，可直接复制的示例文件是 [`paper-orchestra/providers.example.json`](../paper-orchestra/providers.example.json)。
@@ -248,16 +185,16 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 - **只按第一个冒号拆分**：`ollama:qwen2.5:14b` 表示平台 `ollama`、模型 `qwen2.5:14b`。
 - 平台名可以用别名：`kimi` = `moonshot`，`glm` = `zhipu`，`dashscope` / `bailian` = `qwen`，`hy` / `tencent` = `hunyuan`，`ernie` / `baidu` = `qianfan`，`sf` = `siliconflow`，`grok` = `xai`，`claude` = `anthropic`。
-- 不带前缀时按名称识别：含 `claude` → Anthropic，含 `deepseek` → DeepSeek，`gpt-*` / `o1` / `o3` / `o4` → OpenAI，`gemini-*` → Gemini（和原版规则一致）；
+- 不带前缀时按名称识别：含 `claude` → Anthropic，含 `deepseek` → DeepSeek，`gpt-*` / `o1` / `o3` / `o4` → OpenAI，`gemini-*` → Gemini；
   `qwen-*`、`glm-*`、`kimi-*` 等也会发到对应平台（需要已填该平台的 Key）。
-- 认不出的名字：选了「路由 → 默认平台」时发到那里；否则依次尝试已配置的自定义平台、Gemini（原版默认）、OpenRouter / 硅基流动 / OpenAI。
+- 认不出的名字：选了「路由 → 默认平台」时发到那里；否则依次尝试已配置的自定义平台、Gemini、OpenRouter / 硅基流动 / OpenAI。
 - 注意：`qwen:7b` 这种「平台名:数字b」会被当成 Ollama 本地模型标签，想用千问云端请写完整模型名，如 `qwen:qwen-max`。
 
 ### auto 智能分工
 
 模型填 `auto` 时，流水线会给每个子任务挑模型：
 
-1. 如果填了官方四家的 Key，按原版规则分工（例如大纲和审稿优先 DeepSeek-Reasoner，正文和润色优先 Claude）；
+1. 填了官方四家的 Key 时，按任务特点分工。例如大纲和评审优先 `deepseek-v4-pro`，正文、润色和看图的步骤优先 `claude-sonnet-5-5`；
 2. 一个官方 Key 都没有时，使用第一个已配置平台的默认模型（自定义平台优先）。
 
 想自己指定，在 **模型服务 → 路由** 里设置（也可以直接写 `.env`）：
@@ -283,15 +220,8 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 | `PLOT_CAPTION` | 图注撰写（跟随视觉评审） | `IMAGE` | 示意图生成（图像模型） |
 | `LITERATURE_SEARCH` | 文献联网检索：Gemini 模型、`deepseek-flash` 或 `off` | | |
 
-例：`PO_TASK_MODEL_SECTION_WRITING=claude-sonnet-4-6`、`PO_TASK_MODEL_PEER_REVIEW=deepseek:deepseek-reasoner`。
-工作台的「模型」一栏就是这 19 步「按任务指定模型」（和环境页是同一份设置，对所有项目生效），每项旁边标出实际生效的来源：按任务 / 跟随 / 统一 / 自动；鼠标停在名字上能看到这一步做什么。标「跟随」的细分步骤没填时用它所属那一步的模型。原来的 Writer / Reflection / Plotting 三个整体模型框和「图像模型」框已经去掉（图像模型现在是面板里的「示意图生成」）；旧项目如果还存着具体模型，工作台会提示并可一键清除。
-
-### 导入填写单
-
-工作台工具栏的「导入填写单」支持 PDF、Markdown、纯文本和 Word 表单。确认前可以核对标题、模板、绘图选项和两份材料。已有文字的两栏默认不覆盖。旧表单中的文献截止月份会跳过，需要时请在项目中设置。
-
-- **标记行**（推荐，任何格式都行）：每一栏前面单独一行标记，到下一个标记为止：`<!-- PO:title -->`、`<!-- PO:template -->`、`<!-- PO:cutoff -->`、`<!-- PO:plotting -->`、`<!-- PO:idea -->`、`<!-- PO:log -->`、`<!-- PO:end -->`。打印成 PDF 时 HTML 注释会消失，PDF 里请写成看得见的 `[[PO:idea]]`。
-- **编号 PDF 填写单**：带圆形编号、栏位标题、灰色说明和深色内容的那种版式，按标题认栏位、按颜色分开说明和内容。
+例：`PO_TASK_MODEL_SECTION_WRITING=claude-sonnet-5-5`、`PO_TASK_MODEL_PEER_REVIEW=deepseek:deepseek-v4-pro`。
+也可以在工作台的「模板与生成设置 → 分步模型」里改，两处是同一份设置，对所有项目生效。每项旁边标出实际生效的来源：按任务、跟随、统一或自动。旧项目如果还存着整体模型设置，那里会提示，并可以一键清除。
 
 ---
 
@@ -317,17 +247,11 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 - 没有 Key 时用的是公共额度，经常被限流；Key 免费，在 <https://www.semanticscholar.org/product/api> 申请。
 - 某个来源连续 3 次返回 429 会暂停 60 秒；连续 3 次连不上会暂停 5 分钟，不会拖慢整个运行。
 
-**这些来源怎么用**：流水线先找候选论文（有 Gemini Key 时用 Gemini + Google 搜索，否则用 Semantic Scholar，结果太少时补查 arXiv），
-再逐篇到 Semantic Scholar 核实标题、作者、摘要。其他来源只在 Semantic Scholar 被关闭、连不上或结果太少时补充，
-所以默认情况下参考文献和原版一致。只关心某个学科时，可以关掉用不到的来源加快速度（`.env` 里对应 `PO_SCHOLAR_SOURCES`）。
+**这些来源怎么用**：流水线先找候选论文（有 Gemini Key 时联网搜索，否则查 Semantic Scholar，结果太少时补查 arXiv），再逐篇到 Semantic Scholar 核实标题、作者和摘要。其他来源在 Semantic Scholar 被关闭、连不上或结果太少时补充。只关心某个学科时，可以关掉用不到的来源加快速度（`.env` 里对应 `PO_SCHOLAR_SOURCES`）。
 
----
+### 连接测试
 
-## 新功能
-
-### 测试连接
-
-位置：**环境与算力 → 诊断 → 连接测试**。
+在「环境与算力 → 诊断」里：
 
 - **测试连接**：向每个已配置的模型平台发一次极小的请求（最多约 8 个输出 token，费用可以忽略），显示状态、延迟和出错原因。
 - **测试文献源**：在每个已启用的文献来源检索一次，显示是否可用和命中数量（命中 0 条但状态正常，说明来源可用、只是没搜到）。
@@ -336,25 +260,43 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 命令行等价写法（在 `paper-orchestra` 目录下）：`python tools/check_providers.py --ping --scholar`。
 
-### 用量统计
+---
 
-位置：**成果与 PDF → 核查与用量 → LLM 用量**。
+## 导入填写单
 
-显示这次运行的 LLM 调用次数、失败次数、输入 / 输出 token，以及按模型拆分的表格和占比。
-运行中每 10 秒自动刷新；被「停止生成」中断的运行也会保留中断前的统计。
-数据来自运行目录里的 `usage_report.json`。
+工作台工具栏的「导入填写单」支持 PDF、Markdown、纯文本和 Word 表单。确认前可以核对标题、模板、绘图选项和两份材料。已有文字的两栏默认不覆盖。旧表单中的文献截止月份会跳过，需要时请在项目中设置。
 
-**估算费用（加元）**：用量页多一格「估算费用」和一列「费用 (CAD)」（鼠标停在格子上可看原币金额、价格来源、联网搜索次数和缓存命中），表格下方写明用的是哪天的价目表和汇率。「运行与日志」页的运行详情里有「本次已花约 C$…」，运行中每 10 秒更新；左侧运行列表每一行显示该次的费用，顶部显示所有运行的累计。
+- **标记行**（推荐，任何格式都行）：每一栏前面单独一行标记，到下一个标记为止：`<!-- PO:title -->`、`<!-- PO:template -->`、`<!-- PO:cutoff -->`、`<!-- PO:plotting -->`、`<!-- PO:idea -->`、`<!-- PO:log -->`、`<!-- PO:end -->`。打印成 PDF 时 HTML 注释会消失，PDF 里请写成看得见的 `[[PO:idea]]`。
+- **编号 PDF 填写单**：带圆形编号、栏位标题、灰色说明和深色内容的那种版式，按标题认栏位、按颜色分开说明和内容。
 
-- 按各平台官方标价和加拿大央行当天汇率估算，不额外调用模型；价目表和汇率一天最多联网更新一次，离线时用上次的缓存；
-- 免费额度、折扣、赠金和税费不计，实际以各平台账单为准；没有公开标价的模型（例如本机的 Ollama）不计入，并在表格下方列出；
-- 更早版本跑的运行没有费用记录，显示「—」。
+---
 
-> 某些中转站不返回 token 数，这时调用次数照常统计，token 显示为 0。
+## 运行、停止与续跑
+
+![运行阶段、花费和可筛选的日志](../docs/screenshots/desktop-runs.webp)
+
+一次完整运行要调用几十次模型，通常需要几十分钟。
+
+- **停止**：先询问，确认后结束这次运行的所有进程，包括它启动的 TeX 和订阅命令行。已写入的文件会保留。
+- **退出应用**：有论文在生成时会先询问。确认后，从 Studio 启动的运行会停止，下次可以续跑。从 Dock 图标退出时可能不会询问。
+- **续跑**：在「运行与日志」点「从断点继续」。它沿用原来的材料快照，保留仍然有效的结果。改过材料的话，请回到工作台重新生成。
+- **日志**：先显示最近 2,000 行，可以向前加载，也可以按阶段、关键词或「只看警告和错误」筛选。日志里的 API Key 会打码。
+
+生成的绘图和数据分析代码会在你的电脑上运行。它有时间限制，环境变量里也不带 API Key，但不是沙箱，仍能读取本机文件。
+
+---
+
+## 成果与核查
+
+![逐条核对参考文献的来源和 DOI](../docs/screenshots/desktop-citations.webp)
+
+### 边改边看
+
+点「编辑并实时预览」，左边改 LaTeX，右边看重新编译的 PDF。两边可以互相定位，第一次修改前会备份原稿，随时可以恢复。也可以让模型修改选中的几行，看过差异再接受。
 
 ### 引用核查
 
-位置：**成果与 PDF → 核查与用量 → 引用核查**。最终 PDF 生成后自动进行，**完全离线**。
+在「成果与 PDF → 引用核查」。最终 PDF 生成后自动进行，完全离线。
 
 - **摘要**：正文引用了多少个键、参考文献有多少条、多少条有 DOI、多少条已核验。
 - **缺失条目**（红色）：正文 `\cite` 了、但 `.bib` 里没有的键，PDF 里会显示成「[?]」，需要修正。
@@ -367,9 +309,21 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 > 「已核验」只说明这条文献在学术数据库里有记录，不代表正文引用它的方式一定准确。投稿前请自己通读参考文献。
 
-### 导出 Overleaf 包
+### 用量统计
 
-位置：**成果与 PDF** 页面顶部（运行结束后可用），或 **运行与日志** 里成功的运行。
+在「成果与 PDF → 用量」。
+
+显示这次运行的 LLM 调用次数、失败次数、输入 / 输出 token，以及按模型拆分的表格和占比。
+运行中每 10 秒自动刷新；被「停止生成」中断的运行也会保留中断前的统计。
+数据来自运行目录里的 `usage_report.json`。**续跑后从 0 重新计**，不含中断前的部分。
+
+**估算费用（加元）**：用量页多一格「估算费用」和一列「费用 (CAD)」（鼠标停在格子上可看原币金额、价格来源、联网搜索次数和缓存命中），表格下方写明用的是哪天的价目表和汇率。「运行与日志」页的运行详情里有「本次已花约 C$…」，运行中每 10 秒更新；左侧运行列表每一行显示该次的费用，顶部显示所有运行的累计。
+
+- 按各平台官方标价和加拿大央行当天汇率估算，不额外调用模型；价目表和汇率一天最多联网更新一次，离线时用上次的缓存；
+- 免费额度、折扣、赠金和税费不计，实际以各平台账单为准；没有公开标价的模型（例如本机的 Ollama）不计入，并在表格下方列出；
+- 很早的运行没有费用记录，显示「—」。某些中转站不返回 token 数，会显示为 0。
+
+### 导出 Overleaf 包
 
 把最终的 LaTeX 源码（主 `.tex`、`.bib`、样式文件、图表）打包成 `.zip`，默认保存到「下载」文件夹。
 在 Overleaf 选择 **New Project → Upload Project**，上传这个 zip 就能在线编辑和编译。
@@ -379,25 +333,32 @@ venv 要放在 Mac 自带的硬盘上：exFAT 格式的移动硬盘不支持符�
 
 ### 投稿工具
 
-位置：**成果与 PDF → 投稿工具**（运行生成 LaTeX 源码后可用）。所有编译都在临时文件夹里进行，不会改动运行目录。
+在「成果与 PDF → 投稿工具」，有 LaTeX 源码后可用。编译都在临时文件夹里进行，不改动运行目录。
 
+- **论文体检**：按 Nature 等期刊的常见要求检查结构、措辞、图注和统计写法。
+- **Lean 4 核验**：检查 Lean 项目里没有完成的证明和额外的公理。
 - **arXiv 投稿包**：按论文编译时真正读到的文件打包，带上 `.bbl`（arXiv 不跑 BibTeX），可选删掉 `%` 注释、把 `\input` 并进主文档；
   再在空文件夹里单独编译一遍，检查缺失文件、参考文献、能否编译、TODO 注释和 50 MB 上限，没有红色问题才导出 `.zip`。
 - **双盲检查**：按会议模板判断是否需要匿名，查 `\author`、`\thanks`、致谢、个人仓库链接、「我们之前的工作」、PDF 元数据，
   以及字体是否嵌入、有没有 Type 3。
 - **LaTeX 诊断**：整理编译日志里的错误（附中文说明）、缺的宏包（可联网查是哪个 TeX Live 包）、未定义的引用和交叉引用、超出页边的行。
 - **改动对比**：用 latexdiff 比较任意两个版本（初稿、各轮润色、别的运行），生成标出增删的 PDF。
-- **联网核查**（在「核查与用量」里）：把每条被引文献拿到 Crossref、arXiv、Semantic Scholar 核对，找出查不到、标题对不上、DOI 或作者不一致的条目；
+- **联网核查**（在「引用核查」下面）：把每条被引文献拿到 Crossref、arXiv、Semantic Scholar 核对，找出查不到、标题对不上、DOI 或作者不一致的条目；
   只发送文献标题和 DOI，结果存为运行目录里的 `citation_online_check.json`。
 
 命令行等价写法（在 `paper-orchestra` 目录下）：`python tools/submission_tools.py {arxiv,blind,diagnose,versions,diff,cite-online} ...`。
 
-新增模板：NeurIPS 2026、ICML 2026、AAAI 2027、ACL / ARR、IEEE 会议、ACM 会议 (sigconf)，双盲会议默认是匿名审稿版。
+---
 
-### 其他改进
+## 科研工坊与文献库
 
-- 运行日志里的 API Key 会被自动打码（应用和 Python 两侧都会处理）。
-- 全新的界面设计和应用图标，浅色 / 深色模式均可用。
+![数据分析工作流的参数和报告](../docs/screenshots/desktop-research.webp)
+
+- **六种工作流**：填写问题、附上材料后运行，得到报告和图。「预览并导入工作台」可以把结果变成论文材料。
+- **绘图审阅台**：在图上框出一块，写一句要求，只改那一块。每一版的图和代码都会保留，可以切回旧版。
+- **技能库**：内置常用规范，也可以写自己的，或从 GitHub 导入 `SKILL.md`。
+- **文献库**：批量导入前可以预览重复的 DOI。知识图谱、阅读顺序和对比表根据当前筛选的文献生成。[批量导入说明](../docs/REFERENCE_EXCHANGE.md)
+- **研究偏好与记忆**（在「环境与算力」）：保存常用的语言、引用格式和研究方向。每次生成前都可以选择不带入。
 
 ---
 
@@ -430,15 +391,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 
 | 文件 | 位置 |
 |---|---|
-| 安装程序（推荐） | `src-tauri\target\release\bundle\nsis\PaperOrchestra Studio_0.5.0_x64-setup.exe` |
-| MSI 安装包 | `src-tauri\target\release\bundle\msi\PaperOrchestra Studio_0.5.0_x64_en-US.msi` |
+| 安装程序（推荐） | `src-tauri\target\release\bundle\nsis\PaperOrchestra Studio_<版本>_x64-setup.exe` |
+| MSI 安装包 | `src-tauri\target\release\bundle\msi\PaperOrchestra Studio_<版本>_x64_en-US.msi` |
 | 免安装 exe | `src-tauri\target\release\` 下的 `.exe`（需要电脑上有 WebView2） |
-
-**创建桌面快捷方式：**
-
-- 用 setup.exe 安装时，最后一页勾选 **Create desktop shortcut**（创建桌面快捷方式）。默认安装到 `%LOCALAPPDATA%\PaperOrchestra Studio`。
-- 已经装好但没有快捷方式：在开始菜单找到 PaperOrchestra Studio → 右键 → **打开文件位置** → 右键该快捷方式 → **发送到 → 桌面快捷方式**。
-- 免安装 exe：右键 exe →（Windows 11 先点「显示更多选项」）→ **发送到 → 桌面快捷方式**。
 
 ### macOS
 
@@ -457,20 +412,24 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 **产物位置：**
 
 - 应用：`src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app`
-- 安装镜像（`PO_MAC_DMG=1` 时）：`src-tauri/target/release/bundle/dmg/PaperOrchestra Studio_0.5.0_<架构>.dmg`
+- 安装镜像（`PO_MAC_DMG=1` 时）：`src-tauri/target/release/bundle/dmg/PaperOrchestra Studio_<版本>_<架构>.dmg`
 - 通用版在 `src-tauri/target/universal-apple-darwin/release/bundle/` 下。
 
-安装：`ditto "src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app" "/Applications/PaperOrchestra Studio.app"`，
-或打开 dmg 把应用拖进「应用程序」。应用没有签名，第一次打开请按[上面的方法](#macos)：**右键 → 打开**，
-或到「系统设置 → 隐私与安全性」点「仍要打开」，或执行
-`xattr -dr com.apple.quarantine "/Applications/PaperOrchestra Studio.app"`。
+安装：
+
+```bash
+ditto "src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app" "/Applications/PaperOrchestra Studio.app"
+```
+
+在自己这台 Mac 上编译的应用可以直接打开。
 
 ### 开发模式
 
 ```bash
-npm install
-npx tauri dev                       # 带热更新的开发窗口
-cd src-tauri && cargo test          # Rust 单元测试
+npm ci
+npm run tauri dev                              # 带热更新的开发窗口
+npm test                                       # 界面逻辑测试
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust 测试
 ```
 
 ---
@@ -478,7 +437,10 @@ cd src-tauri && cargo test          # Rust 单元测试
 ## 常见问题
 
 **Q：设置页显示「未找到 paper_writing_cli.py」。**
-仓库目录要选到**里面直接有** `paper_writing_cli.py` 的那一层（`paper-orchestra`），而不是外面的 `PaperOrchestra_源码`。
+仓库目录要选到**里面直接有** `paper_writing_cli.py` 的那一层，通常叫 `paper-orchestra`。
+
+**Q：提示外接盘没有连接。**
+后端放在外接盘上时，盘断开后就不能生成论文，也打不开成果。重新接上，再回到应用。生成途中请不要拔盘。
 
 **Q：Python 显示「不可用」，或日志里出现 `ModuleNotFoundError`。**
 Python 解释器要选**装了依赖的那个**，通常是 `<仓库>\.venv\Scripts\python.exe`（Windows）或 `<仓库>/.venv/bin/python`（macOS）。
@@ -517,16 +479,13 @@ Python 解释器要选**装了依赖的那个**，通常是 `<仓库>\.venv\Scri
 **Q：用量统计里 token 全是 0。**
 你用的中转站没有返回 token 数，调用次数仍然准确。具体费用以平台账单为准。
 
-**Q：以前跑的项目看不到「引用核查」「用量」。**
-这两项是新版本才有的，旧的运行目录里没有这些文件。重新运行一次即可。
-
 **Q：侧边栏显示「providers.json 有误」。**
 自定义平台的 JSON 写错了，这时所有运行都会失败。到「模型服务 → providers.json」点「校验」，按提示修改；
 不需要自定义平台的话，清空内容保存即可。
 
 **Q：我的密钥安全吗？**
-密钥只写在本机 `paper-orchestra/.env` 里，应用不会上传。运行日志和测试结果里的密钥会被打码。
-不要把 `.env` 发给别人或上传到 GitHub（仓库的 `.gitignore` 已经排除了它）。
+密钥只写在本机 `paper-orchestra/.env` 里，只会发给对应的平台。运行日志和测试结果里的密钥会打码。
+不要把 `.env` 发给别人或上传到 GitHub。
 
 **Q：项目和运行记录存在哪里？想重置怎么办？**
 项目、设置和运行记录存在本地 SQLite 数据库里（路径显示在「环境与算力 → 本地环境」底部）：
@@ -543,22 +502,18 @@ macOS 为 `~/Library/Application Support/com.paperorchestra.studio/paper_orchest
 | `content_refinement_workdir/final_refined_paper.tex` | 最终 LaTeX 源码 |
 | `latex_writeup/` | 初稿与模板 |
 | `literature_agent_output/references.bib` | 参考文献 |
-| `literature_agent_output/references_meta.json` | 每条文献的 DOI、链接、来源（新） |
-| `citation_audit.json` / `citation_audit.md` | 引用核查结果（新） |
-| `usage_report.json` | LLM 用量（新） |
+| `literature_agent_output/references_meta.json` | 每条文献的 DOI、链接、来源 |
+| `citation_audit.json` / `citation_audit.md` | 引用核查结果 |
+| `usage_report.json` | LLM 用量 |
 
 ---
 
 ## 相关文档
 
-- [模型与文献源参考（命令行用户）](../paper-orchestra/docs/PROVIDERS_zh.md)
-- [1.8.0 更新说明](../docs/releases/v1.8.0.md)
-- [PaperOrchestra 原版 README（英文）](../paper-orchestra/README.md)
-
----
+- [安装指南](../docs/INSTALL.md) · [写作与恢复指南](../docs/WRITING_1.7.md) · [订阅模式](../docs/SUBSCRIPTION.md)
+- [模型与文献源参考](../paper-orchestra/docs/PROVIDERS_zh.md) · [后端说明（英文）](../paper-orchestra/README.md)
+- [发布说明](../docs/releases/) · [智能体插件](../plugins/README.md)
 
 ## 第三方声明
 
-「投稿工具」（arXiv 投稿包、双盲检查、LaTeX 诊断、改动对比 PDF、联网引用核查）和新增的会议模板改编自
-[Lattice](https://github.com/leo1oel/lattice)（Copyright 2026 Leonardo and the Lattice contributors，Apache License 2.0）。
-具体改编了哪些文件、改了什么，见 `paper-orchestra/THIRD_PARTY_NOTICES.md`。
+投稿工具和部分会议模板改编自 [Lattice](https://github.com/leo1oel/lattice)（Copyright 2026 Leonardo and the Lattice contributors，Apache License 2.0），改动见 `paper-orchestra/THIRD_PARTY_NOTICES.md`。界面图标来自 [Google Material Design Icons](https://github.com/google/material-design-icons)，许可证在应用的「开源界面资源」里。

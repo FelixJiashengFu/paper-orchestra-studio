@@ -1,38 +1,29 @@
-# PaperOrchestra Studio — WorkBuddy / CodeBuddy Plugin
+# PaperOrchestra Studio for WorkBuddy / CodeBuddy
 
-The Tencent WorkBuddy and CodeBuddy plugin (v1.8.0) includes the shared zero-dependency Python MCP server (**42 model tools + 1 app-only snapshot, 8 resources, and 8 prompts**), the Studio desktop bridge server (71 tools, Node), **23 workflow skills**, and the `paper-orchestra-auditor` subagent.
+为腾讯 WorkBuddy 和 CodeBuddy 提供 42 个工具、23 个工作流技能和 `paper-orchestra-auditor` 审计子智能体。Studio 桌面应用运行时，另有 71 个工具可以操作它。
 
-Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
+## 安装
 
-## 目录结构 / Layout
+仓库根目录带有 `.codebuddy-plugin/marketplace.json`，整个仓库就是一个插件市场。
 
-```text
-plugins/workbuddy/
-├── .codebuddy-plugin/plugin.json   # 插件清单
-├── .mcp.json                       # 两个 stdio MCP 服务（${CODEBUDDY_PLUGIN_ROOT} / ${CODEBUDDY_PLUGIN_DATA}）
-├── server/ (paper_orchestra_mcp.py + po_*.py)
-├── mcp/{server,studio,tools}.mjs
-├── assets/ui/{workbench,tool-tree}.html
-├── agents/paper-orchestra-auditor.md
-└── skills/<23 skills>/SKILL.md
-```
-
-## 安装 / Install
-
-仓库根目录带有 `.codebuddy-plugin/marketplace.json`，可以把整个仓库作为一个插件市场添加。
-
-- **WorkBuddy 桌面端**：插件 → 添加市场（选择本仓库目录或 GitHub 地址）→ 安装 `paper-orchestra-studio`。也可以用 `python3 plugins/scripts/install.py --platform workbuddy` 生成 zip 后本地安装。
-- **CodeBuddy CLI**：
+- **WorkBuddy 桌面端**：插件 → 添加市场（填 GitHub 地址或本地仓库目录）→ 安装 `paper-orchestra-studio`。也可以从[最新发布](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest)下载 `-workbuddy.zip` 本地安装。
+- **CodeBuddy 命令行**：
 
 ```bash
-codebuddy --plugin-dir /path/to/paper-orchestra-studio/plugins/workbuddy     # 仅当前会话
-codebuddy plugin install paper-orchestra-studio@paper-orchestra-studio      # 添加市场之后
+codebuddy plugin install paper-orchestra-studio@paper-orchestra-studio      # 先添加市场
+codebuddy --plugin-dir /path/to/paper-orchestra-studio/plugins/workbuddy    # 或只在当前会话加载
 ```
 
-依赖：`PATH` 中有 `python3`（3.9+）；桌面桥接服务需要 `node` 20+。Windows 上若没有 `python3`，把 `.mcp.json` 里的 `"command": "python3"` 改成 `"python"`。
+需要 `python3` 3.9+，桌面桥接还需要 `node` 20+。Windows 上没有 `python3` 时，把 `.mcp.json` 里的 `"command": "python3"` 改成 `"python"`。
 
-## 说明 / Notes
+## 使用
 
-- 插件数据目录由 `${CODEBUDDY_PLUGIN_DATA}` 提供，升级插件不会丢失任务记录。
-- 宿主不渲染 MCP Apps 时，`po_open_workbench` / `po_open_tool_tree` 返回文字摘要。
-- 校验：`python3 plugins/scripts/verify_platforms.py`。
+先让助手调用 `po_check_environment`。用 `po_open_workbench` 和 `{"tab":"insights"}` 打开分析台，按 `⌘K` 或 `Ctrl+K` 搜索项目和工具。宿主只显示文字时，可以让助手调用 `po_export_document`，指定 `action=workspace` 和一个新的 `.html` 绝对路径。
+
+任务记录存在 `${CODEBUDDY_PLUGIN_DATA}`，升级插件不会丢失。
+
+## English
+
+This bundle adds 42 tools, 23 workflow skills and the auditor subagent to WorkBuddy and CodeBuddy, plus 71 tools for a running Studio. Add this repository as a marketplace and install `paper-orchestra-studio`, or install the `-workbuddy.zip` package locally. Then ask for `po_check_environment`.
+
+[全部平台](../README.md) · [订阅模式](../../docs/SUBSCRIPTION.md)

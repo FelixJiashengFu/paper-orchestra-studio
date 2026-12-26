@@ -1,40 +1,40 @@
-# PaperOrchestra Studio — Antigravity Plugin
+# PaperOrchestra Studio for Google Antigravity
 
-Version 1.6 uses the shorter server IDs `po` and `app` to keep fully qualified tool names within Antigravity's 64-character limit. Existing custom tool allowlists that use the old `paper_orchestra` or `paper_orchestra_bridge` prefixes need the corresponding new prefix. Tool names and arguments are unchanged.
+Adds 42 tools, 23 workflow skills, the auditor subagent and two embedded interfaces (Workbench and Tool Tree) to Antigravity. A second server with 71 tools controls the Studio desktop app when it is running.
 
-Native Antigravity plugin (v1.8.0) bundling PaperOrchestra Studio's full local AI scientific workstation over one shared zero-dependency MCP server (`paper_orchestra_mcp.py`, **42 model tools + 1 app-only snapshot / 8 resources / 8 prompts**) with **2 native interactive Antigravity MCP Apps** (`workbench.html` + `tool-tree.html` for `aux_pane` & `global` sidebar views) and **23 workflow skills** (guardrails are delivered via MCP `initialize` instructions).
+## Install or update
 
-Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
-
-- **Side-by-Side LaTeX/PDF Split View & Bidirectional SyncTeX**: `LaTeX 协同` features an Overleaf-style side-by-side split view (toggleable to stacked), built-in paginated PDF rendering (`render_pdf_page` via PyMuPDF with exact point dimensions), forward `tex -> PDF` multi-line highlight (`sync_view`, including optional auto-follow on cursor/selection), inverse `PDF -> tex` click-to-jump (`sync_edit`), OS default viewer fallback (`open_file_external`), plus award-paper `polish_abstract` diagnosis/change-table and `author-report` (`report.md`) generation.
-
-## Directory Layout
-
-```text
-paper-orchestra-studio/
-├── plugin.json                # Antigravity plugin manifest
-├── mcp_config.json            # MCP server registration (${PLUGIN_ROOT} / ${PLUGIN_DATA})
-├── assets/
-│   ├── logo.svg               # Studio icon
-│   └── ui/                    # Bundled single-file SEP-1865 MCP App HTMLs (workbench & tool-tree)
-├── server/ (paper_orchestra_mcp.py + po_*.py)
-└── skills/<23 skills>/SKILL.md
-```
-
-## Installation in Antigravity
-
-Copy this directory into `~/.gemini/config/plugins/paper-orchestra-studio/`:
+From a clone of this repository:
 
 ```bash
-mkdir -p ~/.gemini/config/plugins
-cp -R plugins/antigravity ~/.gemini/config/plugins/paper-orchestra-studio
-chmod +x ~/.gemini/config/plugins/paper-orchestra-studio/server/paper_orchestra_mcp.py
+python3 plugins/scripts/install.py --platform antigravity --apply
 ```
 
-Antigravity discovers plugins under `~/.gemini/config/plugins/` automatically without restarting. Manage or toggle the bundle from Antigravity's **Customizations** view.
+This copies the bundle to `~/.gemini/config/plugins/paper-orchestra-studio/`. You can also extract the `-antigravity.zip` package from the [latest release](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest) into that folder.
 
-### Optional Environment Overrides (in `mcp_config.json`)
+After an update, restart Antigravity so it starts the new server. Turn the plugin on or off under **Customizations**.
 
-- `PAPER_ORCHESTRA_REPO`: Path to `<repo>/paper-orchestra` if not auto-detected via `~/paper-orchestra` or desktop app SQLite settings.
-- `PAPER_ORCHESTRA_PYTHON`: Python interpreter for backend scripts (defaults to `.venv/bin/python` or `sys.executable`).
-- `PO_DEFAULT_PDF_DIR` / `PO_DEFAULT_HTML_DIR`: Default export folders for standalone PDF and HTML reports.
+Requirements: `python3` 3.9+ on `PATH`, and `node` 20+ for the desktop bridge.
+
+## Use
+
+Start with `po_check_environment`. Ask for `po_open_workbench` with `{"tab":"insights"}` to open the analysis page, and press `⌘K` or `Ctrl+K` there to find a project or tool. If the host shows text only, ask for `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html`.
+
+In the Workbench, **LaTeX 协同** shows the source next to the PDF. Select a line to highlight it in the PDF, or click in the PDF to jump to the source.
+
+## Settings
+
+Add these to `env` in `mcp_config.json` if the defaults do not fit:
+
+| Variable | Purpose |
+| --- | --- |
+| `PAPER_ORCHESTRA_REPO` | Backend folder. Found automatically from Studio's settings or `~/paper-orchestra` |
+| `PAPER_ORCHESTRA_PYTHON` | Python for backend scripts. Defaults to the backend's `.venv` |
+| `PO_DEFAULT_PDF_DIR`, `PO_DEFAULT_HTML_DIR` | Default folders for exported reports |
+
+## Notes
+
+- The servers are registered as `po` and `app`, which keeps tool names within Antigravity's 64-character limit. Allowlists written before version 1.6 use `paper_orchestra` and `paper_orchestra_bridge` and need the new prefixes.
+- Contents: `plugin.json`, `mcp_config.json`, `server/` (Python), `mcp/` (Node.js), `skills/`, `agents/` and `assets/ui/`.
+
+[All platforms](../README.md) · [Subscription mode](../../docs/SUBSCRIPTION.md)

@@ -1,14 +1,33 @@
 # Integrations
 
-Live Workbench 1.7 keeps separate in-memory drafts for open projects, shows which fields will change, and checks the revision again before starting a run from the project editor. Save before closing or reloading the browser tab. The desktop app provides persistent material history. [Writing and recovery](../docs/WRITING_1.7.en.md)
+Tools that work with a running PaperOrchestra Studio on the same machine.
 
-Companion tools that talk to a running PaperOrchestra Studio desktop app through its local Codex/plugin bridge (`codex_bridge.rs`).
-
-| Folder | What it is | How to run |
+| Folder | What it is | How to start |
 | --- | --- | --- |
-| `qoder-plugin/` | Qoder Desktop plugin: an MCP server (`mcp/server.mjs`) plus the `paper-orchestra-studio` skill, exposing Studio's projects, runs, research workshops, LaTeX and submission tools. Since v1.2.0 it also bundles the shared Python MCP server and `po-*` skills (see `plugins/README.md`). | Zip the folder and install it as a local Qoder plugin. See its README. |
-| `live-workbench/` | 实时论文工作台: a local Node server and web panel that polls Studio and shows projects, runs and logs live. Its 订阅模型 page switches the subscription-mode model and effort of a running pipeline and shows every call (same files as `paper-orchestra/tools/agent_panel.py`). | `node server.mjs --open` (Node 22+), or double-click `start-panel.cmd` on Windows / `start-panel.command` on macOS (the first time a downloaded copy is opened, right-click it → Open). Add `--run-log <file>` to show a terminal run's log on that page. |
-| `tool-tree/` | Single-page map of the Studio × Qoder tools and how they work together. | Open `index.html` in a browser. |
-| `canvas-console/` | Canvas collaboration console component (`.canvas.tsx`). | Load it in a canvas host that supports `.canvas.tsx` files. |
+| [`live-workbench/`](live-workbench/) | Live workbench (实时论文工作台): a local web page for projects, runs, logs and subscription models | `node server.mjs --open` |
+| [`qoder-plugin/`](qoder-plugin/README.md) | Plugin for Qoder Desktop | Install the `-qoder.zip` package |
+| [`tool-tree/`](tool-tree/index.html) | One-page map of the Studio and Qoder tools | Open `index.html` in a browser |
+| [`canvas-console/`](canvas-console/) | Collaboration console component (`.canvas.tsx`) | Load it in a host that supports canvas files |
 
-Set `PAPER_ORCHESTRA_STUDIO_APP` / `PAPER_ORCHESTRA_STUDIO_DATA_DIR` when Studio is installed somewhere other than the default location.
+Plugins for the other agent platforms are in [`plugins/`](../plugins/README.md).
+
+## Live workbench
+
+Needs Node.js 22+. On macOS you can double-click `start-panel.command` (the first time, right-click it and choose Open), on Windows `start-panel.cmd`. Closing that window stops the service.
+
+- **运行** finds a run by project or status and filters its latest 100 log lines, which you can download.
+- **项目** edits the materials. It shows which fields will change and checks for newer edits before it saves or starts a run. Drafts live in the browser tab, so save before closing it. For version history, use the desktop app.
+- **LaTeX** edits a run's source and keeps your draft when you switch files or pages.
+- **订阅模型** changes the model and effort of a run that is already going, pauses new calls and lists every call. It uses the same files as `paper-orchestra/tools/agent_panel.py`.
+
+To show the log of a run started in a terminal, add `--run-log <file>`.
+
+## Settings
+
+| Variable | Purpose |
+| --- | --- |
+| `PAPER_ORCHESTRA_STUDIO_APP` | Studio's path, if it is not in the default place |
+| `PAPER_ORCHESTRA_STUDIO_DATA_DIR` | Studio's data folder. Set the same value for Studio |
+| `PAPER_ORCHESTRA_BACKEND_DIR` | The backend folder the live workbench reads subscription settings from |
+
+[Writing and recovery guide](../docs/WRITING_1.7.en.md) · [Subscription mode](../docs/SUBSCRIPTION.md)
