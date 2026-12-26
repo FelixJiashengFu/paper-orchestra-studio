@@ -55,6 +55,7 @@ import {
   StateEffect,
   StateField,
   type Extension,
+  type Text,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -71,7 +72,7 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { api, base64ToBytes } from "../api";
+import { api } from "../api";
 import type {
   CitationTraceItem,
   LatexCopilotEditResult,
@@ -80,6 +81,7 @@ import type {
   LiveEditSession,
 } from "../types";
 import { LIVE_EDIT_ERR_CONFLICT, LIVE_EDIT_ERR_RUN_ACTIVE, compileErrors } from "../types";
+import { useModalFocus } from "../useModalFocus";
 import { PdfPreview, type PdfPreviewHandle } from "./PdfPreview";
 import "./live-editor.css";
 import "./studio.css";
@@ -140,10 +142,13 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   const [copilotTab, setCopilotTab] = useState<"" | "ai" | "trace">("");
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
-  const [aiResult, setAiResult] = useState<LatexCopilotEditResult | null>(null);
+  /** A revision replaces the whole file, so it only fits the file and the text it was made from. */
+  const [aiResult, setAiResult] = useState<{ file: string; base: Text; edit: LatexCopilotEditResult } | null>(null);
   const [traceBusy, setTraceBusy] = useState(false);
   const [traces, setTraces] = useState<CitationTraceItem[]>([]);
 
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useModalFocus(overlayRef);
   const editorHostRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const pdfRef = useRef<PdfPreviewHandle>(null);
@@ -402,7 +407,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
       // A failed compile leaves the last good PDF in place: only load it if nothing is shown yet.
       if (result.pdfPath && (result.ok || !hasPdfRef.current)) {
         try {
-          bytes = base64ToBytes(await api.readFileBase64(result.pdfPath));
+          bytes = await api.readFileBytes(result.pdfPath);
         } catch (e) {
           readError = errText(e);
         }
@@ -592,7 +597,11 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
     setAiResult(null);
     try {
       // Ensure latest code is flushed to disk first so the Python script reads it
-      await flushSave();
+      if (!(await flushSave())) {
+        showNotice("当前文件还没保存好，先不生成修订。", "error");
+        return;
+      }
+      const base = view.state.doc;
       const sel = view.state.selection.main;
       let selStart: number | undefined;
       let selEnd: number | undefined;
@@ -608,7 +617,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
         selectionEnd: selEnd,
         errorLog: errLog,
       });
-      setAiResult(res);
+      setAiResult({ file, base, edit: res });
     } catch (e) {
       showNotice(`AI 驻场编辑失败：${errText(e)}`, "error");
     } finally {
@@ -619,8 +628,12 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   async function applyCopilotEdit() {
     const view = viewRef.current;
     if (!view || !aiResult) return;
+    if (aiResult.file !== fileRef.current || !view.state.doc.eq(aiResult.base)) {
+      showNotice("生成修订之后正文又改过，直接套用会盖掉新改动。请重新生成。", "warn");
+      return;
+    }
     view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: aiResult.revisedContent },
+      changes: { from: 0, to: view.state.doc.length, insert: aiResult.edit.revisedContent },
     });
     setAiResult(null);
     showNotice("已应用 AI 修订并触发实时重编", "ok");
@@ -646,12 +659,16 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
     const view = viewRef.current;
     const target = fileRef.current;
     if (!view || !target || busyRef.current || runActiveRef.current) return;
+    // Held while asking, so a second click cannot open a second question.
+    busyRef.current = true;
     const yes = await ask(
       `把「${target}」恢复成流水线写出的原稿吗？\n在这里对它做过的修改会全部丢掉，不能撤销。`,
       { title: "恢复原稿", kind: "warning", okLabel: "恢复原稿", cancelLabel: "取消" }
     ).catch(() => false);
-    if (!yes || !mountedRef.current || fileRef.current !== target) return;
-    busyRef.current = true;
+    if (!yes || !mountedRef.current || fileRef.current !== target) {
+      busyRef.current = false;
+      return;
+    }
     setBusy("restore");
     try {
       // The unsaved edits are dropped on purpose; the compile below covers the restored text.
@@ -963,7 +980,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   const title = session ? `${session.sourceRel}/${file}` : "";
 
   const overlay = (
-    <div className="le-overlay" role="dialog" aria-modal="true" aria-label="编辑论文">
+    <div className="le-overlay" ref={overlayRef} role="dialog" aria-modal="true" aria-label="编辑论文">
       <header className="le-head">
         <div className="le-head-main">
           <h2 className="le-title">编辑论文</h2>
@@ -1154,7 +1171,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
             <div className="le-copilot-drawer">
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <strong>AI 驻场编辑（选中代码行则只改选区，未选中则全文件定位修改）</strong>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCopilotTab("")}>
+                <button type="button" className="btn btn-ghost btn-sm" aria-label="收起 AI 驻场编辑" onClick={() => setCopilotTab("")}>
                   <X size={12} />
                 </button>
               </div>
@@ -1175,6 +1192,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
                   className="input"
                   style={{ flex: 1 }}
                   value={aiPrompt}
+                  aria-label="LaTeX 修改要求"
                   onChange={(e) => setAiPrompt(e.target.value)}
                   placeholder="输入 LaTeX 修改要求，例如：按审稿意见在 Methods 增加一行参数说明…"
                   onKeyDown={(e) => e.key === "Enter" && void runCopilotEdit()}
@@ -1188,17 +1206,17 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
                   {aiBusy ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} />} 生成修订对比
                 </button>
               </div>
-              {aiResult && (
+              {aiResult?.file === file && (
                 <div className="stack">
                   <div className="row" style={{ justifyContent: "space-between" }}>
                     <span className="hint">
-                      {aiResult.summary}（涉及 {aiResult.changedLines} 行变动）
+                      {aiResult.edit.summary}（涉及 {aiResult.edit.changedLines} 行变动）
                     </span>
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => void applyCopilotEdit()}>
                       <Check size={12} /> 应用修订并重编
                     </button>
                   </div>
-                  <pre className="le-diff-pre">{aiResult.diff || "（与原文件无文本差异）"}</pre>
+                  <pre className="le-diff-pre">{aiResult.edit.diff || "（与原文件无文本差异）"}</pre>
                 </div>
               )}
             </div>
@@ -1212,7 +1230,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
                   <button type="button" className="btn btn-sm" disabled={traceBusy} onClick={() => void loadCitationTraces()}>
                     {traceBusy ? <Loader2 size={12} className="spin" /> : "刷新溯源"}
                   </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCopilotTab("")}>
+                  <button type="button" className="btn btn-ghost btn-sm" aria-label="收起结论溯源" onClick={() => setCopilotTab("")}>
                     <X size={12} />
                   </button>
                 </div>

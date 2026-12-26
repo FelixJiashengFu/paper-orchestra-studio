@@ -32,7 +32,10 @@ import {
   VIEW_IDS,
   type StudioCommand,
 } from "./components/StudioNavigation";
+import { ViewBoundary } from "./components/ViewBoundary";
 import { WorkspaceView } from "./components/WorkspaceView";
+import { confirmAction } from "./confirmAction";
+import { LOG_FLUSH_MS, LOG_WINDOW, mergeLogPage } from "./runLogs";
 import { useProjectDraft } from "./useProjectDraft";
 import type {
   EnvironmentStatus,
@@ -86,6 +89,13 @@ export function App() {
   const [earlierLogs, setEarlierLogs] = useState(0);
   const [pagingLogs, setPagingLogs] = useState(false);
   const logRequest = useRef(0);
+  /** Live lines not on the page yet. */
+  const logBatch = useRef<RunLogEntry[]>([]);
+  /** Bumped to go back to the newest stored page. */
+  const [logReload, setLogReload] = useState(0);
+  const logReloading = useRef(false);
+  /** The log is being read (not following its end): keep every line in place. */
+  const logHeld = useRef(false);
   const [envStatus, setEnvStatus] = useState<EnvironmentStatus | null>(null);
   const [envCheckFailed, setEnvCheckFailed] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
@@ -140,9 +150,15 @@ export function App() {
     }, isError ? 9000 : 3500);
   }, []);
 
+  /** Runs seen running in any project; the project list only knows each one's newest run. */
+  const runningRuns = useRef(new Set<string>());
+  const hasRun = useRef<() => boolean>(() => false);
+  hasRun.current = () => runningRuns.current.size > 0 ||
+    runs.some((r) => r.status === "running") || projects.some((p) => p.lastRunStatus === "running");
+
   const {
     project, saveState, saveError, latestProject, status, replaceProject, enqueue, applySavedProject, flush, editProject,
-  } = useProjectDraft(showToast, pendingSettings);
+  } = useProjectDraft(showToast, pendingSettings, hasRun);
 
   const handleProjectChange = editProject;
 
@@ -214,10 +230,10 @@ export function App() {
     [showToast]
   );
 
-  const refreshEnv = useCallback(async () => {
+  const refreshEnv = useCallback(async (known?: EnvironmentStatus) => {
     const request = ++environmentRequest.current;
     try {
-      const st = await api.checkEnvironment();
+      const st = known ?? await api.checkEnvironment();
       if (request !== environmentRequest.current) return;
       setEnvStatus(st);
       setEnvCheckFailed(false);
@@ -345,56 +361,63 @@ export function App() {
   useEffect(() => {
     if (!selectedRunId) return;
     let cancelled = false;
+    // Stays set after a failure: the next line must not ask again.
+    logReloading.current = true;
     api
       .getLogPage(selectedRunId)
       .then(({ entries: rows, earlierCount }) => {
         if (cancelled || selectedRunIdRef.current !== selectedRunId) return;
+        logReloading.current = false;
+        // An older page still on its way belongs above the lines replaced here.
+        logRequest.current++;
+        setPagingLogs(false);
         setEarlierLogs(earlierCount);
-        setLogs((live) => {
-          const key = (row: RunLogEntry) => JSON.stringify([row.createdAt, row.stage, row.line]);
-          const persistedCounts = new Map<string, number>();
-          for (const row of rows) {
-            const id = key(row);
-            persistedCounts.set(id, (persistedCounts.get(id) ?? 0) + 1);
-          }
-          const appended = live.filter((row) => {
-            const id = key(row);
-            const duplicates = persistedCounts.get(id) ?? 0;
-            if (duplicates > 0) persistedCounts.set(id, duplicates - 1);
-            return duplicates === 0;
-          });
-          return [...rows, ...appended];
-        });
+        // The page can already hold lines that wait in the batch.
+        const waiting = logBatch.current.filter((row) => row.runId === selectedRunId);
+        logBatch.current = [];
+        setLogs((live) => mergeLogPage(rows, [...live, ...waiting]));
       })
       .catch((error) => {
         if (!cancelled) showToast(`读取历史日志失败：${error}`, true);
       });
     return () => {
       cancelled = true;
+      logReloading.current = false;
     };
-  }, [selectedRunId, showToast]);
+  }, [selectedRunId, logReload, showToast]);
+
+  useEffect(() => {
+    if (logs.length > LOG_WINDOW && !logHeld.current && !logReloading.current) setLogReload((n) => n + 1);
+  }, [logs]);
+
+  const holdLogs = useCallback((held: boolean) => { logHeld.current = held; }, []);
 
   // Live Tauri events for streaming logs & status updates
   useEffect(() => {
     let disposed = false;
     let logId = 0;
+    let batchTimer = 0;
     let unlistenLog: (() => void) | null = null;
     let unlistenStatus: (() => void) | null = null;
+
+    function showBatch() {
+      batchTimer = 0;
+      const rows = logBatch.current.filter((row) => row.runId === selectedRunIdRef.current);
+      logBatch.current = [];
+      if (rows.length > 0) setLogs((prev) => [...prev, ...rows]);
+    }
 
     api
       .onRunLog((payload) => {
         if (!disposed && payload.runId === selectedRunIdRef.current) {
-          const id = --logId;
-          setLogs((prev) => [
-            ...prev,
-            {
-              id,
-              runId: payload.runId,
-              stage: payload.stage,
-              line: payload.line,
-              createdAt: payload.createdAt,
-            },
-          ]);
+          logBatch.current.push({
+            id: --logId,
+            runId: payload.runId,
+            stage: payload.stage,
+            line: payload.line,
+            createdAt: payload.createdAt,
+          });
+          batchTimer ||= window.setTimeout(showBatch, LOG_FLUSH_MS);
         }
       })
       .then((fn) => {
@@ -407,6 +430,8 @@ export function App() {
       .onRunStatus((payload) => {
         if (disposed) return;
         const updated = payload.run;
+        if (updated.status === "running") runningRuns.current.add(updated.id);
+        else runningRuns.current.delete(updated.id);
         if (updated.projectId === selectedProjectIdRef.current) {
           setRuns((prev) => {
             const exists = prev.some((r) => r.id === updated.id);
@@ -431,6 +456,7 @@ export function App() {
 
     return () => {
       disposed = true;
+      window.clearTimeout(batchTimer);
       unlistenLog?.();
       unlistenStatus?.();
     };
@@ -530,8 +556,8 @@ export function App() {
     showToast("已恢复所选材料。替换前的文字可在版本记录里找回。");
   }
 
-  function handleDeleteProject(id: string, title: string) {
-    if (!window.confirm(`删除「${title}」？\n\n这会永久删除写作材料、材料版本、附件关联和运行记录。原始图片和已生成的文件会保留。`)) return;
+  async function handleDeleteProject(id: string, title: string) {
+    if (!(await confirmAction(`删除「${title}」？\n\n这会永久删除写作材料、材料版本、附件关联和运行记录。原始图片和已生成的文件会保留。`))) return;
     void enqueue(async () => {
       await flush();
       await api.deleteProject(id);
@@ -569,6 +595,8 @@ export function App() {
     () => runs.find((r) => r.status === "running") ?? null,
     [runs]
   );
+  const activeRunRef = useRef(activeRunForProject);
+  activeRunRef.current = activeRunForProject;
 
   const selectedRun = useMemo(
     () => runs.find((r) => r.id === selectedRunId) ?? runs[0] ?? null,
@@ -627,7 +655,7 @@ export function App() {
   }
 
   async function handleStopRun(runId: string) {
-    if (!window.confirm("停止本次生成？已写入的文件会保留，可以稍后从上次断点继续。")) return;
+    if (!(await confirmAction("停止本次生成？已写入的文件会保留，可以稍后从上次断点继续。"))) return;
     try {
       await api.stopRun(runId);
       showToast("已发送停止信号");
@@ -638,7 +666,9 @@ export function App() {
 
   async function handleResumeRun(runId: string) {
     if (!project || activeRunForProject || runPendingRef.current) return;
-    if (!window.confirm("继续上次运行？会沿用上次的输入快照，之后编辑的材料不会带入。继续可能消耗模型额度。")) return;
+    if (!(await confirmAction("继续上次运行？会沿用上次的输入快照，之后编辑的材料不会带入。继续可能消耗模型额度。"))) return;
+    // Another run can have started while the question was open.
+    if (activeRunRef.current) { showToast("请先等待正在进行的生成结束。", true); return; }
     await openRun(() => api.resumeRun(runId), project.id, "已从最近断点恢复执行");
   }
 
@@ -699,7 +729,7 @@ export function App() {
 
   async function handleDeleteRun(runId: string) {
     if (!project) return;
-    if (!window.confirm(`移除「${project.title}」的这次运行记录和日志？已生成的文件会保留在磁盘上。`)) return;
+    if (!(await confirmAction(`移除「${project.title}」的这次运行记录和日志？已生成的文件会保留在磁盘上。`))) return;
     try {
       await api.deleteRun(runId);
       await refreshRunsForProject(project.id);
@@ -739,7 +769,7 @@ export function App() {
     void enqueue(async () => {
       if (selectedProjectIdRef.current !== id) return;
       const draft = latestProject.current;
-      if (status.current !== "saved" && !window.confirm("重新载入会放弃这份未保存的修改。需要保留文字时，请先取消并导出副本。仍要重新载入吗？")) return;
+      if (status.current !== "saved" && !(await confirmAction("重新载入会放弃这份未保存的修改。需要保留文字时，请先取消并导出副本。仍要重新载入吗？"))) return;
       const loaded = await api.getProject(id);
       if (latestProject.current !== draft) {
         showToast("载入期间有新的编辑，已保留当前稿件。");
@@ -774,6 +804,11 @@ export function App() {
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
   }, [activeTab, commandOpen, handleFlushSave, latestProject, toggleSidebar]);
+
+  /** Offered when a page cannot be shown; the draft is written first. */
+  function reloadWindow() {
+    void enqueue(flush).then(() => window.location.reload(), (error) => showToast(String(error), true));
+  }
 
   const shortcutModifier = /mac|iphone|ipad/i.test(navigator.platform) ? "⌘" : "Ctrl+";
   const commands: StudioCommand[] = [
@@ -850,6 +885,7 @@ export function App() {
       )}
       <main className="main-area" aria-label={STUDIO_VIEWS[activeTab].label}>
         <h1 className="writing-sr">{projectHeader ? project?.title || "未命名论文" : STUDIO_VIEWS[activeTab].label}</h1>
+        <p className="writing-sr" role="status">{runningStageLabel && `正在生成：${runningStageLabel}`}</p>
         <header className="topbar">
           <div className="topbar-title-group">
             <button
@@ -994,16 +1030,21 @@ export function App() {
         )}
         <section className="view-scroll" ref={viewRef}>
           {(activeTab === "studio" || studioVisited) && <div hidden={activeTab !== "studio"}>
+            <ViewBoundary onReload={reloadWindow}>
             <Suspense fallback={<p role="status">正在打开科研工坊…</p>}>
               <ResearchStudioView onApplyHandoff={setHandoff} onToast={showToast} />
             </Suspense>
+            </ViewBoundary>
           </div>}
           {(activeTab === "settings" || pendingSettings) && <div hidden={activeTab !== "settings"}>
+            <ViewBoundary onReload={reloadWindow}>
             <Suspense fallback={<p role="status">正在打开环境设置…</p>}>
               <SettingsView onEnvUpdated={refreshEnv} onToast={showToast} onPending={setPendingSettings}
                 jump={activeTab === "settings" ? jump : undefined} />
             </Suspense>
+            </ViewBoundary>
           </div>}
+          <ViewBoundary resetKey={`${activeTab} ${selectedProjectId} ${selectedRun?.id}`} onReload={reloadWindow}>
           <Suspense fallback={<p role="status">正在打开{STUDIO_VIEWS[activeTab].label}…</p>}>
           {activeTab === "studio" || activeTab === "settings" ? null : activeTab === "library" ? (
             <LibraryView activeProjectId={selectedProjectId} onToast={showToast} />
@@ -1048,6 +1089,7 @@ export function App() {
               earlierLogs={earlierLogs}
               pagingLogs={pagingLogs}
               onEarlierLogs={loadEarlierLogs}
+              onHoldLogs={holdLogs}
               onStopRun={handleStopRun}
               onResumeRun={handleResumeRun}
               resumeBlocked={Boolean(activeRunForProject) || runPending}
@@ -1064,6 +1106,7 @@ export function App() {
               onWorkspace={() => showTab("workspace")} onExportLatex={handleExportLatex} onToast={showToast} />
           )}
           </Suspense>
+          </ViewBoundary>
         </section>
       </main>
 
