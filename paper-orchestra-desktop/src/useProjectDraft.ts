@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "./api";
 import type { Project } from "./types";
 import { useWindowClose } from "./windowClose";
@@ -21,7 +21,9 @@ function editableFields(project: Project) {
   };
 }
 
-export function useProjectDraft(onError: (message: string, isError?: boolean) => void, pendingSettings: boolean) {
+export function useProjectDraft(
+  onError: (message: string, isError?: boolean) => void, pendingSettings: boolean, hasRun: RefObject<() => boolean>,
+) {
   const [project, setProject] = useState<Project | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [saveError, setSaveError] = useState("");
@@ -35,7 +37,6 @@ export function useProjectDraft(onError: (message: string, isError?: boolean) =>
     window.clearTimeout(timer.current);
     timer.current = undefined;
   }, []);
-  useEffect(() => clearTimer, [clearTimer]);
 
   const setStatus = useCallback((next: SaveState) => {
     status.current = next;
@@ -142,6 +143,11 @@ export function useProjectDraft(onError: (message: string, isError?: boolean) =>
 
   const isDirty = useCallback(() => status.current !== "saved", []);
   const save = useCallback(() => enqueue(flush), [enqueue, flush]);
-  useWindowClose(isDirty, save, onError, pendingSettings);
+  // The app can go away between an edit and its autosave (an error took it down): write that edit now.
+  useEffect(() => () => {
+    clearTimer();
+    if (isDirty()) void save().catch(() => undefined);
+  }, [clearTimer, isDirty, save]);
+  useWindowClose(isDirty, save, onError, pendingSettings, hasRun);
   return { project, saveState, saveError, latestProject, status, replaceProject, enqueue, applySavedProject, flush, editProject };
 }

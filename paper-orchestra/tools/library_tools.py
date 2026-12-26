@@ -25,6 +25,7 @@ Subcommands (print one JSON object on stdout):
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 import os
 import re
@@ -61,8 +62,27 @@ def _make_cite_key(authors_str: str, year: Any, title: str) -> str:
     surname = re.sub(r"[^a-zA-Z0-9]", "", (first_author.split()[-1] if first_author else "ref")).lower() or "ref"
     yr = str(year or "nd")
     words = [re.sub(r"[^a-zA-Z0-9]", "", w).lower() for w in (title or "").split() if len(re.sub(r"[^a-zA-Z0-9]", "", w)) > 2]
-    kw = words[0] if words else "paper"
+    if words:
+        kw = words[0]
+    elif title:  # nothing a key can be made of (e.g. Chinese): all such papers of a year shared one key
+        kw = "p" + hashlib.sha1(title.strip().encode("utf-8", "replace")).hexdigest()[:6]
+    else:
+        kw = "paper"
     return f"{surname}{yr}{kw}"
+
+
+def _unique_bib_key(entry: str, used: set) -> str:
+    """`entry` with a, b, ... added to its key when an earlier entry has it: BibTeX
+    drops the second of two equal keys, and its citations then point at the first."""
+    m = re.match(r"\s*@\w+\s*\{\s*([^,\s{}]+)", entry)
+    if not m:
+        return entry
+    key, repeats = m.group(1), 0
+    while key.lower() in used:
+        repeats += 1
+        key = m.group(1) + (chr(ord("a") + repeats - 1) if repeats <= 26 else str(repeats))
+    used.add(key.lower())
+    return entry[: m.start(1)] + key + entry[m.end(1):]
 
 
 def _authors_to_str(authors: Any) -> str:
@@ -597,6 +617,7 @@ def cmd_export_bib(args: argparse.Namespace) -> Dict[str, Any]:
 
     if args.format == "bibtex":
         chunks = []
+        used_keys: set = set()
         for it in items:
             bib = (it.get("bibtex") or "").strip()
             if not bib:
@@ -608,7 +629,7 @@ def cmd_export_bib(args: argparse.Namespace) -> Dict[str, Any]:
                     it.get("doi") or "",
                     it.get("url") or "",
                 )
-            chunks.append(bib)
+            chunks.append(_unique_bib_key(bib, used_keys))
         text = "\n\n".join(chunks)
     else:
         lines = []

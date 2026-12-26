@@ -9,9 +9,10 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
 import unittest
 from unittest import mock
+
+from support import TempDir
 
 SERVER = Path(__file__).resolve().parents[1] / "shared" / "mcp_server" / "paper_orchestra_mcp.py"
 
@@ -40,7 +41,7 @@ def git(*args, cwd=None):
 
 class ReferenceSyncTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.tmp = TempDir()
         self.root = Path(self.tmp.name)
         self.mod, self.ctx = load_server(str(self.root / "data"))
         self.run_dir = self.root / "run"
@@ -164,6 +165,44 @@ class ReferenceSyncTest(unittest.TestCase):
         self.assertEqual((check / "main.tex").read_text(encoding="utf-8"), "local edit\n")
         again = self.call(action="overleaf_push", remote_url=remote, run_dir=str(self.run_dir), confirm_push=True)
         self.assertFalse(again["pushed"])
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_a_push_that_failed_is_sent_on_the_next_try(self):
+        bare, seed = self.root / "remote.git", self.root / "seed"
+        git("init", "--bare", str(bare))
+        git("clone", str(bare), str(seed))
+        (seed / "main.tex").write_text("old\n", encoding="utf-8")
+        git("add", "-A", cwd=seed)
+        git("commit", "-m", "seed", cwd=seed)
+        git("push", "origin", "HEAD", cwd=seed)
+
+        def on_overleaf():
+            return subprocess.run(["git", "show", "HEAD:main.tex"], cwd=bare, capture_output=True, text=True).stdout
+
+        push = {"action": "overleaf_push", "remote_url": str(bare), "run_dir": str(self.run_dir), "confirm_push": True}
+        clone = Path(self.call(action="overleaf_link", remote_url=str(bare))["clonePath"])
+        real = self.mod._git
+
+        def offline(args, *rest, **kwargs):
+            if args[0] == "push":
+                raise subprocess.TimeoutExpired("git push", 180)
+            return real(args, *rest, **kwargs)
+
+        (self.run_dir / "main.tex").write_text("new\n", encoding="utf-8")
+        with mock.patch.object(self.mod, "_git", side_effect=offline), self.assertRaises(subprocess.TimeoutExpired):
+            self.call(**push)
+        self.assertEqual(on_overleaf(), "old\n")
+        retry = self.call(**push)
+        self.assertEqual((retry["pushed"], retry["add"], retry["modify"]), (True, ["refs.bib"], ["main.tex"]))
+        self.assertEqual(on_overleaf(), "new\n")
+
+        # A commit that an interrupted server left in the clone counts as not sent.
+        (clone / "main.tex").write_text("newer\n", encoding="utf-8")
+        git("commit", "-am", "interrupted", cwd=clone)
+        (self.run_dir / "main.tex").write_text("newer\n", encoding="utf-8")
+        self.assertEqual(self.call(**{**push, "confirm_push": False})["unsentCommits"], 1)
+        self.assertTrue(self.call(**push)["pushed"])
+        self.assertEqual(on_overleaf(), "newer\n")
 
 
 if __name__ == "__main__":

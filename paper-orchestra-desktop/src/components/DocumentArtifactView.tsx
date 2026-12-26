@@ -1,6 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import DOMPurify from "dompurify";
-import katex from "katex";
 import "katex/dist/katex.min.css";
 import {
   Check,
@@ -24,9 +23,11 @@ import {
   X,
 } from "lucide-react";
 import { marked } from "marked";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { api, formatBytes } from "../api";
+import { insertMath, maskMath } from "../reportMath";
 import type { ExportEnvironmentInfo } from "../types";
+import { useModalFocus } from "../useModalFocus";
 
 export interface DocumentArtifactViewProps {
   content: string;
@@ -61,74 +62,22 @@ function sanitizeFilename(raw: string): string {
   return (s.slice(0, 72) || "PaperOrchestra_Report").trim();
 }
 
-function stripRawTags(s: string): string {
-  return s.replace(/<[^>]+>/g, "");
-}
-
-function preprocessMarkdownMath(md: string): {
-  maskedMd: string;
-  mathHtml: Map<string, string>;
-} {
-  const mathHtml = new Map<string, string>();
-  let seq = 0;
-
-  // Step 1: isolate fenced code blocks and inline code spans so `$` inside code is untouched.
-  const codeTokens: string[] = [];
-  const maskCode = (txt: string) => {
-    const token = `@@PO_CODE_${codeTokens.length}@@`;
-    codeTokens.push(txt);
-    return token;
-  };
-  let tmp = md.replace(/```[\s\S]*?```/g, (m) => maskCode(m));
-  tmp = tmp.replace(/`[^`\n]+`/g, (m) => maskCode(m));
-
-  const renderMathToken = (expr: string, displayMode: boolean): string => {
-    const key = `PO_MATH_${seq++}_TOKEN`;
-    try {
-      const rendered = katex.renderToString(expr.trim(), {
-        displayMode,
-        throwOnError: false,
-        strict: false,
-      });
-      mathHtml.set(key, rendered);
-    } catch {
-      mathHtml.set(key, `<code>${stripRawTags(expr)}</code>`);
-    }
-    return displayMode ? `\n\n<div>${key}</div>\n\n` : key;
-  };
-
-  // Display math: $$...$$ and \[...\]
-  tmp = tmp.replace(/\$\$([\s\S]+?)\$\$/g, (_m, expr: string) => renderMathToken(expr, true));
-  tmp = tmp.replace(/\\\[([\s\S]+?)\\\]/g, (_m, expr: string) => renderMathToken(expr, true));
-
-  // Inline math: \(...\) and $...$ (avoiding literal currency like $100)
-  tmp = tmp.replace(/\\\((.+?)\\\)/g, (_m, expr: string) => renderMathToken(expr, false));
-  tmp = tmp.replace(
-    /(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g,
-    (full, prefix: string, expr: string) => {
-      if (/^\d+(?:\.\d+)?$/.test(expr.trim())) return full;
-      return `${prefix}${renderMathToken(expr, false)}`;
-    }
-  );
-
-  // Restore code tokens
-  tmp = tmp.replace(/@@PO_CODE_(\d+)@@/g, (_m, idx) => codeTokens[Number(idx)] ?? "");
-  return { maskedMd: tmp, mathHtml };
-}
-
 function renderDocumentHtml(md: string): {
   segments: ArtifactSegment[];
   headings: TocHeading[];
   plainHtmlForClipboard: string;
 } {
-  const { maskedMd, mathHtml } = preprocessMarkdownMath(md);
-  const rawHtml = marked.parse(maskedMd, { gfm: true, breaks: false, async: false }) as string;
-  let cleanHtml = DOMPurify.sanitize(rawHtml, {
-    ADD_TAGS: ["input"],
-    ADD_ATTR: ["type", "checked", "disabled"],
-  });
-
-  cleanHtml = cleanHtml.replace(/PO_MATH_\d+_TOKEN/g, (token) => mathHtml.get(token) ?? token);
+  const { masked, math } = maskMath(md);
+  const rawHtml = marked.parse(masked, { gfm: true, breaks: false, async: false }) as string;
+  const cleanHtml = insertMath(
+    DOMPurify.sanitize(rawHtml, {
+      ADD_TAGS: ["input"],
+      ADD_ATTR: ["type", "checked", "disabled"],
+      // A <style> in a report would restyle the whole app; a form would navigate its window.
+      FORBID_TAGS: ["style", "form"],
+    }),
+    math
+  );
 
   const doc = new DOMParser().parseFromString(`<div id="root">${cleanHtml}</div>`, "text/html");
   const root = doc.getElementById("root");
@@ -411,6 +360,8 @@ export function DocumentArtifactView({
   const modalMenuRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useModalFocus(modalRef, fullscreen);
 
   const resolvedTitle = useMemo(() => inferTitle(content, title), [content, title]);
   const fileStem = useMemo(
@@ -589,10 +540,22 @@ export function DocumentArtifactView({
     }
   }
 
+  /** A link in the report opens in the browser: followed here it would replace the app in its own window. */
+  function handleLink(e: ReactMouseEvent<HTMLElement>) {
+    const link = (e.target as Element).closest("a, area");
+    if (!link) return;
+    e.preventDefault();
+    const href = link.getAttribute("href") ?? "";
+    if (/^(https?|mailto):/i.test(href)) {
+      openUrl(href).catch((err) => onToast?.(`打开链接失败：${err}`, true));
+    }
+  }
+
   function jumpToHeading(id: string) {
     const container = fullscreen ? modalBodyRef.current : bodyRef.current;
     const target = container?.querySelector(`#${CSS.escape(id)}`) as HTMLElement | null;
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }
 
   function renderProse(scrollRef: React.RefObject<HTMLDivElement | null>, isModal: boolean) {
@@ -605,7 +568,7 @@ export function DocumentArtifactView({
         {mode === "source" ? (
           <pre className="da-source-pre">{content}</pre>
         ) : (
-          <article className="da-prose">
+          <article className="da-prose" onClick={handleLink} onAuxClick={handleLink}>
             {segments.map((seg, idx) =>
               seg.kind === "mermaid" ? (
                 <MermaidArtifactBlock key={idx} code={seg.code} onToast={onToast} />
@@ -801,6 +764,7 @@ export function DocumentArtifactView({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
+                aria-label="关闭提示"
                 onClick={() => setLastExportBanner(null)}
               >
                 <X size={12} />
@@ -815,6 +779,7 @@ export function DocumentArtifactView({
       {fullscreen && (
         <div
           className="da-modal-backdrop"
+          ref={modalRef}
           role="dialog"
           aria-modal="true"
           aria-label={resolvedTitle}

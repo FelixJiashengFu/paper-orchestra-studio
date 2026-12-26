@@ -18,7 +18,9 @@ import builtins
 import io
 import re
 import os
+import subprocess
 import sys
+import tempfile
 import itertools
 import json
 import threading
@@ -28,7 +30,7 @@ from matplotlib import _pylab_helpers
 from matplotlib.backend_bases import FigureCanvasBase
 from matplotlib.figure import Figure
 import json_repair
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 
 from utils.llm_backend_utils import (
     call_llm_with_multimodal_parts,
@@ -39,6 +41,7 @@ from utils.llm_backend_utils import (
     resolve_task_model,
     supports_vision,
 )
+from utils.providers import env_without_secrets
 
 cur_dir = os.path.dirname(os.path.realpath(__file__))
 PB_DIR = os.path.join(cur_dir, "../../PaperBanana")
@@ -703,6 +706,93 @@ def execute_plot_code_worker(code_text: str) -> str:
             return None
 
 
+_PLOT_TIMEOUT_SEC = 120.0
+_PLOT_LOG_BYTES = 8000  # how much of the code's own output is kept for the log
+_PLOT_CHILD = (
+    "import sys; sys.path[:] = [sys.argv[1]] + [p for p in sys.path if p]; "
+    "from utils.paper_banana_utils import _plot_child_main; _plot_child_main(*sys.argv[2:])"
+)
+
+
+def _plot_timeout() -> float:
+    try:
+        return max(1.0, float(os.getenv("PO_PLOT_TIMEOUT_SEC", "") or _PLOT_TIMEOUT_SEC))
+    except ValueError:
+        return _PLOT_TIMEOUT_SEC
+
+
+def _plot_child_main(code_path: str, result_path: str, timeout: str) -> None:
+    """What the child process of run_plot_code runs."""
+    import faulthandler
+
+    # Ends this process even when the parent is gone and nobody can stop it.
+    faulthandler.dump_traceback_later(float(timeout) + 5, exit=True)
+    # Importing the package has loaded .env again.
+    allowed = env_without_secrets()
+    for name in [n for n in os.environ if n not in allowed]:
+        del os.environ[name]
+    with open(code_path, "r", encoding="utf-8") as fh:
+        image = execute_plot_code_worker(fh.read())
+    if image:
+        with open(result_path, "w", encoding="ascii") as fh:
+            fh.write(image)
+
+
+def run_plot_code(code_text: str, work_dir: Optional[str] = None) -> Optional[str]:
+    """execute_plot_code_worker in a process of its own: the base64 JPEG, or None.
+
+    The code comes from a model. In this process an endless loop in it held
+    _PLOT_EXEC_LOCK, and with it the whole run, for good; it could also read
+    the API keys in the environment. The child is stopped after
+    PO_PLOT_TIMEOUT_SEC (120) seconds, has no keys in its environment, and
+    starts in `work_dir` or an empty folder that is removed afterwards.
+    """
+    timeout = _plot_timeout()
+    with tempfile.TemporaryDirectory(prefix="po-plot-", ignore_cleanup_errors=True) as folder:
+        code_path = os.path.join(folder, "plot_code.txt")
+        result_path = os.path.join(folder, "plot_result.txt")
+        scratch = os.path.join(folder, "work")
+        os.mkdir(scratch)
+        with open(code_path, "w", encoding="utf-8") as fh:
+            fh.write(code_text or "")
+        proc = subprocess.Popen(
+            [sys.executable, "-c", _PLOT_CHILD, os.path.abspath(os.path.join(cur_dir, "..")),
+             code_path, result_path, str(timeout)],
+            cwd=work_dir or scratch,
+            env={**env_without_secrets(), "PYTHONIOENCODING": "utf-8:replace"},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        output = bytearray()
+
+        def drain():
+            # Read as it comes and keep the end only: a loop that prints
+            # forever must not fill the memory either.
+            for chunk in iter(lambda: proc.stdout.read1(65536), b""):
+                output.extend(chunk)
+                del output[:-_PLOT_LOG_BYTES]
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            print(f"Error executing plot code: no result after {timeout:.0f} s, stopped it (PO_PLOT_TIMEOUT_SEC).")
+        finally:
+            proc.kill()  # no effect once it has ended
+            proc.wait()
+            reader.join(timeout=5)
+            if not reader.is_alive():
+                proc.stdout.close()
+        said = bytes(output).decode("utf-8", errors="replace").strip()
+        if said:
+            print(said)
+        try:
+            with open(result_path, "r", encoding="ascii") as fh:
+                return fh.read() or None
+        except OSError:
+            return None
+
+
 def identity_parse(response: str):
     return response
 
@@ -1083,7 +1173,7 @@ def generate_figure_visuals_with_code(
             result_parsing_func=identity_parse,
         )
         code_text = _clean_python_code(response_dict["parsed_response"])
-        base64_img = execute_plot_code_worker(code_text)
+        base64_img = run_plot_code(code_text)
         return base64_img, code_text
     else:
         # Prompt for diagram image generation
@@ -1112,7 +1202,7 @@ def generate_figure_visuals_with_code(
             result_parsing_func=identity_parse,
         )
         code_text = _clean_python_code(response_dict["parsed_response"])
-        return execute_plot_code_worker(code_text), code_text
+        return run_plot_code(code_text), code_text
 
 
 def generate_figure_visuals(

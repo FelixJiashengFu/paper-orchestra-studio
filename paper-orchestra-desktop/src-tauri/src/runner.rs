@@ -9,9 +9,8 @@ use std::time::Duration;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::db::{
@@ -21,15 +20,15 @@ use crate::db::{
 use crate::diagnostics::mask_log_line;
 use crate::env_config::{enriched_path_env, secret_values};
 use crate::models::{RunLogEventPayload, RunRecord, RunStatusEventPayload};
+use crate::process_tree::{self, Output};
 
-#[cfg(target_os = "windows")]
-use std::os::windows::process::CommandExt;
-
-#[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// How long a stopped pipeline may take to end by itself.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+/// Log lines kept for another try while the database is locked elsewhere.
+const MAX_UNSAVED_LINES: usize = 5000;
 
 pub struct ActiveRunHandle {
-    pub pid: Option<u32>,
+    pub pid: u32,
     pub cancelled: Arc<AtomicBool>,
 }
 
@@ -238,14 +237,10 @@ fn build_cli_command(
         .env("PATH", enriched_path_env())
         .env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-
-    #[cfg(target_os = "windows")]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
     cmd
 }
 
@@ -265,8 +260,8 @@ async fn spawn_and_monitor_run(
     };
     let use_plotting = run_record.use_plotting;
 
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
+    let (mut child, tree) = match process_tree::spawn(&mut cmd) {
+        Ok(started) => started,
         Err(e) => {
             let err_msg = format!("Failed to launch Python process: {e}");
             let db = app.state::<DbState>();
@@ -287,7 +282,7 @@ async fn spawn_and_monitor_run(
         }
     };
 
-    let pid = child.id();
+    let pid = tree.pid();
     let cancelled = Arc::new(AtomicBool::new(false));
     {
         let active = app.state::<ActiveRunsState>();
@@ -308,95 +303,55 @@ async fn spawn_and_monitor_run(
         },
     );
 
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
     let app_for_task = app.clone();
     let run_id_for_task = run_id.clone();
     let project_id_for_task = project_id.clone();
 
     tauri::async_runtime::spawn(async move {
-        let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-
-        if let Some(out) = stdout {
-            let tx_out = tx.clone();
-            tokio::spawn(async move {
-                let mut reader = BufReader::new(out).lines();
-                while let Ok(Some(line)) = reader.next_line().await {
-                    if tx_out.send(line).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-
-        if let Some(err) = stderr {
-            let tx_err = tx.clone();
-            tokio::spawn(async move {
-                let mut reader = BufReader::new(err).lines();
-                while let Ok(Some(line)) = reader.next_line().await {
-                    if tx_err.send(line).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-        drop(tx);
-
+        let db = app_for_task.state::<DbState>();
         let mut current_stage = initial_stage;
         let mut log_buffer: Vec<(String, String, String, String)> = Vec::new();
-        let mut ticker = tokio::time::interval(Duration::from_millis(250));
-        let mut stream_closed = false;
 
-        while !stream_closed {
-            tokio::select! {
-                maybe_line = rx.recv() => {
-                    match maybe_line {
-                        Some(line) => {
-                            let next_stage = detect_stage(&current_stage, &line, use_plotting);
-                            if next_stage != current_stage {
-                                current_stage = next_stage;
-                                let db = app_for_task.state::<DbState>();
-                                if let Ok(conn) = db.conn.lock() {
-                                    let _ = update_run_stage(&conn, &run_id_for_task, &current_stage);
-                                    if let Ok(updated) = get_run(&conn, &run_id_for_task) {
-                                        let _ = app_for_task.emit("run-status", RunStatusEventPayload { run: updated });
-                                    }
-                                };
-                            }
-                            // Stage detection above reads the raw line; what is stored and shown is masked.
-                            let line = mask_log_line(&line, &log_secrets);
-                            let ts = now_iso();
-                            log_buffer.push((run_id_for_task.clone(), current_stage.clone(), line.clone(), ts.clone()));
-                            let _ = app_for_task.emit(
-                                "run-log",
-                                RunLogEventPayload {
-                                    run_id: run_id_for_task.clone(),
-                                    project_id: project_id_for_task.clone(),
-                                    stage: current_stage.clone(),
-                                    line,
-                                    created_at: ts,
-                                },
-                            );
-                            if log_buffer.len() >= 25 {
-                                flush_logs(&app_for_task, &mut log_buffer);
-                            }
-                        }
-                        None => {
-                            stream_closed = true;
-                        }
+        let wait_result = process_tree::follow(&mut child, &tree, |output| {
+            let line = match output {
+                Output::Line(line) => line,
+                Output::Tick => return flush_logs(&db, &mut log_buffer),
+            };
+            let next_stage = detect_stage(&current_stage, &line, use_plotting);
+            if next_stage != current_stage {
+                current_stage = next_stage;
+                if let Ok(conn) = db.conn.lock() {
+                    let _ = update_run_stage(&conn, &run_id_for_task, &current_stage);
+                    if let Ok(updated) = get_run(&conn, &run_id_for_task) {
+                        let _ = app_for_task.emit("run-status", RunStatusEventPayload { run: updated });
                     }
-                }
-                _ = ticker.tick() => {
-                    if !log_buffer.is_empty() {
-                        flush_logs(&app_for_task, &mut log_buffer);
-                    }
-                }
+                };
             }
+            // Stage detection above reads the raw line; what is stored and shown is masked.
+            let line = mask_log_line(&line, &log_secrets);
+            let ts = now_iso();
+            log_buffer.push((run_id_for_task.clone(), current_stage.clone(), line.clone(), ts.clone()));
+            let _ = app_for_task.emit(
+                "run-log",
+                RunLogEventPayload {
+                    run_id: run_id_for_task.clone(),
+                    project_id: project_id_for_task.clone(),
+                    stage: current_stage.clone(),
+                    line,
+                    created_at: ts,
+                },
+            );
+            if log_buffer.len().is_multiple_of(25) {
+                flush_logs(&db, &mut log_buffer);
+            }
+        })
+        .await;
+        drop(tree);
+        flush_logs(&db, &mut log_buffer);
+        if process_tree::quitting() {
+            return; // the next start records why this run ended
         }
 
-        flush_logs(&app_for_task, &mut log_buffer);
-
-        let wait_result = child.wait().await;
         {
             let active = app_for_task.state::<ActiveRunsState>();
             let mut map = active.runs.lock().await;
@@ -450,7 +405,6 @@ async fn spawn_and_monitor_run(
             }
         };
 
-        let db = app_for_task.state::<DbState>();
         if let Ok(conn) = db.conn.lock() {
             if let Ok(finished) = finish_run(
                 &conn,
@@ -707,19 +661,21 @@ pub async fn resume_run(app: AppHandle, run_id: String) -> Result<RunRecord, Str
     spawn_and_monitor_run(app, cmd, resumed_run, log_secrets).await
 }
 
-fn flush_logs(app: &AppHandle, buffer: &mut Vec<(String, String, String, String)>) {
+/// Stores the buffered lines. A line the database could not take (another
+/// program holds its write lock) stays in the buffer for the next flush.
+fn flush_logs(db: &DbState, buffer: &mut Vec<(String, String, String, String)>) {
     if buffer.is_empty() {
         return;
     }
-    let db = app.state::<DbState>();
-    if let Ok(mut conn) = db.conn.lock() {
-        let _ = insert_run_logs_batch(&mut conn, buffer);
+    let stored = db.conn.lock()
+        .is_ok_and(|mut conn| insert_run_logs_batch(&mut conn, buffer).is_ok());
+    if stored || buffer.len() >= MAX_UNSAVED_LINES {
+        buffer.clear();
     }
-    buffer.clear();
 }
 
 pub async fn stop_run(app: AppHandle, run_id: String) -> Result<(), String> {
-    let pid_opt = {
+    let pid = {
         let active = app.state::<ActiveRunsState>();
         let map = active.runs.lock().await;
         if let Some(handle) = map.get(&run_id) {
@@ -730,26 +686,8 @@ pub async fn stop_run(app: AppHandle, run_id: String) -> Result<(), String> {
         }
     };
 
-    if let Some(pid) = pid_opt {
-        #[cfg(target_os = "windows")]
-        {
-            let mut kill_cmd = std::process::Command::new("taskkill");
-            kill_cmd
-                .args(["/PID", &pid.to_string(), "/T", "/F"])
-                .creation_flags(CREATE_NO_WINDOW);
-            let _ = kill_cmd.output();
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = std::process::Command::new("pkill")
-                .args(["-TERM", "-P", &pid.to_string()])
-                .output();
-            let _ = std::process::Command::new("kill")
-                .args(["-TERM", &pid.to_string()])
-                .output();
-        }
-    }
-
+    // The monitor records the final state once the whole tree is gone.
+    tauri::async_runtime::spawn(process_tree::stop(pid, STOP_GRACE));
     Ok(())
 }
 
@@ -805,6 +743,41 @@ mod tests {
         assert_eq!(missing, None);
         assert_eq!(saved, Some(options));
         assert!(corrupt.is_err());
+    }
+
+    #[test]
+    fn log_lines_survive_a_locked_database() {
+        let dir = std::env::temp_dir().join(format!("po-log-lock-{}", Uuid::new_v4()));
+        let path = dir.join("studio.db");
+        let conn = crate::db::init_db(&path).unwrap();
+        let project = crate::db::create_project(&conn, "Paper", "acl").unwrap();
+        conn.execute(
+            "INSERT INTO runs(id,project_id,status,current_stage,template_name,writer_model,
+             reflection_model,run_dir,started_at) VALUES ('a',?1,'running','writing','acl','auto','auto','out','now')",
+            [&project.id],
+        ).unwrap();
+        conn.execute_batch("PRAGMA busy_timeout = 0").unwrap();
+        let db = DbState { conn: std::sync::Mutex::new(conn), db_path: String::new() };
+        let line = |text: &str| ("a".to_string(), "writing".to_string(), text.to_string(), now_iso());
+
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let mut buffer = vec![line("one")];
+        flush_logs(&db, &mut buffer);
+        assert_eq!(buffer.len(), 1, "not stored, so not dropped");
+        other.execute_batch("COMMIT").unwrap();
+        buffer.push(line("two"));
+        flush_logs(&db, &mut buffer);
+        assert!(buffer.is_empty());
+        let stored = crate::db::get_run_logs(&db.conn.lock().unwrap(), "a", None, None).unwrap();
+        assert_eq!(stored.iter().map(|l| l.line.as_str()).collect::<Vec<_>>(), ["one", "two"]);
+
+        // A run that can never be written to does not collect lines forever.
+        let mut orphan = vec![("gone".to_string(), "writing".to_string(), "x".to_string(), now_iso()); MAX_UNSAVED_LINES];
+        flush_logs(&db, &mut orphan);
+        assert!(orphan.is_empty());
+        drop((db, other));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

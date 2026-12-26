@@ -1,6 +1,6 @@
 import { Expand, FileText, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, base64ToBytes } from "../api";
+import { api } from "../api";
 import { Dialog } from "../writing/Dialog";
 import { PdfPreview } from "./PdfPreview";
 
@@ -19,8 +19,8 @@ export function FinalPaper({ path }: { path: string }) {
     let live = true;
     setError("");
     setPaper(undefined);
-    api.readFileBase64(path).then((content) => {
-      if (live) setPaper(base64ToBytes(content));
+    api.readFileBytes(path).then((content) => {
+      if (live) setPaper(content);
     }).catch((e) => { if (live) setError(String(e)); });
     return () => { live = false; };
   }, [path, attempt]);

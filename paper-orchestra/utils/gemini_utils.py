@@ -12,20 +12,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
+
 import re
 import json
-from typing import Dict, Any
+from typing import TYPE_CHECKING, Dict, Any
 
-from google import genai
-from google.genai import types  # type: ignore
 import time
 import os
-import mimetypes
 import base64
 
 import dotenv
 
 from utils import usage_tracker
+
+# google-genai takes about half a second to import: it is loaded on the first
+# Gemini call, not by every run (nor when only the parsers below are used).
+if TYPE_CHECKING:
+    from google import genai
+    from google.genai import types
 
 
 def _redact(text) -> str:
@@ -158,6 +163,8 @@ def call_gemini_with_contents(
     Calls the Gemini API (text-only) with retry logic and exponential backoff.
     """
 
+    from google.genai import types  # type: ignore
+
     raw_response = None
     parsed_response = None
 
@@ -212,6 +219,10 @@ def call_gemini_with_contents(
                 print("Detected input token count exceed. Not retrying.")
                 raise e
 
+            # A rejected key, no access or an unknown model: the same answer again.
+            if getattr(e, "code", None) in (400, 401, 403, 404):
+                raise e
+
             if attempt + 1 == max_retries:
                 print(f"Error: All {max_retries} retry attempts failed.")
                 raise e
@@ -235,6 +246,8 @@ def call_gemini_with_text_prompt(
     base_interval_sec: int = 5,
     provider=None,
 ):
+    from google.genai import types  # type: ignore
+
     contents = [types.Part(text=prompt)]
     return call_gemini_with_contents(
         contents=contents,
@@ -259,6 +272,8 @@ def call_gemini_with_images(
     base_interval_sec: int = 5,
     provider=None,
 ):
+    from google.genai import types  # type: ignore
+
     llm_contents = [
         types.Part.from_text(text=prompt),
     ]
@@ -295,6 +310,8 @@ def generate_image_with_gemini(
     """
     Directly calls Gemini for image generation and returns base64.
     """
+    from google.genai import types  # type: ignore
+
     if generation_configs is None:
         generation_configs = {}
 

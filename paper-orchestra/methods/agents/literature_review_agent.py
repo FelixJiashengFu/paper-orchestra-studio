@@ -17,14 +17,14 @@ import os
 import re
 import datetime
 import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, List, Optional, Dict
 from pydantic import BaseModel, Field
-from google.genai import types  # type: ignore
 
 from methods.prompts.literature_review_agent import (
     literature_review_agent_writter_prompt,
 )
+from utils.common_utils import prompt_json
 from utils.gemini_utils import call_gemini_with_contents, parse_gemini_latex_results
 from utils.venue_profile import load_venue_profile, venue_note
 from utils.providers import redact_secrets
@@ -195,7 +195,6 @@ class HybridLiteratureAgent:
         }
         self.context_files = self._load_context_files()
         self.venue_profile = load_venue_profile(conference_guidelines_path)
-        self.google_search_tool = types.Tool(google_search=types.GoogleSearch())
         # Web search for candidate papers: ("gemini" | "deepseek", model) or ("", "")
         # for keyword search in the scholarly APIs (PO_TASK_MODEL_LITERATURE_SEARCH).
         # Read again at the start of run().
@@ -413,8 +412,10 @@ class HybridLiteratureAgent:
                 ): task
                 for task in active_tasks
             }
-            for future in as_completed(future_to_task):
-                task = future_to_task[future]
+            # In task order, not in the order the answers arrive: the first task
+            # that found a paper is the section it is filed under, so the same
+            # answers always give the same bibliography.
+            for future, task in future_to_task.items():
                 try:
                     cands = future.result()
                     if cands:
@@ -428,16 +429,30 @@ class HybridLiteratureAgent:
                     )
 
         self._safe_print(
-            f"   📊 Phase 1b: Semantic Scholar Enrichment (Rate-limited, sequential)..."
+            f"   📊 Phase 1b: Semantic Scholar Enrichment (Rate-limited, {self.max_workers} at a time)..."
         )
 
         start_time_budget()  # one budget for the run's lookups; later batches keep it
+        # Several searches propose the same paper: look each title up once.
+        first_items = {}
         for item in all_candidates_with_tasks:
-            # Each source has its own throttle in utils/scholar_utils.py
-            # (Semantic Scholar: <=1 req/s shared across threads and processes).
-            self._enrich_and_register_paper(
-                item["cand"], item["task"], registry, cutoff_date
-            )
+            cand = item["cand"]
+            title = cand.get("title") if isinstance(cand, dict) else getattr(cand, "title", None)
+            norm_title = self._normalize_title(str(title or ""))
+            if norm_title and norm_title not in registry:
+                first_items.setdefault(norm_title, item)
+        # Each source has its own throttle in utils/scholar_utils.py (Semantic
+        # Scholar: <=1 req/s shared across threads and processes), so more
+        # workers only stop a slow answer from holding up the next request.
+        with ThreadPoolExecutor(max_workers=max(1, self.max_workers)) as executor:
+            lookups = [
+                (item, executor.submit(self._lookup_candidate, item["cand"], cutoff_date))
+                for item in first_items.values()
+            ]
+            for item, future in lookups:  # registered in order
+                self._enrich_and_register_paper(
+                    item["cand"], item["task"], registry, cutoff_date, lookup=future.result
+                )
 
     def _collect_search_tasks(self, outline: Dict) -> List[Dict]:
         tasks = []
@@ -543,18 +558,38 @@ class HybridLiteratureAgent:
                 f"   🔎 Exploration [{task['section']}]: '{task['focus']}'"
             )
 
-        retry_count = 0
-        while retry_count < 3:
+        # Only the Gemini search is worth repeating at once: the scholarly APIs
+        # have their own retries, and one that is down or resting answers the
+        # second time as it did the first, after another paid query-writing call.
+        tries = 3 if self.search_backend == "gemini" else 1
+        for attempt in range(tries):
             try:
                 candidates = self._discover_candidates(task, outline, cutoff_date)
                 if candidates:
                     return candidates
-                retry_count += 1
             except Exception as e:
-                retry_count += 1
+                if attempt + 1 == tries:
+                    raise  # reported by _execute_tasks_in_parallel
+                self._safe_print(
+                    f"    ⚠️ Search for '{task['focus']}' failed ({redact_secrets(e)}); trying again."
+                )
+        self._safe_print(f"    ⚠️ No papers found for '{task['focus']}'.")
         return []
 
-    def _enrich_and_register_paper(self, cand, task, registry, cutoff_date):
+    def _lookup_candidate(self, cand, cutoff_date):
+        """Metadata of a candidate paper, or None."""
+        # A Semantic Scholar search hit already carries every field the title
+        # lookup would ask Semantic Scholar for again.
+        record = cand.get("record") if isinstance(cand, dict) else None
+        if record and record.get("abstract"):
+            return record
+        title = getattr(cand, "title", None) or cand.get("title")
+        year = getattr(cand, "year", None) or cand.get("year")
+        # Semantic Scholar as before; other sources only when it cannot answer.
+        return enrich_lookup(title, year, cutoff_date)
+
+    def _enrich_and_register_paper(self, cand, task, registry, cutoff_date, lookup=None):
+        """`lookup` returns the metadata when it is already being fetched."""
         cand_title = getattr(cand, "title", None) or cand.get("title")
         cand_year = getattr(cand, "year", None) or cand.get("year")
         cand_reason = getattr(cand, "reason", None) or cand.get("reason", "")
@@ -566,8 +601,7 @@ class HybridLiteratureAgent:
                 return
 
         try:
-            # Semantic Scholar as before; other sources only when it cannot answer.
-            s2_data = enrich_lookup(cand_title, cand_year, cutoff_date)
+            s2_data = lookup() if lookup else self._lookup_candidate(cand, cutoff_date)
 
             if s2_data:
                 if not self._is_paper_allowed(s2_data, cutoff_date):
@@ -615,7 +649,7 @@ class HybridLiteratureAgent:
                             f"      -> 📚 Added enriched paper: {full_obj.title}"
                         )
         except Exception as e:
-            pass
+            self._safe_print(f"      ⚠️ Left out '{cand_title}': {redact_secrets(e)}")
 
     def _is_paper_allowed(self, s2_data: Dict, cutoff_date_str: str) -> bool:
         if not cutoff_date_str:
@@ -720,11 +754,13 @@ class HybridLiteratureAgent:
             return self._discover_candidates_via_scholar_apis(task, core_problem, cutoff_date)
 
         if self.search_backend == "gemini":
+            from google.genai import types  # type: ignore
+
             response_dict = call_gemini_with_contents(
                 model_name=self.search_model,
                 contents=[prompt],
                 generation_configs={
-                    "tools": [self.google_search_tool],
+                    "tools": [types.Tool(google_search=types.GoogleSearch())],
                     "temperature": 0.1 if task.get("search_type") == "targeted" else 0.4,
                 },
             )
@@ -791,6 +827,7 @@ class HybridLiteratureAgent:
                                 "title": hit["title"],
                                 "year": hit.get("year") or 2024,
                                 "reason": f"Targeted Semantic Scholar match for {task['focus']}",
+                                "record": hit,
                             }
                         )
 
@@ -805,6 +842,7 @@ class HybridLiteratureAgent:
                                 "title": title,
                                 "year": hit.get("year") or 2024,
                                 "reason": f"Semantic Scholar match for query: {q}",
+                                "record": hit,
                             }
                         )
             if len(candidates) < 4 and use_arxiv:
@@ -841,7 +879,8 @@ class HybridLiteratureAgent:
                                 }
                             )
                 for q in queries[:2]:
-                    for hit in multi_keyword_search(q, limit=6, cutoff_date=cutoff_date, sources=extra, per_source=5):
+                    for hit in multi_keyword_search(q, limit=6, cutoff_date=cutoff_date, sources=extra, per_source=5,
+                                                    require_abstract=False):
                         title = (hit.get("title") or "").strip()
                         if title and title.lower() not in seen_titles:
                             seen_titles.add(title.lower())
@@ -885,7 +924,7 @@ class HybridLiteratureAgent:
             if self.venue_profile
             else "Generate the LaTeX for Introduction and Related Work sections."
         )
-        user_prompt = task + "\n\n" + json.dumps(context_payload)
+        user_prompt = task + "\n\n" + prompt_json(context_payload)
         write_model = resolve_task_model(self.model_name, "literature_write")
         self._safe_print(f"    -> Synthesizing Intro & Related Work using model: {write_model}")
         response_dict = call_llm_with_text_prompt(
@@ -940,10 +979,11 @@ class HybridLiteratureAgent:
         for p in papers:
             base_key = p.citation_key
             unique_key = base_key
-            suffix = "a"
+            repeats = 0
             while unique_key in seen_keys:
+                repeats += 1  # a ... z, then 27, 28, ...
+                suffix = chr(ord("a") + repeats - 1) if repeats <= 26 else str(repeats)
                 unique_key = f"{base_key}{suffix}"
-                suffix = chr(ord(suffix) + 1)
             p.citation_key = unique_key
             seen_keys.add(unique_key)
 
@@ -1011,9 +1051,9 @@ class HybridLiteratureAgent:
         with open(f"{self.output_dir}/references.bib", "w", encoding="utf-8") as f:
             f.write(bibtex)
         with open(f"{self.output_dir}/citation_map.json", "w", encoding="utf-8") as f:
-            json.dump(citation_map, f, indent=4)
+            f.write(prompt_json(citation_map, indent=4))
         with open(outline_path, "w", encoding="utf-8") as f:
-            json.dump(outline, f, indent=4)
+            f.write(prompt_json(outline, indent=4))
         # Sidecar next to references.bib (DOIs/URLs stay out of the .bib: some
         # .bst styles print them raw and "_" would break LaTeX). Without fresh
         # metadata an older sidecar in this folder is removed, never kept.
@@ -1044,4 +1084,6 @@ class HybridLiteratureAgent:
         return loaded
 
     def _normalize_title(self, title):
-        return re.sub(r"[^a-z0-9]", "", title.lower())
+        # Letters of every script: with a-z only, all Chinese titles had the same
+        # (empty) key and only the first of them was kept.
+        return re.sub(r"[\W_]+", "", title.casefold())

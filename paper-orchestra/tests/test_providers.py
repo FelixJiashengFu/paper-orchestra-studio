@@ -37,6 +37,7 @@ class FakeLLM(BaseHTTPRequestHandler):
     reply_text = '```json\n{"ok": true}\n```'
     model_caps = {}  # Models API: model id -> max_tokens (others answer 404)
     max_tokens_limit = None  # Messages API: 400 above this max_tokens, like a lower-cap model
+    fail_status = None  # every POST answers with this HTTP status
 
     def log_message(self, *a):
         pass
@@ -54,6 +55,10 @@ class FakeLLM(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeLLM.requests_seen.append({"path": self.path, "body": body, "headers": dict(self.headers)})
+        if FakeLLM.fail_status:
+            self._send(FakeLLM.fail_status, {"error": {
+                "code": FakeLLM.fail_status, "message": "refused", "status": "REFUSED"}})
+            return
         if self.path.endswith("/chat/completions"):
             content = body["messages"][-1]["content"]
             if FakeLLM.reject_images and isinstance(content, list) and any(
@@ -169,6 +174,7 @@ class ProviderTests(unittest.TestCase):
         FakeLLM.reply_text = '```json\n{"ok": true}\n```'
         FakeLLM.model_caps = {}
         FakeLLM.max_tokens_limit = None
+        FakeLLM.fail_status = None
         import utils.anthropic_utils as A
         A._output_caps.clear()
         import utils.providers as P
@@ -243,6 +249,47 @@ class ProviderTests(unittest.TestCase):
         os.environ["GEMINI_BASE_URL"] = ""
         os.environ["GOOGLE_GENAI_API_VERSION"] = "v1"
         self.assertIn("/v1/models/", self._gemini_urls(spec)[0])
+
+    def test_gemini_requests_have_a_timeout(self):
+        # The SDK's default is none at all: a stalled connection held the run forever.
+        import google.genai._api_client as GA
+        import utils.providers as P
+        os.environ["GEMINI_API_KEY"] = "AIza-test-gemini-key"
+        seen = []
+
+        def fake_request(client_self, http_request, *args, **kwargs):
+            seen.append(http_request.timeout)
+            raise RuntimeError("stop before the network")
+
+        with mock.patch.object(GA.BaseApiClient, "_request", fake_request), self.assertRaises(RuntimeError):
+            P.get_client(P.get_provider("gemini")).models.generate_content(model="gemini-3.8-flash", contents="ping")
+        self.assertEqual(seen, [600.0])
+
+    def test_errors_that_repeat_are_not_retried(self):
+        # An unknown model or an empty balance cost five requests and 35 s of
+        # waiting per call, times three attempts per pipeline stage.
+        self.write_providers({"providers": [
+            {"name": "relay", "type": "openai", "base_url": self.base, "api_key": "k"},
+            {"name": "gproxy", "type": "gemini", "base_url": f"http://127.0.0.1:{self.port}", "api_key": "k"}]})
+        from utils.llm_backend_utils import call_llm_with_text_prompt
+        for ref, statuses in (("relay:some-model", (400, 402, 404, 413, 422)), ("gproxy:gemini-x", (400, 401, 403, 404))):
+            for status in statuses:
+                with self.subTest(ref=ref, status=status), mock.patch("time.sleep") as sleep:
+                    FakeLLM.requests_seen.clear()
+                    FakeLLM.fail_status = status
+                    with self.assertRaises(Exception):
+                        call_llm_with_text_prompt("hi", ref)
+                    self.assertEqual(len(FakeLLM.requests_seen), 1)
+                    sleep.assert_not_called()
+
+    def test_a_busy_server_is_still_retried(self):
+        self.write_providers({"providers": [
+            {"name": "gproxy", "type": "gemini", "base_url": f"http://127.0.0.1:{self.port}", "api_key": "k"}]})
+        from utils.llm_backend_utils import call_llm_with_text_prompt
+        FakeLLM.fail_status = 503
+        with mock.patch("time.sleep"), self.assertRaises(Exception):
+            call_llm_with_text_prompt("hi", "gproxy:gemini-x")
+        self.assertEqual(len(FakeLLM.requests_seen), 5)
 
     def test_vertex_clients_keep_the_sdk_api_version(self):
         import utils.providers as P

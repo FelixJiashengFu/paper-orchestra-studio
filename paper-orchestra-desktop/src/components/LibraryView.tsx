@@ -17,6 +17,8 @@ import {
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { confirmAction } from "../confirmAction";
+import { dropDraft, hasDraft, keepDraft, readDraft, type LibraryDraft } from "../libraryDrafts";
 import type { KnowledgeGraph, KnowledgeGraphNode, LibraryItem } from "../types";
 import { DocumentArtifactView } from "./DocumentArtifactView";
 import { ReferenceExchange } from "./ReferenceExchange";
@@ -45,8 +47,7 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
   const [editingNotes, setEditingNotes] = useState<boolean>(false);
   const [exportText, setExportText] = useState<{ format: "gb7714" | "bibtex" | ExportFormat; text: string } | null>(null);
 
-  const [notesDraft, setNotesDraft] = useState("");
-  const [folderDraft, setFolderDraft] = useState("默认文献夹");
+  const [draft, setDraft] = useState<LibraryDraft>(() => readDraft(null));
 
   async function refresh() {
     setLoading(true);
@@ -72,9 +73,15 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
   );
 
   useEffect(() => {
-    setNotesDraft(selectedItem?.aiNotes || "");
-    setFolderDraft(selectedItem?.folder || "默认文献夹");
-  }, [selectedItem?.id]);
+    setDraft(readDraft(selectedItem));
+  }, [selectedItem]);
+
+  function editDraft(patch: Partial<LibraryDraft>) {
+    if (!selectedItem) return;
+    const next = { ...draft, ...patch };
+    keepDraft(selectedItem, next);
+    setDraft(next);
+  }
 
   const folders = useMemo(() => {
     const s = new Set<string>();
@@ -100,6 +107,15 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
   useEffect(() => {
     setExportText(null);
   }, [filteredItems]);
+
+  async function addHit(hit: Partial<LibraryItem>) {
+    try {
+      await savePartialItem(hit);
+      onToast(`已入库：${hit.title}`);
+    } catch (e) {
+      onToast(`入库失败：${e}`, true);
+    }
+  }
 
   async function savePartialItem(raw: Partial<LibraryItem>, customFolder?: string) {
     const saved = await api.saveLibraryItem({
@@ -203,28 +219,45 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
 
   async function handleSaveEdits() {
     if (!selectedItem) return;
-    await api.saveLibraryItem({
-      id: selectedItem.id,
-      projectId: selectedItem.projectId,
-      folder: folderDraft.trim() || "默认文献夹",
-      title: selectedItem.title,
-      authors: selectedItem.authors,
-      year: selectedItem.year,
-      venue: selectedItem.venue,
-      doi: selectedItem.doi,
-      arxivId: selectedItem.arxivId,
-      url: selectedItem.url,
-      pdfPath: selectedItem.pdfPath,
-      bibtex: selectedItem.bibtex,
-      gb7714: selectedItem.gb7714,
-      abstractText: selectedItem.abstractText,
-      aiNotes: notesDraft,
-      keyClaims: selectedItem.keyClaims,
-      tags: selectedItem.tags,
-      readStatus: selectedItem.readStatus,
-    });
-    await refresh();
-    onToast("已保存文献笔记与分组");
+    try {
+      await api.saveLibraryItem({
+        id: selectedItem.id,
+        projectId: selectedItem.projectId,
+        folder: draft.folder.trim() || "默认文献夹",
+        title: selectedItem.title,
+        authors: selectedItem.authors,
+        year: selectedItem.year,
+        venue: selectedItem.venue,
+        doi: selectedItem.doi,
+        arxivId: selectedItem.arxivId,
+        url: selectedItem.url,
+        pdfPath: selectedItem.pdfPath,
+        bibtex: selectedItem.bibtex,
+        gb7714: selectedItem.gb7714,
+        abstractText: selectedItem.abstractText,
+        aiNotes: draft.notes,
+        keyClaims: selectedItem.keyClaims,
+        tags: selectedItem.tags,
+        readStatus: selectedItem.readStatus,
+      });
+      dropDraft(selectedItem.id, draft);
+      await refresh();
+      onToast("已保存文献笔记与分组");
+    } catch (e) {
+      onToast(`保存笔记失败，修改还在编辑框里：${e}`, true);
+    }
+  }
+
+  async function handleDelete(item: LibraryItem) {
+    if (!(await confirmAction(`从文献库移除「${item.title}」？精读笔记会一并删除，不能撤销。原 PDF 会保留。`))) return;
+    try {
+      await api.deleteLibraryItem(item.id);
+      dropDraft(item.id);
+      await refresh();
+      onToast("已从文献库移除");
+    } catch (e) {
+      onToast(`移除文献失败：${e}`, true);
+    }
   }
 
   const graphPositions = useMemo(() => {
@@ -255,6 +288,7 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
               className="input"
               style={{ flex: 1 }}
               value={onlineQuery}
+              aria-label="在线检索关键词"
               onChange={(e) => setOnlineQuery(e.target.value)}
               placeholder="输入关键词在线检索（自动双语扩词并查询 8 大学术源）…"
               onKeyDown={(e) => e.key === "Enter" && void handleSearchOnline()}
@@ -268,6 +302,7 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
               className="input st-mono"
               style={{ width: 170 }}
               value={doiInput}
+              aria-label="DOI"
               onChange={(e) => setDoiInput(e.target.value)}
               placeholder="粘贴 DOI (10.xxxx/...)"
             />
@@ -317,10 +352,7 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={async () => {
-                    await savePartialItem(h);
-                    onToast(`已入库：${h.title}`);
-                  }}
+                  onClick={() => void addHit(h)}
                 >
                   加入文献库
                 </button>
@@ -491,6 +523,7 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
             <input
               className="input"
               value={searchText}
+              aria-label="筛选库内文献"
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="筛选库内文献…"
             />
@@ -569,11 +602,9 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    onClick={async () => {
-                      await api.deleteLibraryItem(selectedItem.id);
-                      await refresh();
-                      onToast("已从文献库移除");
-                    }}
+                    aria-label={`移除 ${selectedItem.title}`}
+                    title="从文献库移除"
+                    onClick={() => void handleDelete(selectedItem)}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -630,27 +661,27 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
 
                 <div style={{ display: "grid", gridTemplateColumns: "180px auto", gap: 8, alignItems: "end" }}>
                   <div className="field">
-                    <label>所属文献夹</label>
-                    <input className="input" value={folderDraft} onChange={(e) => setFolderDraft(e.target.value)} />
+                    <label htmlFor="library-folder">所属文献夹</label>
+                    <input id="library-folder" className="input" value={draft.folder} onChange={(e) => editDraft({ folder: e.target.value })} />
                   </div>
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleSaveEdits()}>
-                    <Check size={12} /> 保存笔记与分组
+                    <Check size={12} /> 保存笔记与分组{hasDraft(selectedItem.id) && "（有未保存的修改）"}
                   </button>
                 </div>
                 <div className="stack">
                   <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                    <label style={{ fontSize: "var(--fs-sm)", fontWeight: 500 }}>精读笔记与结构化报告</label>
+                    <label htmlFor="library-notes" style={{ fontSize: "var(--fs-sm)", fontWeight: 500 }}>精读笔记与结构化报告</label>
                     <button
                       type="button"
                       className="btn btn-sm"
                       onClick={() => setEditingNotes((v) => !v)}
                     >
-                      {editingNotes || !notesDraft.trim() ? "切换 Artifacts 排版阅读" : "编辑笔记源码"}
+                      {editingNotes || !draft.notes.trim() ? "切换 Artifacts 排版阅读" : "编辑笔记源码"}
                     </button>
                   </div>
-                  {!editingNotes && notesDraft.trim() ? (
+                  {!editingNotes && draft.notes.trim() ? (
                     <DocumentArtifactView
-                      content={notesDraft}
+                      content={draft.notes}
                       title={selectedItem.title}
                       defaultFilename={`${selectedItem.title}_精读笔记`}
                       maxHeight={420}
@@ -658,10 +689,11 @@ export function LibraryView({ activeProjectId, onToast }: LibraryViewProps) {
                     />
                   ) : (
                     <textarea
+                      id="library-notes"
                       className="textarea"
                       rows={6}
-                      value={notesDraft}
-                      onChange={(e) => setNotesDraft(e.target.value)}
+                      value={draft.notes}
+                      onChange={(e) => editDraft({ notes: e.target.value })}
                     />
                   )}
                 </div>

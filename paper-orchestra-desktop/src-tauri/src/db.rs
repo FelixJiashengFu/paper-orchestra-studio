@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chrono::Utc;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use uuid::Uuid;
 
 use crate::env_config::{
@@ -25,7 +25,47 @@ pub fn now_iso() -> String {
     Utc::now().to_rfc3339()
 }
 
+/// A transaction that reads before it writes. It takes the write lock at the
+/// start, where SQLite waits up to `busy_timeout` for another program (the MCP
+/// server); a lock needed halfway through fails with "database is locked".
+/// https://www.sqlite.org/lang_transaction.html
+pub fn write_transaction(conn: &Connection) -> Result<Transaction<'_>, String> {
+    Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(|e| e.to_string())
+}
+
+/// Whether this is the only running copy of the app. Kept while it runs.
+pub struct Instance {
+    pub is_only: bool,
+    _lock: Option<fs::File>,
+}
+
+/// Windows starts a second copy on every double-click. That one must not take
+/// the first one's running paper for a leftover of a crash.
+pub fn claim_instance(data_dir: &Path) -> Instance {
+    let lock = fs::create_dir_all(data_dir)
+        .and_then(|_| {
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(data_dir.join("studio.lock"))
+        })
+        .ok();
+    // On a disk without file locks the app counts as alone, as it always did.
+    let taken = lock
+        .as_ref()
+        .is_some_and(|f| matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock)));
+    Instance { is_only: !taken, _lock: lock }
+}
+
+#[cfg(test)]
 pub fn init_db(db_path: &Path) -> Result<Connection, String> {
+    open_db(db_path, true)
+}
+
+/// Opens the database and brings its schema up to date. The only copy of the
+/// app also closes the runs that a crash or a quit left "running".
+pub fn open_db(db_path: &Path, only_instance: bool) -> Result<Connection, String> {
     if let Some(parent) = db_path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create SQLite directory: {e}"))?;
@@ -162,16 +202,17 @@ pub fn init_db(db_path: &Path) -> Result<Connection, String> {
     crate::drafts::init_history(&conn)?;
 
     // MCP supervises its own runs, independently of the desktop process.
-    let now = now_iso();
-    conn.execute(
-        "UPDATE runs
-         SET status = 'cancelled',
-             finished_at = COALESCE(finished_at, ?1),
-             error_message = COALESCE(error_message, 'Application closed while run was active')
-         WHERE status = 'running' AND id NOT IN (SELECT run_id FROM mcp_run_attempts)",
-        params![now],
-    )
-    .map_err(|e| format!("Failed to clean up interrupted runs: {e}"))?;
+    if only_instance {
+        conn.execute(
+            "UPDATE runs
+             SET status = 'cancelled',
+                 finished_at = COALESCE(finished_at, ?1),
+                 error_message = COALESCE(error_message, 'Application closed while run was active')
+             WHERE status = 'running' AND id NOT IN (SELECT run_id FROM mcp_run_attempts)",
+            params![now_iso()],
+        )
+        .map_err(|e| format!("Failed to clean up interrupted runs: {e}"))?;
+    }
 
     // Seed default settings if absent.
     let default_repo = default_paper_orchestra_dir();
@@ -461,7 +502,7 @@ pub fn create_project(conn: &Connection, title: &str, template_name: &str) -> Re
 
 pub fn save_project(conn: &Connection, input: &SaveProjectInput) -> Result<Project, String> {
     // The revision check, text checkpoint and caption edits must succeed together.
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let tx = write_transaction(conn)?;
     let before = get_project(&tx, &input.id)?;
     let now = now_iso();
     let affected = tx
@@ -1039,7 +1080,7 @@ pub fn import_library_items(
     if items.is_empty() || items.len() > 500 {
         return Err("请一次导入 1 至 500 条文献。".into());
     }
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let tx = write_transaction(conn)?;
     let mut ids = Vec::with_capacity(items.len());
     for item in items {
         if item.id.is_some() || !item.pdf_path.is_empty() {
@@ -1538,6 +1579,71 @@ mod tests {
         let saved = list_library_items(&conn).unwrap();
         assert_eq!(saved.len(), 2);
         assert!(saved.iter().any(|item| item.id == ids[0] && item.title == "甲"));
+        drop(conn);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_second_copy_of_the_app_leaves_the_running_paper_alone() {
+        let dir = std::env::temp_dir().join(format!("po_instance_{}", Uuid::new_v4()));
+        let path = dir.join("studio.db");
+        let first = claim_instance(&dir);
+        assert!(first.is_only);
+        let conn = open_db(&path, first.is_only).unwrap();
+        let project = create_project(&conn, "Paper", "acl").unwrap();
+        conn.execute(
+            "INSERT INTO runs(id,project_id,status,current_stage,template_name,writer_model,
+             reflection_model,run_dir,started_at) VALUES ('a',?1,'running','writing','acl','auto','auto','out','now')",
+            [&project.id],
+        ).unwrap();
+
+        let second = claim_instance(&dir);
+        assert!(!second.is_only);
+        let other = open_db(&path, second.is_only).unwrap();
+        assert_eq!(get_run(&other, "a").unwrap().status, "running");
+
+        // Both closed: the next start finds a run nobody is working on.
+        drop((first, second, conn, other));
+        let next = claim_instance(&dir);
+        assert!(next.is_only);
+        let conn = open_db(&path, next.is_only).unwrap();
+        assert_eq!(get_run(&conn, "a").unwrap().status, "cancelled");
+        drop((next, conn));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The MCP server writes to the same file. A save that starts while it
+    /// holds the write lock must wait its turn, not fail with "locked".
+    #[test]
+    fn saves_wait_for_another_program_writing_to_the_database() {
+        let path = temp_db_path("concurrent_writer");
+        let mut conn = init_db(&path).unwrap();
+        let project = create_project(&conn, "Draft", "acl").unwrap();
+        let mut input: SaveProjectInput =
+            serde_json::from_value(serde_json::to_value(&project).unwrap()).unwrap();
+        input.idea_markdown = "typed while another program writes".into();
+        input.expected_updated_at = Some(project.updated_at.clone());
+
+        let while_locked = |action: &mut dyn FnMut()| {
+            let other = Connection::open(&path).unwrap();
+            other.execute_batch(
+                "BEGIN IMMEDIATE; INSERT OR REPLACE INTO app_settings VALUES ('other', '1', 'now');"
+            ).unwrap();
+            let writer = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                other.execute_batch("COMMIT").unwrap();
+            });
+            action();
+            writer.join().unwrap();
+        };
+        while_locked(&mut || {
+            let saved = save_project(&conn, &input).expect("the save waits");
+            assert_eq!(saved.idea_markdown, input.idea_markdown);
+        });
+        while_locked(&mut || {
+            let item = SaveLibraryItemInput { title: "A".into(), ..Default::default() };
+            import_library_items(&mut conn, &[item]).expect("the import waits");
+        });
         drop(conn);
         let _ = fs::remove_file(path);
     }

@@ -1,6 +1,6 @@
-# PaperOrchestra Studio 0.4.0
+# PaperOrchestra Studio 0.5.0
 
-这是 [PaperOrchestra](../paper-orchestra/README.md) 的 Windows 与 macOS 桌面工作台。可以先在本机新建论文并整理材料，生成前再选择模型。使用后端 1.7.0 可在启动前检查模型配置。
+这是 [PaperOrchestra](../paper-orchestra/README.md) 的 Windows 与 macOS 桌面工作台。可以先在本机新建论文并整理材料，生成前再选择模型。使用后端 1.8.0 可在启动前检查模型配置。
 
 [写作与恢复指南](../docs/WRITING_1.7.md) · [English guide](../docs/WRITING_1.7.en.md)
 
@@ -430,8 +430,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 
 | 文件 | 位置 |
 |---|---|
-| 安装程序（推荐） | `src-tauri\target\release\bundle\nsis\PaperOrchestra Studio_0.4.0_x64-setup.exe` |
-| MSI 安装包 | `src-tauri\target\release\bundle\msi\PaperOrchestra Studio_0.4.0_x64_en-US.msi` |
+| 安装程序（推荐） | `src-tauri\target\release\bundle\nsis\PaperOrchestra Studio_0.5.0_x64-setup.exe` |
+| MSI 安装包 | `src-tauri\target\release\bundle\msi\PaperOrchestra Studio_0.5.0_x64_en-US.msi` |
 | 免安装 exe | `src-tauri\target\release\` 下的 `.exe`（需要电脑上有 WebView2） |
 
 **创建桌面快捷方式：**
@@ -457,7 +457,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 **产物位置：**
 
 - 应用：`src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app`
-- 安装镜像（`PO_MAC_DMG=1` 时）：`src-tauri/target/release/bundle/dmg/PaperOrchestra Studio_0.4.0_<架构>.dmg`
+- 安装镜像（`PO_MAC_DMG=1` 时）：`src-tauri/target/release/bundle/dmg/PaperOrchestra Studio_0.5.0_<架构>.dmg`
 - 通用版在 `src-tauri/target/universal-apple-darwin/release/bundle/` 下。
 
 安装：`ditto "src-tauri/target/release/bundle/macos/PaperOrchestra Studio.app" "/Applications/PaperOrchestra Studio.app"`，
@@ -552,7 +552,7 @@ macOS 为 `~/Library/Application Support/com.paperorchestra.studio/paper_orchest
 ## 相关文档
 
 - [模型与文献源参考（命令行用户）](../paper-orchestra/docs/PROVIDERS_zh.md)
-- [1.7.0 更新说明](../docs/releases/v1.7.0.md)
+- [1.8.0 更新说明](../docs/releases/v1.8.0.md)
 - [PaperOrchestra 原版 README（英文）](../paper-orchestra/README.md)
 
 ---

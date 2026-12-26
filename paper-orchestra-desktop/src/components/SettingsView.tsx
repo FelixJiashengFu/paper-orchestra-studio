@@ -65,7 +65,8 @@ import type { Jump } from "../writing/MaterialEditor";
 interface SettingsViewProps {
   onPending: (pending: boolean) => void;
   jump?: Jump;
-  onEnvUpdated: () => Promise<void>;
+  /** `status`: the check this page just ran, so the app does not run it again. */
+  onEnvUpdated: (status: EnvironmentStatus) => Promise<void>;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -506,13 +507,15 @@ export function SettingsView({ onEnvUpdated, onToast, jump, onPending }: Setting
     return () => cancelAnimationFrame(frame);
   }, [settings, jump]);
 
-  function applyLoadedEnv(raw: EnvSecretsConfig, keepOrderFrom?: ScholarSourceId[]) {
+  /** `shown`: what the page keeps showing when it holds edits newer than the files. */
+  function applyLoadedEnv(raw: EnvSecretsConfig, keepOrderFrom?: ScholarSourceId[], shown?: EnvSecretsConfig) {
     const full = normalizeEnv(raw);
-    const { claimed, rows: freeRows } = splitExtra(full.extraEnv);
+    const page = shown ?? full;
+    const { claimed, rows: freeRows } = splitExtra(page.extraEnv);
     setSavedEnv(full);
-    setEnvCfg({ ...full, extraEnv: claimed });
+    setEnvCfg({ ...page, extraEnv: claimed });
     setRows(freeRows);
-    const enabled = parseScholarSources(full.scholarSources);
+    const enabled = parseScholarSources(page.scholarSources);
     setScholarOrder((prev) => {
       const base = keepOrderFrom ?? prev;
       const kept = base.filter((id) => enabled.includes(id));
@@ -551,6 +554,8 @@ export function SettingsView({ onEnvUpdated, onToast, jump, onPending }: Setting
     () => composeEnv(envCfg, rows, savedEnv.extraEnv),
     [envCfg, rows, savedEnv]
   );
+  const composedNow = useRef(composed);
+  composedNow.current = composed;
 
   const changes = useMemo(() => {
     const out = diffFlat(flattenEnv(composed), flattenEnv(savedEnv));
@@ -766,7 +771,7 @@ export function SettingsView({ onEnvUpdated, onToast, jump, onPending }: Setting
         outputRootDir: settings.outputRootDir,
       });
       const appNow = savedApp ?? settings;
-      setSettings(appNow);
+      setSettings((current) => (current === settings ? appNow : current));
       setSavedSettings(appNow);
 
       // Re-read the files (from the new repo dir, if it changed) and apply only
@@ -776,17 +781,21 @@ export function SettingsView({ onEnvUpdated, onToast, jump, onPending }: Setting
       const envEdited = diffFlat(flattenEnv(next), flattenEnv(fresh)).length > 0;
       if (envEdited) await api.saveEnvConfig(next);
 
-      const nextStatus = await api.checkEnvironment();
-      setStatus(nextStatus);
-      await onEnvUpdated();
       let reread: EnvSecretsConfig = next;
       try {
         reread = await api.getEnvConfig();
       } catch {
         // keep what we sent
       }
-      applyLoadedEnv(reread, scholarOrder);
+      // Before the environment check, which takes seconds: what is typed
+      // meanwhile is a new edit and must not be replaced by this read.
+      const typed = composedNow.current;
+      applyLoadedEnv(reread, scholarOrder, typed === composed ? undefined : rebaseEnv(typed, composed, reread));
       setJsonUndo(null);
+
+      const nextStatus = await api.checkEnvironment();
+      setStatus(nextStatus);
+      await onEnvUpdated(nextStatus);
 
       if (nextStatus.providersJsonError) {
         onToast(`已保存，但 providers.json 有误：${nextStatus.providersJsonError}`, true);
@@ -807,7 +816,7 @@ export function SettingsView({ onEnvUpdated, onToast, jump, onPending }: Setting
     try {
       const st = await api.checkEnvironment();
       setStatus(st);
-      await onEnvUpdated();
+      await onEnvUpdated(st);
     } catch (err) {
       onToast(`环境检测失败：${err}`, true);
     } finally {

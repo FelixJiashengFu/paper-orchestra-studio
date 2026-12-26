@@ -26,13 +26,13 @@ use crate::runner;
 use crate::skills_store;
 use crate::ssh_hosts;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_settings(state: State<'_, DbState>) -> Result<AppSettings, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::get_settings(&conn, &state.db_path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_settings(
     state: State<'_, DbState>,
     input: UpdateAppSettingsInput,
@@ -41,7 +41,7 @@ pub fn update_settings(
     db::update_settings(&conn, &state.db_path, &input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_env_config(state: State<'_, DbState>) -> Result<EnvSecretsConfig, String> {
     let repo_dir = {
         let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
@@ -50,7 +50,7 @@ pub fn get_env_config(state: State<'_, DbState>) -> Result<EnvSecretsConfig, Str
     env_config::read_env_config(&repo_dir)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_env_config(
     state: State<'_, DbState>,
     config: EnvSecretsConfig,
@@ -141,19 +141,19 @@ pub async fn check_connections(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_projects(state: State<'_, DbState>) -> Result<Vec<ProjectSummary>, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::list_projects(&conn)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_project(state: State<'_, DbState>, id: String) -> Result<Project, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::get_project(&conn, &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_project(
     state: State<'_, DbState>,
     title: String,
@@ -163,26 +163,26 @@ pub fn create_project(
     db::create_project(&conn, &title, &template_name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_project(state: State<'_, DbState>, input: SaveProjectInput) -> Result<Project, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::save_project(&conn, &input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_project(state: State<'_, DbState>, id: String) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::delete_project(&conn, &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_cvpr_example(state: State<'_, DbState>) -> Result<Project, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     let settings = db::get_settings(&conn, &state.db_path)?;
     db::import_cvpr_example(&conn, &settings.paper_orchestra_dir)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_project_figure(
     state: State<'_, DbState>,
     input: AddProjectFigureInput,
@@ -191,7 +191,7 @@ pub fn add_project_figure(
     db::add_project_figure(&conn, &input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_project_figure_caption(
     state: State<'_, DbState>,
     figure_id: String,
@@ -201,7 +201,7 @@ pub fn update_project_figure_caption(
     db::update_project_figure_caption(&conn, &figure_id, &caption)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_project_figure(
     state: State<'_, DbState>,
     figure_id: String,
@@ -220,19 +220,19 @@ pub async fn stop_run(app: AppHandle, run_id: String) -> Result<(), String> {
     runner::stop_run(app, run_id).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_runs(state: State<'_, DbState>, project_id: String) -> Result<Vec<RunRecord>, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::list_runs(&conn, &project_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_run(state: State<'_, DbState>, run_id: String) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::delete_run(&conn, &run_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run_logs(
     state: State<'_, DbState>,
     run_id: String,
@@ -243,7 +243,7 @@ pub fn get_run_logs(
     db::get_run_logs(&conn, &run_id, after_id, limit)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_log_page(
     state: State<'_, DbState>,
     run_id: String,
@@ -253,12 +253,12 @@ pub fn get_log_page(
     db::log_page(&conn, &run_id, before_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_run_artifacts_summary(run_dir: String) -> Result<RunArtifactsSummary, String> {
     artifacts::get_run_artifacts_summary(&run_dir)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_run_text_artifact(run_dir: String, relative_path: String) -> Result<String, String> {
     artifacts::read_run_text_artifact(&run_dir, &relative_path)
 }
@@ -289,12 +289,19 @@ pub async fn export_run_latex(run_dir: String, dest_path: String) -> Result<Stri
         .map_err(|e| format!("导出任务异常结束：{e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_file_base64(file_path: String) -> Result<String, String> {
     artifacts::read_file_as_base64(&file_path)
 }
 
-#[tauri::command]
+/// Like `read_file_base64`, without the encoding: the page gets the bytes as
+/// an ArrayBuffer instead of a string a third longer that it must decode.
+#[tauri::command(async)]
+pub fn read_file_bytes(file_path: String) -> Result<tauri::ipc::Response, String> {
+    artifacts::read_file(&file_path).map(tauri::ipc::Response::new)
+}
+
+#[tauri::command(async)]
 pub fn open_path_in_system(app: AppHandle, target_path: String) -> Result<(), String> {
     let p = Path::new(&target_path);
     if !p.exists() {
@@ -325,7 +332,7 @@ pub fn open_path_in_system(app: AppHandle, target_path: String) -> Result<(), St
 /// The interpreter path the Python "选择" button should fill in; see
 /// `env_config::prefer_venv_python`. `repo_dir` is the folder typed in the
 /// form, which may not be saved yet.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn resolve_picked_python(picked: String, repo_dir: String) -> String {
     let home = std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
@@ -392,7 +399,7 @@ pub async fn run_submission_tool(
     diagnostics::parse_tool_output(&out.stdout, &out.stderr, "投稿工具")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reveal_path_in_explorer(app: AppHandle, target_path: String) -> Result<(), String> {
     let p = Path::new(&target_path);
     if !p.exists() {
@@ -812,13 +819,13 @@ pub async fn run_custom_skill(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_library_items(state: State<'_, DbState>) -> Result<Vec<LibraryItem>, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::list_library_items(&conn)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_library_item(
     state: State<'_, DbState>,
     input: SaveLibraryItemInput,
@@ -875,6 +882,28 @@ fn write_reference_export(path: &Path, ext: &str, text: &str) -> Result<(), Stri
     Ok(())
 }
 
+/// A plain `#[tauri::command]` runs on the window's main thread, which freezes
+/// while a file is read from a sleeping disk or the database is busy.
+#[test]
+fn no_command_works_on_the_main_thread() {
+    let sources = [
+        include_str!("commands.rs"),
+        include_str!("drafts.rs"),
+        include_str!("runner.rs"),
+        include_str!("runner/review.rs"),
+    ];
+    let mut seen = 0;
+    for item in sources.iter().flat_map(|s| s.split("\n#[tauri::command]").skip(1)) {
+        let Some(signature) = item.lines().find(|l| l.starts_with("pub ")) else { continue };
+        seen += 1;
+        assert!(
+            signature.starts_with("pub async fn") || signature.contains("validate_providers_json"),
+            "use #[tauri::command(async)]: {signature}"
+        );
+    }
+    assert!(seen > 20, "{seen}");
+}
+
 #[test]
 fn reference_export_writes_utf8_to_new_files_only() {
     let path = std::env::temp_dir().join(format!("{}.ris", Uuid::new_v4()));
@@ -885,7 +914,7 @@ fn reference_export_writes_utf8_to_new_files_only() {
     fs::remove_file(path).unwrap();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_library_item(state: State<'_, DbState>, id: String) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::delete_library_item(&conn, &id)
@@ -939,13 +968,13 @@ pub async fn run_latex_copilot(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_research_memories(state: State<'_, DbState>) -> Result<Vec<ResearchMemory>, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::list_research_memories(&conn)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_research_memory(
     state: State<'_, DbState>,
     input: SaveResearchMemoryInput,
@@ -954,19 +983,19 @@ pub fn save_research_memory(
     db::save_research_memory(&conn, &input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_research_memory(state: State<'_, DbState>, id: String) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::delete_research_memory(&conn, &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_research_preferences(state: State<'_, DbState>) -> Result<ResearchPreferences, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::get_research_preferences(&conn)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_research_preferences(
     state: State<'_, DbState>,
     prefs: ResearchPreferences,
@@ -975,13 +1004,13 @@ pub fn save_research_preferences(
     db::save_research_preferences(&conn, &prefs)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_ssh_hosts(state: State<'_, DbState>) -> Result<Vec<SshHost>, String> {
     let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
     db::list_ssh_hosts(&conn)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_ssh_host(
     app: AppHandle,
     state: State<'_, DbState>,
@@ -1009,10 +1038,13 @@ pub fn save_ssh_host(
     db::save_ssh_host(&conn, &id, &input, &resolved_key_path)
 }
 
-#[tauri::command]
-pub fn delete_ssh_host(state: State<'_, DbState>, id: String) -> Result<(), String> {
-    let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
-    db::delete_ssh_host(&conn, &id)
+#[tauri::command(async)]
+pub fn delete_ssh_host(app: AppHandle, state: State<'_, DbState>, id: String) -> Result<(), String> {
+    {
+        let conn = state.conn.lock().map_err(|e| format!("DB lock poisoned: {e}"))?;
+        db::delete_ssh_host(&conn, &id)?;
+    }
+    ssh_hosts::delete_ssh_private_key(&crate::app_data_dir(&app)?, &id)
 }
 
 #[tauri::command]
@@ -1078,25 +1110,25 @@ pub async fn scp_transfer(
     ssh_hosts::scp_transfer(&host, &direction, &local_path, &remote_path).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_skills(app: AppHandle) -> Result<Vec<SkillEntry>, String> {
     let app_data_dir = crate::app_data_dir(&app)?;
     skills_store::list_skills(&app_data_dir)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_skill(app: AppHandle, input: SaveSkillInput) -> Result<SkillEntry, String> {
     let app_data_dir = crate::app_data_dir(&app)?;
     skills_store::save_skill(&app_data_dir, &input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_skill(app: AppHandle, skill_id: String) -> Result<(), String> {
     let app_data_dir = crate::app_data_dir(&app)?;
     skills_store::delete_skill(&app_data_dir, &skill_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn import_skill_from_file(app: AppHandle, path: String) -> Result<SkillEntry, String> {
     let p = Path::new(&path);
     if !p.is_file() {

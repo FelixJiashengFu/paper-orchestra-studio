@@ -12,14 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
+
 import base64
 import io
 import os
 import re
 import time
-from typing import Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
-from anthropic import Anthropic
 from dotenv import load_dotenv
 
 from utils.gemini_utils import parse_gemini_json_results
@@ -37,6 +38,9 @@ from utils.providers import (  # noqa: E402
     resolve_model,
     vision_error_scope,
 )
+
+if TYPE_CHECKING:  # the SDK is loaded by utils.providers.get_client on first use
+    from anthropic import Anthropic
 
 
 def get_anthropic_client() -> Anthropic:

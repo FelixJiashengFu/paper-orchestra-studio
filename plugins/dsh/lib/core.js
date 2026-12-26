@@ -552,6 +552,8 @@ export class McpStdioBridge {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this._pending.delete(id);
+        // Without this the server works on, and an agent CLI it started keeps using the user's plan.
+        try { this._sendRaw({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "timeout" } }); } catch {}
         reject(new Error(`MCP request "${method}" timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       this._pending.set(id, { resolve, reject, timer });
@@ -629,7 +631,7 @@ export class McpStdioBridge {
         {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "dsh-paper-orchestra-ui", version: "1.7.0" },
+          clientInfo: { name: "dsh-paper-orchestra-ui", version: "1.8.0" },
         },
         startupMs,
       );
@@ -751,7 +753,7 @@ function commandExists(command, exists) {
 /**
  * Format a human-readable diagnostics report for the `/po-status` command.
  */
-export function formatStatusReport({ config, specs, rootDir, mcpServers, exists = existsSync, version = "1.7.0" }) {
+export function formatStatusReport({ config, specs, rootDir, mcpServers, exists = existsSync, version = "1.8.0" }) {
   const cfg = specs.config ?? { ...DEFAULT_CONFIG, ...(config ?? {}) };
   const skills = listBundledSkills(rootDir);
   const pyScript = specs.python.args[0];

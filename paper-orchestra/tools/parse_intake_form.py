@@ -365,6 +365,10 @@ def parse_file(path: str) -> dict:
 
 
 def main(argv: List[str]) -> int:
+    # The caller reads UTF-8; Windows would write the console's code page, or
+    # fail on a character that page does not have.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     if len(argv) != 2:
         print(json.dumps({"error": "用法：parse_intake_form.py <文件>"}, ensure_ascii=False))
         return 1

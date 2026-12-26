@@ -1,6 +1,7 @@
 import { FileImage, ImagePlus, Settings2, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, base64ToBlobUrl, guessImageMime } from "../api";
+import { confirmAction } from "../confirmAction";
 import {
   OFFICIAL_PROVIDERS,
   PRESET_PROVIDERS,
@@ -465,9 +466,10 @@ export function WorkspaceView({
                     className="btn btn-sm ws-fig-delete"
                     aria-label={`删除 ${fig.fileName}`}
                     title="删除"
-                    onClick={() => {
-                      if (window.confirm(`从这个项目移除「${fig.fileName}」和图注？原始文件会保留。`))
-                        void onDeleteFigure(fig.id).catch((error) => onToast(`移除附件失败：${error}`, true));
+                    onClick={async () => {
+                      if (!(await confirmAction(`从这个项目移除「${fig.fileName}」和图注？原始文件会保留。`))) return;
+                      try { await onDeleteFigure(fig.id); }
+                      catch (error) { onToast(`移除附件失败：${error}`, true); }
                     }}
                   >
                     <Trash2 size={13} />

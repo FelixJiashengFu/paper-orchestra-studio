@@ -617,5 +617,49 @@ class PlotWorkerTests(unittest.TestCase):
         self.assertEqual(os.listdir(self.cwd), [])
 
 
+class PlotProcessTests(unittest.TestCase):
+    """run_plot_code: the same worker in a process that can be stopped and holds no keys."""
+
+    CHART = "import matplotlib.pyplot as plt\nplt.figure(figsize=(3, 2))\nplt.plot([1, 3, 2])\n"
+
+    def run_code(self, code, timeout="60", work_dir=None, **env):
+        said = io.StringIO()
+        with mock.patch.dict(os.environ, {"PO_PLOT_TIMEOUT_SEC": timeout, **env}), contextlib.redirect_stdout(said):
+            return pbu.run_plot_code(code, work_dir), said.getvalue()
+
+    def test_gives_the_same_picture_as_in_this_process(self):
+        image, _ = self.run_code(self.CHART)
+        self.assertEqual(image, execute_plot_code_worker(self.CHART))
+
+    def test_an_endless_loop_is_stopped(self):
+        # It used to hold the plot lock, and with it the whole run, forever.
+        started = time.time()
+        image, said = self.run_code("while True:\n    print('x' * 1000)\n", timeout="3")
+        self.assertIsNone(image)
+        self.assertLess(time.time() - started, 30)
+        self.assertIn("no result after 3 s", said)
+        self.assertLess(len(said), 10_000)  # only the end of what it printed
+
+    def test_the_code_sees_no_api_keys(self):
+        code = "import os\nprint(sorted(k + '=' + v for k, v in os.environ.items() if 'plot-test' in v))\n"
+        _, said = self.run_code(code, DEEPSEEK_API_KEY="plot-test-key-12345", MY_RELAY="Bearer plot-test-key-12345",
+                                GITHUB_TOKEN="plot-test-token", PLOT_PLAIN="plot-test-plain")
+        self.assertIn("['PLOT_PLAIN=plot-test-plain']", said)
+
+    def test_errors_reach_the_log_and_files_stay_out_of_the_working_folder(self):
+        before = sorted(os.listdir())
+        image, said = self.run_code("open('stray.csv', 'w').write('x')\n1/0\n")
+        self.assertIsNone(image)
+        self.assertIn("Error executing plot code: division by zero", said)
+        self.assertEqual(sorted(os.listdir()), before)
+
+    def test_code_can_read_the_data_next_to_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "data.txt").write_text("1 3 2")
+            image, said = self.run_code(self.CHART + "plt.plot([int(n) for n in open('data.txt').read().split()])\n",
+                                        work_dir=folder)
+        self.assertIsNotNone(image, said)
+
+
 if __name__ == "__main__":
     unittest.main()

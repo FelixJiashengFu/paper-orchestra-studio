@@ -7,7 +7,7 @@ workbench server's /api/agents endpoints must keep the panel's guards. Needs Nod
     python3 -m unittest discover -s plugins/tests -v
 """
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout  # not the built-in before 3.11
 import hmac
 import http.client
 import json
@@ -263,13 +263,50 @@ class WorkbenchServerTest(unittest.TestCase):
                     try:
                         self.assertTrue(ping_received.wait(5))
                         second = pool.submit(self.req, "GET", "/api/snapshot", headers=jar)
-                        with self.assertRaises(TimeoutError):
+                        with self.assertRaises(FutureTimeout):
                             second.result(timeout=0.15)
                     finally:
                         release_ping.set()
                     snapshots = [json.loads(request.result(timeout=5)[1]) for request in (first, second)]
                     self.assertEqual(snapshots[0], snapshots[1])
                     self.assertTrue(snapshots[0]["status"]["connected"])
+            finally:
+                bridge.shutdown()
+                thread.join()
+
+    def test_studio_is_polled_only_while_a_page_is_open(self):
+        jar = {"Cookie": self.req("POST", "/api/pair", {"token": self.key})[2].split(";", 1)[0]}
+        pings = []
+
+        class StudioBridge(StreamRequestHandler):
+            def handle(self):
+                method = json.loads(self.rfile.readline())["method"]
+                pings.append(method)
+                replies = {"ping": {"connected": True}, "submit": {"jobId": "job-1"}, "list_jobs": [],
+                           "job": {"state": "succeeded", "result": []}}
+                self.wfile.write((json.dumps({"result": replies[method]}) + "\n").encode())
+
+        with ThreadingTCPServer(("127.0.0.1", 0), StudioBridge) as bridge:
+            thread = Thread(target=bridge.serve_forever, daemon=True)
+            thread.start()
+            try:
+                endpoint = Path(self.env["PAPER_ORCHESTRA_STUDIO_DATA_DIR"]) / "codex-bridge.json"
+                endpoint.write_text(json.dumps({"version": 1, "port": bridge.server_address[1], "token": "a" * 64}),
+                                    encoding="utf-8")
+                endpoint.chmod(0o600)
+                time.sleep(4.5)  # one polling interval
+                self.assertEqual(pings, [])
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+                conn.request("GET", "/api/events", headers=jar)
+                events = conn.getresponse()
+                deadline = time.monotonic() + 3  # a page that opens gets fresh data at once, not after an interval
+                while time.monotonic() < deadline:
+                    line = events.fp.readline().decode("utf-8")
+                    if line.startswith("data:") and json.loads(line[5:])["status"]["connected"]:
+                        break
+                else:
+                    self.fail("the page did not get a fresh snapshot")
+                conn.close()
             finally:
                 bridge.shutdown()
                 thread.join()

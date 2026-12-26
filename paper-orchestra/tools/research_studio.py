@@ -45,7 +45,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from utils import usage_tracker  # noqa: E402
-from utils.providers import install_output_redaction  # noqa: E402
+from utils.providers import env_without_secrets, install_output_redaction  # noqa: E402
 
 
 _REAL_STDOUT = sys.stdout
@@ -419,6 +419,7 @@ CRITICAL ENVIRONMENT CONSTRAINTS:
                 proc = subprocess.run(
                     [sys.executable, script_path],
                     cwd=out_dir,
+                    env=env_without_secrets(),
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,

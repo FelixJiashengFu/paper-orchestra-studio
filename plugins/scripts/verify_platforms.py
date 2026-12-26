@@ -26,7 +26,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -455,7 +454,7 @@ def check_pane_mod(baseline: Dict[str, Any]) -> List[Check]:
 
 
 def run(static: bool = False) -> Dict[str, Any]:
-    with tempfile.TemporaryDirectory(prefix="po-verify-", ignore_cleanup_errors=True) as tmp:
+    with P.TempDir(prefix="po-verify-") as tmp:
         data_dir = Path(tmp)
         (data_dir / "verify.env").touch()
         env = dict(os.environ, PAPER_ORCHESTRA_PLUGIN_DATA=tmp, PAPER_ORCHESTRA_DB=str(data_dir / "verify.db"),

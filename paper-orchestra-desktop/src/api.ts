@@ -130,6 +130,9 @@ export const api = {
     invoke<void>("save_pdf_copy", { runDir, destPath }),
   readFileBase64: (filePath: string) =>
     invoke<string>("read_file_base64", { filePath }),
+  /** The file as it is, for large ones: no base64 text to build, send and decode. */
+  readFileBytes: async (filePath: string) =>
+    new Uint8Array(await invoke<ArrayBuffer>("read_file_bytes", { filePath })),
 
   // 「编辑并实时预览」: one run's export source folder (see LiveEditSession).
   // `file` is always relative to that folder.
@@ -410,7 +413,7 @@ export const api = {
     listen<StudioEventPayload>("studio-event", (e) => handler(e.payload)),
 };
 
-export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {

@@ -12,10 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from utils.common_utils import load_md_file
+from utils.common_utils import load_md_file, prompt_json
 from utils.venue_profile import load_venue_profile, venue_note
 from utils.llm_backend_utils import call_llm_with_text_prompt, resolve_task_model
-import json
 
 from methods.prompts.outline_agent import outline_agent_system_prompt
 
@@ -56,6 +55,6 @@ class OutlineAgent:
         json_result = response_dict["parsed_response"]
         if output_filepath is not None:
             with open(output_filepath, "w", encoding="utf-8") as f:
-                json.dump(json_result, f, indent=4)
+                f.write(prompt_json(json_result, indent=4))
                 print(f"outline.json output written to {output_filepath}")
         return json_result

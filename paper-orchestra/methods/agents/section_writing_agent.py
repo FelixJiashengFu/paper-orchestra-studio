@@ -30,6 +30,7 @@ Output:
 """
 
 import json
+import os
 from typing import List, Dict
 
 from methods.prompts.section_writing_agent import section_writing_agent_prompt
@@ -37,8 +38,12 @@ from utils.gemini_utils import parse_gemini_latex_results
 from utils.llm_backend_utils import call_llm_with_images, resolve_task_model
 from utils.venue_profile import load_venue_profile, venue_note
 
-import json
-from typing import List, Dict
+FIGURE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".pdf")
+
+
+def _figure_filename(name: str) -> str:
+    """`name` with ".png" added when it has no image extension (in any case: "Fig1.PNG", "photo.jpeg")."""
+    return name if not name or name.lower().endswith(FIGURE_EXTENSIONS) else name + ".png"
 
 
 class SectionWritingAgent:
@@ -80,6 +85,15 @@ class SectionWritingAgent:
         except (FileNotFoundError, json.JSONDecodeError):
             return {}
 
+    def _load_figures_info(self) -> List[Dict]:
+        """figures/info.json, or without one the images lying in that folder (the
+        command line takes a figures folder and does not ask for an info.json)."""
+        if os.path.exists(self.figures_info_path):
+            return self._read_json(self.figures_info_path)
+        figures_dir = os.path.dirname(self.figures_info_path)
+        names = sorted(os.listdir(figures_dir)) if os.path.isdir(figures_dir) else []
+        return [{"name": n} for n in names if n.lower().endswith(FIGURE_EXTENSIONS)]
+
     def _format_figures_context(self, figures_info: List[Dict]) -> str:
         """
         Parses the specific figures_info.json format.
@@ -91,14 +105,7 @@ class SectionWritingAgent:
 
         context = "### AVAILABLE FIGURES LIST\n"
         for idx, fig in enumerate(figures_info, 1):
-            name = fig.get("name", f"figure_{idx}.jpg")
-            if (
-                name
-                and not name.endswith(".png")
-                and not name.endswith(".jpg")
-                and not name.endswith(".pdf")
-            ):
-                name += ".png"
+            name = _figure_filename(fig.get("name", f"figure_{idx}.jpg"))
             caption = fig.get("caption", "No caption provided.")
 
             context += f"Item {idx}:\n"
@@ -130,41 +137,26 @@ class SectionWritingAgent:
     def run(self, output_path: str) -> str:
         print(f" > Agent {self.__class__.__name__} starting...")
 
-        try:
-            outline_content = self._read_file(self.outline_path)
-            template_content = self._read_file(self.template_path)
-            idea_content = self._read_file(self.idea_path)
-            log_content = self._read_file(self.experimental_log_path)
-            guidelines_content = self._read_file(self.guidelines_path)
+        outline_content = self._read_file(self.outline_path)
+        template_content = self._read_file(self.template_path)
+        idea_content = self._read_file(self.idea_path)
+        log_content = self._read_file(self.experimental_log_path)
+        guidelines_content = self._read_file(self.guidelines_path)
 
-            citation_map = self._read_json(self.citation_map_path)
-            citation_library_content = self._format_citation_library(citation_map)
+        citation_map = self._read_json(self.citation_map_path)
+        citation_library_content = self._format_citation_library(citation_map)
 
-            figures_info = self._read_json(self.figures_info_path)
-            figures_content = self._format_figures_context(figures_info)
+        figures_info = self._load_figures_info()
+        figures_content = self._format_figures_context(figures_info)
 
-            import os
-
-            figures_dir = os.path.dirname(self.figures_info_path)
-            image_paths = []
-            if figures_info:
-                for fig in figures_info:
-                    name = fig.get("name", "")
-                    if name:
-                        if (
-                            not name.endswith(".png")
-                            and not name.endswith(".jpg")
-                            and not name.endswith(".pdf")
-                        ):
-                            name += ".png"
-                        img_path = os.path.join(figures_dir, name)
-                        if os.path.exists(img_path) and not name.endswith(
-                            ".pdf"
-                        ):  # We can only pass raster images, not PDFs, to Vertex Vision
-                            image_paths.append(img_path)
-
-        except Exception as e:
-            return f"Error reading input files: {str(e)}"
+        figures_dir = os.path.dirname(self.figures_info_path)
+        image_paths = []
+        for fig in figures_info or []:
+            name = _figure_filename(fig.get("name", ""))
+            img_path = os.path.join(figures_dir, name)
+            # We can only pass raster images, not PDFs, to Vertex Vision
+            if name and not name.lower().endswith(".pdf") and os.path.exists(img_path):
+                image_paths.append(img_path)
 
         user_prompt = f"""
 Here are the input materials for the paper.
@@ -213,6 +205,13 @@ Here are the input materials for the paper.
             check_parsed_response_not_none=True,
         )
         cleaned_latex = response_dict["parsed_response"]
+        if r"\begin{document}" not in cleaned_latex or r"\end{document}" not in cleaned_latex:
+            # Usually a reply that ran into the model's output limit. LaTeX makes
+            # no PDF of it, so ask again now rather than after a failed compile.
+            raise ValueError(
+                f"The draft from {target_model} is incomplete (no \\begin{{document}} ... \\end{{document}}, "
+                f"{len(cleaned_latex)} characters); the model may have reached its output limit."
+            )
 
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(cleaned_latex)

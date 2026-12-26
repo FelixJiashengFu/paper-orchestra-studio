@@ -15,10 +15,10 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, formatIsoShort } from "../api";
 import { runAdvice, type RunAdvice } from "../writing/runHelp";
-import { formatCad, parseUsageReport } from "../runReports";
+import { formatCad, parsePipelineState, parseUsageReport } from "../runReports";
 import {
   PIPELINE_STAGES,
   templateLabel,
@@ -39,6 +39,8 @@ interface RunsViewProps {
   earlierLogs: number;
   pagingLogs: boolean;
   onEarlierLogs: () => Promise<void>;
+  /** true while the log is not following its end: lines must then stay where they are. */
+  onHoldLogs: (held: boolean) => void;
   onStopRun: (runId: string) => Promise<void>;
   onResumeRun?: (runId: string) => Promise<void>;
   onDeleteRun: (runId: string) => Promise<void>;
@@ -85,6 +87,13 @@ export function StatusBadge({ status }: { status: string }) {
 
 /** Elapsed time of a run; for a running run it counts up to now. */
 export function RunDuration({ run }: { run: RunRecord }) {
+  const [, tick] = useState(0);
+  const counting = run.status === "running" && !run.finishedAt;
+  useEffect(() => {
+    if (!counting) return;
+    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [counting]);
   return <>{formatRunDuration(run)}</>;
 }
 
@@ -204,6 +213,51 @@ function highlight(text: string, q: string): ReactNode {
   return out;
 }
 
+/** Rows are drawn in blocks: a new line re-renders the block it lands in, not the whole log. */
+const LOG_BLOCK = 200;
+
+interface LogBlockProps {
+  rows: LogRow[];
+  query: string;
+  located?: number;
+}
+
+const LogBlock = memo(function LogBlock({ rows, query, located }: LogBlockProps) {
+  return rows.map((row) => {
+    if (row.kind === "break") {
+      const meta = stageMeta(row.stage);
+      return (
+        <div key={row.key} className="rv-break">
+          <span className="rv-ln" />
+          <span className="rv-time" />
+          <span className="rv-break-label">
+            {meta.zh}
+            {meta.en !== meta.zh && <span className="rv-break-en">{meta.en}</span>}
+          </span>
+        </div>
+      );
+    }
+    return (
+      <div key={row.key} className={`rv-line is-${row.tone}${row.n === located ? " is-located" : ""}`}
+        tabIndex={-1} data-log-line={row.n}>
+        <span className="rv-ln">{row.n}</span>
+        <span className="rv-time">{row.time}</span>
+        <span className="rv-text">{highlight(row.entry.line, query)}</span>
+      </div>
+    );
+  });
+}, (a, b) =>
+  a.query === b.query &&
+  a.located === b.located &&
+  a.rows.length === b.rows.length &&
+  a.rows.every((row, i) => sameRow(row, b.rows[i]))
+);
+
+function sameRow(a: LogRow, b: LogRow): boolean {
+  if (a.kind === "break" || b.kind === "break") return a.key === b.key;
+  return a.entry === b.entry && a.n === b.n;
+}
+
 const STAGE_STATE_LABEL = {
   done: "已完成",
   active: "进行中",
@@ -283,6 +337,7 @@ export function RunsView({
   earlierLogs,
   pagingLogs,
   onEarlierLogs,
+  onHoldLogs,
   onStopRun,
   onResumeRun,
   onDeleteRun,
@@ -319,14 +374,14 @@ export function RunsView({
 
   useEffect(() => {
     let cancelled = false;
-    if (!selectedRun) {
+    if (!selectedRun || !showGraph) {
       setPipelineState(null);
       return;
     }
     const readState = async () => {
       try {
         const text = await api.readRunTextArtifact(selectedRun.runDir, "pipeline_state.json");
-        if (!cancelled) setPipelineState(JSON.parse(text) as PipelineState);
+        if (!cancelled) setPipelineState(parsePipelineState(text));
       } catch {
         if (!cancelled) setPipelineState(null);
       }
@@ -342,7 +397,7 @@ export function RunsView({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [selectedRun?.id, selectedRun?.status, selectedRun?.currentStage]);
+  }, [selectedRun?.id, selectedRun?.status, selectedRun?.currentStage, showGraph]);
 
   const advice = useMemo(() => {
     const result = selectedRun && runAdvice(selectedRun, logs);
@@ -357,6 +412,11 @@ export function RunsView({
     setShowGraph(false);
     setIssuesOnly(false);
   }, [selectedRun?.id]);
+
+  useEffect(() => {
+    onHoldLogs(!autoScroll);
+    return () => onHoldLogs(false);
+  }, [autoScroll, onHoldLogs]);
 
   function reveal(line: number) {
     setAutoScroll(false);
@@ -399,7 +459,7 @@ export function RunsView({
 
   // Display rows: each visible line keeps its number in the full log, and a
   // stage marker is inserted wherever the stage changes.
-  const logRows = useMemo(() => {
+  const logBlocks = useMemo(() => {
     const lineNo = new Map<RunLogEntry, number>();
     logs.forEach((l, i) => lineNo.set(l, earlierLogs + i + 1));
     const rows: LogRow[] = [];
@@ -420,7 +480,15 @@ export function RunsView({
         entry,
       });
     });
-    return rows;
+    // By line number, so adding older lines above leaves the other blocks as they are.
+    const blocks: Array<{ id: number; rows: LogRow[] }> = [];
+    for (const row of rows) {
+      const last = blocks[blocks.length - 1];
+      const id = row.kind === "line" ? Math.floor(row.n / LOG_BLOCK) : (last?.id ?? 0);
+      if (last?.id === id) last.rows.push(row);
+      else blocks.push({ id, rows: [row] });
+    }
+    return blocks;
   }, [logs, filteredLogs, earlierLogs]);
 
   function getStageState(stageId: string): "done" | "active" | "pending" {
@@ -868,6 +936,7 @@ export function RunsView({
                 className="rv-console"
                 ref={consoleRef}
                 role="log"
+                aria-live="off"
                 aria-label="运行日志"
                 tabIndex={0}
               >
@@ -882,29 +951,10 @@ export function RunsView({
                     </span>
                   </div>
                 ) : (
-                  logRows.map((row) => {
-                    if (row.kind === "break") {
-                      const meta = stageMeta(row.stage);
-                      return (
-                        <div key={row.key} className="rv-break">
-                          <span className="rv-ln" />
-                          <span className="rv-time" />
-                          <span className="rv-break-label">
-                            {meta.zh}
-                            {meta.en !== meta.zh && <span className="rv-break-en">{meta.en}</span>}
-                          </span>
-                        </div>
-                      );
-                    }
-                    return (
-                      <div key={row.key} className={`rv-line is-${row.tone}${row.n === located ? " is-located" : ""}`}
-                        tabIndex={-1} data-log-line={row.n}>
-                        <span className="rv-ln">{row.n}</span>
-                        <span className="rv-time">{row.time}</span>
-                        <span className="rv-text">{highlight(row.entry.line, query)}</span>
-                      </div>
-                    );
-                  })
+                  logBlocks.map((block) => (
+                    <LogBlock key={block.id} rows={block.rows} query={query}
+                      located={located && Math.floor(located / LOG_BLOCK) === block.id ? located : undefined} />
+                  ))
                 )}
               </div>
 

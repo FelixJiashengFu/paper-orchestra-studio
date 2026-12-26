@@ -294,10 +294,15 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
       setTexContent("");
       return;
     }
+    let cancelled = false;
+    const show = (text: string) => { if (!cancelled) setTexContent(text); };
     api
       .readRunTextArtifact(run.runDir, `latex_writeup/${selectedTex}`)
-      .then(setTexContent)
-      .catch(() => setTexContent(""));
+      .then(show)
+      .catch(() => show(""));
+    return () => {
+      cancelled = true;
+    };
   }, [run?.runDir, selectedTex, texReload]);
 
   if (!run) {
@@ -343,7 +348,7 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
         type="button"
         className="btn btn-sm"
         onClick={() => setLiveEditing(true)}
-        disabled={running || liveEditing}
+        disabled={running}
         title={liveEditTitle}
       >
         <FilePenLine size={13} aria-hidden="true" />

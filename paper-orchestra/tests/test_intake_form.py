@@ -101,6 +101,13 @@ class FileTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("PO", result["error"])
 
+    def test_the_answer_is_utf8_on_any_console(self):
+        with open(self.path("form.md"), "w", encoding="utf-8") as f:
+            f.write("[[PO:idea]]\n中文正文\n[[PO:log]]\n记录\n")
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "parse_intake_form.py"), self.path("form.md")],
+                             capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual(json.loads(out.stdout.decode("utf-8"))["fields"]["ideaMarkdown"], "中文正文")
+
     def test_docx(self):
         w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
         paras = [("", "[[PO:idea]]"), ("Heading2", "Working Title"), ("", "Body text"), ("", "[[PO:cutoff]]"),

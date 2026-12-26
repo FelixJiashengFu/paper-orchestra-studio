@@ -796,7 +796,7 @@ pub fn write_env_config(paper_orchestra_dir: &str, cfg: &EnvSecretsConfig) -> Re
 /// Writes through a temp file in the same directory and renames it over the
 /// target, so a crash never leaves a half-written file. Keeps the target's
 /// permissions and follows a symlinked target.
-fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
     let target = match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => {
             fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())

@@ -4,11 +4,14 @@
 """
 
 import importlib.util
+import io
 import os
 from pathlib import Path
-import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError
+
+from support import TempDir
 
 SERVER = Path(__file__).resolve().parents[1] / "shared" / "mcp_server" / "paper_orchestra_mcp.py"
 
@@ -59,7 +62,7 @@ def load_server(data_dir: str):
 class RevisionToolkitTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.tmp = TempDir()
         root = Path(cls.tmp.name)
         cls.mod, cls.ctx = load_server(str(root / "data"))
         cls.run_dir = root / "run"
@@ -123,6 +126,20 @@ class RevisionToolkitTest(unittest.TestCase):
         self.assertIn("page limit: 11 <= 12", out["passed"])
         self.assertTrue(0 < out["words"] < 200)
 
+    def test_preflight_reads_the_latest_preview_compile(self):
+        run_dir = Path(self.tmp.name) / "pipeline_run"
+        src, preview = run_dir / "content_refinement_workdir", run_dir / ".live_preview" / "content_refinement_workdir"
+        for folder, pages, age in ((src, 8, 60), (preview, 12, 0)):
+            folder.mkdir(parents=True)
+            log = folder / "final_refined_paper.log"
+            log.write_text(f"Output written on final_refined_paper.pdf ({pages} pages, 1 bytes).\n", encoding="utf-8")
+            os.utime(log, (log.stat().st_atime, log.stat().st_mtime - age))
+        (src / "final_refined_paper.tex").write_text(TEX, encoding="utf-8")
+        self.assertEqual(self.call(action="preflight", run_dir=str(run_dir), max_pages=9)["pages"], 12)
+        os.utime(src / "final_refined_paper.log")  # the pipeline compiled again since the preview
+        os.utime(preview / "final_refined_paper.log", (1, 1))
+        self.assertEqual(self.call(action="preflight", run_dir=str(run_dir), max_pages=9)["pages"], 8)
+
     def test_retraction_check_flags_and_never_reports_failures_as_clean(self):
         def fake(doi, timeout):
             if doi == "10.1000/retracted.1":
@@ -135,6 +152,21 @@ class RevisionToolkitTest(unittest.TestCase):
         status = {r["doi"]: r["status"] for r in out["results"]}
         self.assertEqual(status, {"10.1000/ok": "no_notice_found", "10.1000/down": "unverified", "10.1000/retracted.1": "retracted"})
         self.assertEqual([r["bibKey"] for r in out["flagged"]], ["a1"])
+
+    def test_doi_lookups_give_up_when_the_network_is_down(self):
+        dois = [f"10.1000/{i}" for i in range(20)]
+        for action, function in (("retraction_check", "_crossref_updates"), ("doi_to_bibtex", "_http_get_text"),
+                                 ("open_access", "_http_get_text")):
+            with self.subTest(action), mock.patch.object(self.mod, function, side_effect=TimeoutError("timed out")) as lookup:
+                out = self.call(action=action, dois=dois, email="a@example.org")
+                self.assertEqual(lookup.call_count, 3)
+                self.assertEqual({r["status"] for r in out["results"]}, {"unverified"})
+                self.assertEqual(len(out["results"]), 20)
+            # An error status is an answer: one unknown DOI after another must not stop the batch.
+            missing = HTTPError("https://example.org", 404, "not found", {}, io.BytesIO())
+            with self.subTest(action + " 404"), mock.patch.object(self.mod, function, side_effect=missing) as lookup:
+                self.call(action=action, dois=dois, email="a@example.org")
+                self.assertEqual(lookup.call_count, 20)
 
     def test_reporting_checklist(self):
         listing = self.call(action="reporting_checklist", guideline="list")

@@ -11,7 +11,7 @@ description: >
 # PaperOrchestra Venue Selection, Preflight & Camera-Ready
 
 1. **Shortlist venues**:
-   - Call `po_list_templates` to inspect bundled templates and `venue.json` editorial rules where present. Ask the user for the official call for papers (URL or file) for limits, deadlines, or policies not in `venue.json`; tag unreadable requirements `【不可核实】`.
+   - Call `po_list_templates` for the bundled templates, then `po_list_templates(name='<template>')` for a candidate's `venue.json` editorial rules where present. Ask the user for the official call for papers (URL or file) for limits, deadlines, or policies not in `venue.json`; tag unreadable requirements `【不可核实】`.
    - Rank at most five candidates by scope fit, contribution type, and evidence strength, with a one-line rationale each.
 
 2. **Requirements card & deterministic preflight**:

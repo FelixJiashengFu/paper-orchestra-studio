@@ -235,6 +235,81 @@ class PipelineReportsTests(unittest.TestCase):
         self.assertNotIn("secret-value", state_text)
         self.assertEqual([issue["stage"] for issue in json.loads(state_text)["issues"]], ["plotting"])
 
+    def read_state(self):
+        with open(os.path.join(self.run_dir, "pipeline_state.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_a_draft_that_does_not_compile_is_written_again(self):
+        # The retries, and later --resume, used to refine the same broken draft
+        # each time, so one bad draft lost the whole run.
+        from methods import paper_writer, paper_writer_with_plotting
+
+        write_draft, refine = FakeSectionWritingAgent.run, FakeContentRefinementAgent.run
+        for module in (paper_writer, paper_writer_with_plotting):
+            for resumed in (False, True):
+                with self.subTest(module=module.__name__, resumed=resumed):
+                    drafts = []
+                    broken = 3 if resumed else 1  # drafts that do not compile, before the first that does
+
+                    def write(agent, output_path):
+                        drafts.append(1)
+                        write_draft(agent, output_path)
+
+                    def run_refinement(agent, texfile_path):
+                        if len(drafts) <= broken:
+                            return " >> Error: Initial PDF failed to compile. Cannot review."
+                        return refine(agent, texfile_path)
+
+                    with mock.patch.object(FakeSectionWritingAgent, "run", write), \
+                            mock.patch.object(FakeContentRefinementAgent, "run", run_refinement), \
+                            mock.patch("utils.pipeline_state.shutil.which", return_value="/usr/bin/pdflatex"):
+                        self.assertIs(self.run_writer(module), not resumed)
+                        if resumed:
+                            self.assertIs(self.run_writer(module, resume=True), True)
+                    self.assertEqual(len(drafts), broken + 1)
+                    self.assertEqual({n["status"] for n in self.read_state()["nodes"]} - {"skipped"}, {"completed"})
+
+    def test_without_latex_the_paid_draft_is_kept(self):
+        from methods import paper_writer
+
+        with mock.patch.object(FakeContentRefinementAgent, "run", return_value=" >> Error: failed to compile"), \
+                mock.patch.object(FakeSectionWritingAgent, "run", autospec=True,
+                                  side_effect=FakeSectionWritingAgent.run) as write, \
+                mock.patch("utils.pipeline_state.shutil.which", return_value=None):
+            self.assertIs(self.run_writer(paper_writer), False)
+        write.assert_called_once()
+        self.assertIn("LaTeX was not found", self.read_state()["issues"][-1]["message"])
+        self.assertTrue(self.run_writer(paper_writer, resume=True))
+
+    def test_a_locked_state_file_does_not_repeat_a_finished_stage(self):
+        # Windows refuses os.replace while another process has the file open.
+        from methods import paper_writer
+
+        replace = os.replace
+
+        def busy(src, dst):
+            if str(dst).endswith("pipeline_state.json"):
+                raise PermissionError(13, "Access is denied")
+            return replace(src, dst)
+
+        with mock.patch("os.replace", busy):
+            self.assertIs(self.run_writer(paper_writer), True)
+        self.check_run()  # every stage ran once
+        self.assertEqual(self.read_state()["issues"], [])
+
+    def test_missing_references_and_figures_are_noted_in_the_state(self):
+        from methods import paper_writer_with_plotting
+
+        plan = {**OUTLINE, "plotting_plan": [{"figure_id": "fig_1"}, {"figure_id": "fig_2"}]}
+        with mock.patch.dict(OUTLINE, plan), mock.patch.object(
+            FakePlottingAgent, "run", return_value=[{"figure_id": "fig_1", "image_path": "figures/fig_1.jpg"}]
+        ):
+            self.assertTrue(self.run_writer(paper_writer_with_plotting, candidates=[]))
+        issues = {i["stage"]: i for i in self.read_state()["issues"]}
+        self.assertEqual({i["severity"] for i in issues.values()}, {"warning"})
+        self.assertIn("No papers were found", issues["literature"]["message"])
+        self.assertIn("1 of 2 planned figures", issues["plotting"]["message"])
+
     def test_new_inputs_invalidate_old_checkpoints(self):
         from methods import paper_writer
 

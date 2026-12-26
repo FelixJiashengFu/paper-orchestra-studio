@@ -33,15 +33,17 @@ from utils.common_utils import (
 )
 from utils.pipeline_state import (
     OUTLINE_CHECKPOINT,
+    check_refined_pdf,
     checkpoint_ready_plotting,
     effective_idea_path,
     init_pipeline_state,
     input_fingerprint,
     mark_node,
+    note_missing_figures,
+    note_missing_references,
     outline_checkpoint_path,
     record_stage_failure,
     stage_completed,
-    valid_pdf,
 )
 from utils.run_reports import with_run_reports
 from utils.venue_profile import load_venue_profile
@@ -176,6 +178,7 @@ def write_single_paper(
                 )
                 print("[DEBUG] Finished run_literature_agent")
                 mark_node(base_dir, state, "literature", "completed")
+                note_missing_references(base_dir, state)
                 return True
 
             def run_plotting_agent():
@@ -213,6 +216,7 @@ def write_single_paper(
                 )
                 print("[DEBUG] Finished run_plotting_agent")
                 mark_node(base_dir, state, "plotting", "completed")
+                note_missing_figures(base_dir, state, agent_outline_path, res)
                 return res
 
             _t1 = time.time()
@@ -325,8 +329,7 @@ def write_single_paper(
                 refined_pdf_path = content_refinement_agent.run(
                     texfile_path=raw_draft_tex_path
                 )
-                if not valid_pdf(refined_pdf_path):
-                    raise RuntimeError(f"Content refinement failed to produce a PDF: {refined_pdf_path}")
+                check_refined_pdf(base_dir, state, refined_pdf_path)
                 mark_node(base_dir, state, "refinement", "completed")
                 time_log["ContentRefinementAgent"] = time.time() - _t3
             time_log["Total_Time_Span"] = time.time() - time_log["Start_Time_Absolute"]

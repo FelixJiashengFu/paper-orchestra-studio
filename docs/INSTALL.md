@@ -1,10 +1,10 @@
 # 下载与安装 PaperOrchestra Studio
 
-桌面端 0.4.0 可以独立新建、编辑、预览和恢复本地材料。安装 1.7.0 Python 后端可运行完整的模型预检、填写单解析和论文生成。编译 PDF 还需要 TeX。
+桌面端 0.5.0 可以独立新建、编辑、预览和恢复本地材料。安装 1.8.0 Python 后端可运行完整的模型预检、填写单解析和论文生成。编译 PDF 还需要 TeX。
 
 [已发布的安装包](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest) · [1.7 写作指南](WRITING_1.7.md) · [English guide](WRITING_1.7.en.md)
 
-正式版与本地构建均可按下表区分文件。升级前建议关闭 Studio 并备份数据库、素材和运行目录。
+正式版与本地构建均可按下表区分文件。升级前建议关闭 Studio 并备份数据库、素材和运行目录。桌面端 0.4.0 及更早版本的确认框不会等待回答，请尽快升级。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -19,9 +19,9 @@
 | `PaperOrchestra-Writing-Examples-<版本>.zip` | 可离线使用的荧光光谱虚构示例 |
 | `SHA256SUMS.txt` | 文件校验值 |
 
-v1.7.0 发布中的桌面应用版本为 `0.4.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.7.0 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.7.0)
+v1.8.0 发布中的桌面应用版本为 `0.5.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.8.0 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.8.0)
 
-升级到 v1.7.0 时请更新整个插件目录或重新安装对应插件包，保留同目录的所有 Python 模块。PDF 定位复用后端环境中的 PyMuPDF 或 pypdf。Vale、bibtex-tidy、latexindent 和 arxiv-latex-cleaner 按需安装。[开源工具与技能说明](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/v1.7.0/docs/OPEN_SOURCE_TOOLS.md)
+升级到 v1.8.0 时请更新整个插件目录或重新安装对应插件包，保留同目录的所有 Python 模块。PDF 定位复用后端环境中的 PyMuPDF 或 pypdf。Vale、bibtex-tidy、latexindent 和 arxiv-latex-cleaner 按需安装。[开源工具与技能说明](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/v1.8.0/docs/OPEN_SOURCE_TOOLS.md)
 
 ## 准备工作
 
@@ -84,4 +84,4 @@ v1.7.0 发布中的桌面应用版本为 `0.4.0`。安装程序名以桌面版�
 1. For local drafting only, start at step 3. For generation install Python 3.11+ and a TeX distribution (MiKTeX/TeX Live on Windows, MacTeX on macOS).
 2. Download `PaperOrchestra-Backend-<version>.zip`, unzip it, and run `setup-backend.ps1` (Windows: `powershell -ExecutionPolicy Bypass -File .\setup-backend.ps1`) or `bash setup-backend.sh` (macOS/Linux). It installs the backend to `~/paper-orchestra` with its own `.venv`.
 3. Install the desktop app: use the unsigned `-setup.exe` on Windows or the unnotarized universal `.dmg` on macOS. Confirm the download source and verify SHA-256 before installing.
-4. Open Studio → 环境与算力 (Environment). Verify both paths against the setup script output. Prior settings or an older desktop source bundle may point Studio to a previous backend. The 1.7 backend contains `tools/check_writing.py`. Configure model API keys or a local model on the same page, or enable a signed-in CLI subscription in the backend’s `.env`. [Subscription setup](SUBSCRIPTION.md#english-summary)
+4. Open Studio → 环境与算力 (Environment). Verify both paths against the setup script output. Prior settings or an older desktop source bundle may point Studio to a previous backend. Backends from 1.7 on contain `tools/check_writing.py`. Configure model API keys or a local model on the same page, or enable a signed-in CLI subscription in the backend’s `.env`. [Subscription setup](SUBSCRIPTION.md#english-summary)

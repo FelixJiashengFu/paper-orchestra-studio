@@ -12,11 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
-import json
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 
+from utils.agent_control import current_task, set_current_task
+from utils.common_utils import prompt_json
 from utils.llm_backend_utils import call_llm_with_text_prompt
+from utils.providers import resolve_model
 from utils.venue_profile import venue_note
 
 # --- AGENTREVIEW SPECIFIC CONSTANTS (From role_descriptions.py) ---
@@ -137,9 +140,10 @@ Here is the paper you are asked to review:
 ```"""
 
     if num_review_ensemble > 1:
-        parsed_reviews = []
-        for i in range(num_review_ensemble):
-            print(f"Generating ensemble review {i + 1}/{num_review_ensemble}...")
+
+        def one_review(i):
+            # One write, newline included, so lines of parallel reviews do not mix.
+            print(f"Generating ensemble review {i + 1}/{num_review_ensemble}...\n", end="")
             response = call_llm_with_text_prompt(
                 prompt=base_prompt,
                 model_name=model_name,
@@ -148,7 +152,20 @@ Here is the paper you are asked to review:
                     "system_instruction": reviewer_system_prompt,
                 },
             )
-            parsed_reviews.append(response["parsed_response"])
+            return response["parsed_response"]
+
+        # The reviewers do not see each other's reviews, so they work at the
+        # same time; only a local server (Ollama, LM Studio...) gets them one by
+        # one, as it would queue them and the last could run into the timeout.
+        # The initializer keeps the calls labelled with this step in the agent
+        # panel (the label belongs to the thread).
+        local = resolve_model(model_name)[0].key_optional
+        with ThreadPoolExecutor(
+            max_workers=1 if local else num_review_ensemble,
+            initializer=set_current_task,
+            initargs=(current_task(),),
+        ) as executor:
+            parsed_reviews = list(executor.map(one_review, range(num_review_ensemble)))
         review = get_meta_review(model_name, temperature, parsed_reviews, venue_profile)
         if review is None:
             review = parsed_reviews[0]
@@ -199,7 +216,7 @@ def get_meta_review(model, temperature, reviews, venue_profile=None):
         review_text += f"""
 Review {i + 1}/{len(reviews)}:
 ```
-{json.dumps(r)}
+{prompt_json(r)}
 ```
 """
     base_prompt = AGENTREVIEW_INSTRUCTIONS + review_text

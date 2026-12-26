@@ -399,7 +399,7 @@ export function StudioMonitorPanel({ job, onCancel, compact = false }: StudioMon
         </div>
       </div>
 
-      <div className="sm-status-line">{job.currentMessage}</div>
+      <div className="sm-status-line" role="status">{job.currentMessage}</div>
 
       <div className="sm-metrics">
         <div className="sm-metric">
@@ -496,6 +496,7 @@ export function StudioMonitorPanel({ job, onCancel, compact = false }: StudioMon
           ref={logRef}
           className={`sm-console ${compact ? "is-compact" : ""}`}
           role="log"
+          aria-live="off"
           aria-label="科研工坊实时日志"
         >
           {job.logs.map((entry) => (

@@ -50,6 +50,28 @@ class VenueTest(unittest.TestCase):
         self.assertEqual(st.detect_venue("\\documentclass{article}")[0], None)
 
 
+class ReferenceCheckTest(unittest.TestCase):
+    TITLE = "基于深度学习的分子动力学势函数研究"
+
+    def check(self, found_title):
+        item = {"title": [found_title], "DOI": "10.1/x", "issued": {"date-parts": [[2023]]},
+                "author": [{"given": "三", "family": "张"}], "container-title": ["物理学报"]}
+        with patch.object(st, "http_json", return_value={"message": {"items": [item]}, "data": []}):
+            return st.check_entry("zhang2023", {"title": self.TITLE, "author": "张三", "year": "2023"}, 1.0)
+
+    def test_a_chinese_reference_that_crossref_has_is_verified(self):
+        # Only a-z was compared, so every Chinese title scored 0 and was
+        # reported as possibly made up.
+        res = self.check(self.TITLE)
+        self.assertEqual((res["status"], res["score"]), ("verified", 1.0))
+
+    def test_another_chinese_title_is_not(self):
+        self.assertEqual(self.check("视频理解方法综述")["status"], "not_found")
+
+    def test_latin_titles_compare_as_before(self):
+        self.assertEqual(st.norm_title("Schrödinger's  Équation: a_b-c (2nd)"), "schrodinger s equation a b c 2nd")
+
+
 class LogTest(unittest.TestCase):
     def test_errors_and_undefined(self):
         log = ("./main.tex:12: Undefined control sequence.\n"

@@ -1017,12 +1017,20 @@ def enrich_lookup(title_query: str, year_hint: int = None, cutoff_date: str = No
 
 def multi_keyword_search(
     query: str, limit: int = 10, cutoff_date: str = None, sources: Optional[List[str]] = None,
-    per_source: int = 6,
+    per_source: int = 6, require_abstract: bool = True,
 ) -> List[Dict]:
-    """Queries every enabled source, de-duplicates by title (preferring records with abstracts)."""
+    """Queries the enabled sources in order, de-duplicates by title (preferring records with abstracts).
+
+    Stops asking once there are `limit` records that a further source could not
+    improve: all have an abstract, or `require_abstract` is False.
+    """
     merged: Dict[str, Dict] = {}
     order: List[str] = []
     for name in sources or enabled_sources():
+        if len(order) >= limit and (
+            not require_abstract or all(merged[k].get("abstract") for k in order[:limit])
+        ):
+            break
         try:
             hits = _filter_cutoff(SOURCES[name](query, per_source), cutoff_date)
         except Exception as e:

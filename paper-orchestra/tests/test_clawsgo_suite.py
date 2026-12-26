@@ -186,6 +186,43 @@ class FigureStudioTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_chinese_papers_get_their_own_citation_keys(self):
+        # All Chinese papers of a year had the key "ref2023paper"; BibTeX keeps
+        # one of them and every citation points at it.
+        papers = [("张三", "分子动力学势函数研究"), ("李四", "视频理解综述")]
+        new = [lt._format_bibtex(title, authors, 2023, "学报", "", "") for authors, title in papers]
+        self.assertNotEqual(*[entry.split(",")[0] for entry in new])
+        self.assertEqual(new[0], lt._format_bibtex(papers[0][1], papers[0][0], 2023, "学报", "", ""))  # stable
+        # Entries saved with the old key are told apart in the exported file.
+        stored = ["@article{ref2023paper,\n  title = {A},\n}", "@article{Ref2023paper,\n  title = {B},\n}",
+                  "@article{lee2023video,\n  title = {C},\n}"]
+        path = os.path.join(self.tmp, "items.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump([{"bibtex": b} for b in stored], fh)
+        text = lt.cmd_export_bib(argparse.Namespace(input_json=path, format="bibtex"))["text"]
+        self.assertEqual(text, "\n\n".join([stored[0], stored[1].replace("Ref2023paper", "Ref2023papera"), stored[2]]))
+
+    def test_images_with_chinese_names_get_their_own_bundles(self):
+        # Both names came out as "figure": the second image opened, and an edit
+        # then overwrote, the first one.
+        figs_dir = os.path.join(self.tmp, "figures")
+        os.makedirs(figs_dir, exist_ok=True)
+
+        def ensure(name):
+            path = os.path.join(figs_dir, name)
+            if not os.path.isfile(path):
+                Image.new("RGB", (32, 20), color=(245, 248, 250)).save(path)
+            res = fs.cmd_ensure_bundle(argparse.Namespace(
+                dir=self.tmp, image=path, title="", code_file="", description=""))["bundle"]
+            return res["bundleDir"], os.path.basename(res["targetImagePath"])
+
+        names = ["结果图.png", "对比图.png", "figure.png", "Main Result.png"]
+        first = [ensure(n) for n in names]
+        self.assertEqual([target for _, target in first], names)
+        self.assertEqual(len({bundle for bundle, _ in first}), len(names))
+        self.assertEqual(os.path.basename(first[0][0]), "figure")  # existing bundles keep their folder
+        self.assertEqual([ensure(n) for n in names], first)  # opening them again finds the same ones
+
     def test_ensure_bundle_list_revise_and_restore(self):
         figs_dir = os.path.join(self.tmp, "figures")
         os.makedirs(figs_dir, exist_ok=True)
@@ -372,6 +409,7 @@ stats = {
     "mean_score": round(float(df_clean["score"].mean()), 4),
     "ci95_low": round(float(df_clean["score"].mean() - 10.0), 4),
     "ci95_high": round(float(df_clean["score"].mean() + 10.0), 4),
+    "keySeen": "DEEPSEEK_API_KEY" in os.environ,
 }
 with open("stats_results.json", "w") as f:
     json.dump(stats, f)
@@ -386,7 +424,8 @@ plt.close("all")
 ```"""
         report_md = "## 1. 数据概况与可逆清洗记录\n实测均值已写入 stats_results.json。\n"
 
-        with mock.patch("utils.llm_backend_utils.has_any_llm_credentials", return_value=True), \
+        with mock.patch.dict(os.environ, {"DEEPSEEK_API_KEY": "clawsgo-test-key"}), \
+                mock.patch("utils.llm_backend_utils.has_any_llm_credentials", return_value=True), \
                 mock.patch("utils.llm_backend_utils.resolve_task_model", return_value="gpt-4o-mini"), \
                 mock.patch(
                     "utils.llm_backend_utils.call_llm_with_text_prompt",
@@ -408,6 +447,7 @@ plt.close("all")
         self.assertIs(res["ok"], True)
         self.assertEqual(res["attempts"], 2)
         self.assertEqual(res["statsResults"]["n"], 20)
+        self.assertIs(res["statsResults"]["keySeen"], False)  # model-written code gets no API keys
         self.assertEqual(res["cleaningLog"][0]["rowsAffected"], 1)
         self.assertEqual(len(res["figurePaths"]), 1)
         self.assertEqual(len(res["bundles"]), 1)
@@ -951,6 +991,7 @@ class DocExporterTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    @unittest.skipUnless(shutil.which("pandoc"), "the bordered Word tables need pandoc")
     def test_export_docx_pdf_html_and_google_drive(self):
         # 1. Word (.docx)
         docx_out = os.path.join(self.tmp, "out.docx")

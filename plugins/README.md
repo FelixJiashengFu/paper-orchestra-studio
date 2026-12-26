@@ -1,10 +1,14 @@
 # PaperOrchestra Studio Plugins (Claude Code · Antigravity · Codex · Qoder · WorkBuddy · Muse · DSH)
 
-Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.7.0, **42 model-visible tools + 1 app-only snapshot tool**, **8 resources** including 2 SEP-1865 MCP Apps, **8 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **23 shared workflow skills**.
+Seven agent platforms, one feature set. Every bundle is generated from `plugins/shared/` and ships the same **zero-dependency Python MCP server** (`shared/mcp_server/paper_orchestra_mcp.py`, v1.8.0, **42 model-visible tools + 1 app-only snapshot tool**, **8 resources** including 2 SEP-1865 MCP Apps, **8 prompts**), the same **Studio desktop bridge server** (71 tools, Node), and the same **23 shared workflow skills**.
+
+## Steadier tools in 1.8
+
+The server answers while a slow tool is still running, and cancelling a tool ends the processes it started. Compiles of one folder, changes to one figure and Overleaf syncs take turns. Partial saves keep the fields you did not send. `po_list_templates` returns short entries by default: pass `name` or `full` for the style guides. The server runs on Python 3.9 and later.
 
 ## Safer writing in 1.7
 
-[Release downloads](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.7.0) include all seven host ZIPs, the [Cowork plugin](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.7.0/paper-orchestra-studio-1.7.0.plugin), [Claude Desktop MCPB](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.7.0/paper-orchestra-studio-1.7.0.mcpb) and the optional [Claude Code sidebar](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.7.0/paper-orchestra-pane-1.7.0.zip). Use the sidebar with its matching main plugin. It checks wording in local manuscripts and counts active jobs without double-counting their runs.
+[Release downloads](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.8.0) include all seven host ZIPs, the [Cowork plugin](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0.plugin), [Claude Desktop MCPB](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0.mcpb) and the optional [Claude Code sidebar](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-pane-1.8.0.zip). Use the sidebar with its matching main plugin. It checks wording in local manuscripts and counts active jobs without double-counting their runs.
 
 The embedded workbench keeps unsaved project edits in the open session. It saves only changed fields, marks clipped text read-only and can load the original before editing. Switching projects also switches the linked run, log and output directory. The desktop version history includes text replaced by this plugin. Save before closing the host. [Writing guide](../docs/WRITING_1.7.en.md)
 

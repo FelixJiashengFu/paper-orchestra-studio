@@ -4,9 +4,9 @@ A Claude Code mod that keeps a PaperOrchestra panel beside the chat: Studio conn
 
 The **分析台** tab uses the main plugin's local MCP tools to search projects, compare recent runs, inspect library quality and prioritize unread papers. For a graphical view, export an offline project map with `po_export_document` and `action=workspace`.
 
-## Writing checks in 1.7.0
+## Writing checks since 1.7
 
-Install the matching 1.7.0 main plugin and pane together. Open **分析台 → 推敲措辞** and enter the absolute path of a UTF-8 manuscript (.tex, .md, .markdown or .txt, up to 1 MiB). The built-in local rules show the first twelve suggestions with line and column numbers. They leave the manuscript unchanged.
+Install the matching 1.8.0 main plugin and pane together. Open **分析台 → 推敲措辞** and enter the absolute path of a UTF-8 manuscript (.tex, .md, .markdown or .txt, up to 1 MiB). The built-in local rules show the first twelve suggestions with line and column numbers. They leave the manuscript unchanged.
 
 The activity counter now excludes finished jobs and counts a running paper once even if it also has a background job. The project action asks Claude to confirm inputs, style and possible charges before launch. For the full interactive generation review, open the desktop writing workspace.
 
