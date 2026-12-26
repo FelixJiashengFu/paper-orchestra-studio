@@ -991,6 +991,7 @@ class DocExporterTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    @unittest.skipUnless(shutil.which("pandoc"), "the bordered Word tables need pandoc")
     def test_export_docx_pdf_html_and_google_drive(self):
         # 1. Word (.docx)
         docx_out = os.path.join(self.tmp, "out.docx")

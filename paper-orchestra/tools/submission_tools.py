@@ -95,6 +95,8 @@ class ToolError(Exception):
 # --------------------------------------------------------------------------- helpers
 
 def emit(obj: Dict[str, Any]) -> None:
+    if hasattr(sys.stdout, "reconfigure"):  # Windows would write the console's code page
+        sys.stdout.reconfigure(encoding="utf-8")
     sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
     sys.stdout.flush()
 
