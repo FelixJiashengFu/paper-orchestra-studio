@@ -5,9 +5,10 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-import tempfile
 import unittest
 from unittest import mock
+
+from support import TempDir
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("mcp_research", ROOT / "shared/mcp_server/paper_orchestra_mcp.py")
@@ -17,7 +18,7 @@ SPEC.loader.exec_module(m)
 
 class ResearchTest(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        tmp = TempDir()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         env = mock.patch.dict(os.environ, {"PAPER_ORCHESTRA_DB": str(self.root / "test.db"),

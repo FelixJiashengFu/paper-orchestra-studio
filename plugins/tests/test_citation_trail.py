@@ -1,6 +1,7 @@
 """No network or real manuscript needed. Run with unittest discovery."""
 
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,9 @@ class CitationTrailTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.output = self.root / "exports" / "trail.json"
-        self.fetch = self.enterContext(mock.patch.object(trail, "_fetch"))
+        patch = mock.patch.object(trail, "_fetch")
+        self.fetch = patch.start()
+        self.addCleanup(patch.stop)
 
     def test_direction_shared_ranking_dedup_and_full_export(self):
         self.fetch.side_effect = [
@@ -150,7 +153,7 @@ class FetchTest(unittest.TestCase):
     @mock.patch.object(trail, "build_opener")
     def test_transport_does_not_echo_errors_or_follow_redirects(self, opener):
         request = opener.return_value.open
-        request.side_effect = HTTPError("https://example.org/", 429, "private", {}, None)
+        request.side_effect = HTTPError("https://example.org/", 429, "private", {}, io.BytesIO())
         result = trail._fetch("https://example.org/", "private", time.monotonic() + 2)
         self.assertEqual(result, (None, "http_429"))
         self.assertIsNone(opener.call_args.args[0].redirect_request())

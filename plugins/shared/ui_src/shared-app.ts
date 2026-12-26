@@ -301,7 +301,7 @@ export function statusPillHtml(status?: string | null): string {
   const labels: Record<string,string> = {
     completed:"已完成",succeeded:"已完成",ok:"正常",online:"在线",ready:"已就绪",
     running:"生成中",pending:"待处理",queued:"排队中",in_progress:"进行中",
-    failed:"失败",error:"出错",cancelled:"已取消",stopped:"已停止",
+    failed:"失败",error:"出错",cancelled:"已取消",stopped:"已停止",stopping:"正在停止",finished:"已结束",
   };
   const label = Object.prototype.hasOwnProperty.call(labels,s) ? labels[s] : status;
   if (["completed", "succeeded", "ok", "online", "ready"].includes(s)) {

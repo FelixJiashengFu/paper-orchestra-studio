@@ -509,6 +509,7 @@ const server = createServer(async (req, res) => {
     res.write("retry: 3000\n\n");
     clients.add(res);
     if (latestSnapshot) sseSend(res, "snapshot", latestSnapshot);
+    void refreshSnapshot(); // polling stops while no page is open, so the stored one may be old
     const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), 15000);
     req.on("close", () => {
       clearInterval(heartbeat);
@@ -582,7 +583,8 @@ async function startPanel() {
     console.log(`PaperOrchestra control panel: ${url}`);
     if (RUN_LOG) console.log(`Run log shown on the 订阅模型 page: ${RUN_LOG}`);
     await refreshSnapshot();
-    setInterval(() => { void refreshSnapshot(); }, POLL_INTERVAL);
+    // Every poll is several Studio jobs, one per project: ask only while a page is there to show it.
+    setInterval(() => { if (clients.size) void refreshSnapshot(); }, POLL_INTERVAL);
     if (process.argv.includes("--open")) openPanelUrl(url);
   });
 }

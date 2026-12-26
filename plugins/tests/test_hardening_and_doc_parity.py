@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from support import TempDir
+
 PLUGINS_DIR = Path(__file__).resolve().parents[1]
 SERVER = PLUGINS_DIR / "shared" / "mcp_server" / "paper_orchestra_mcp.py"
 sys.path.insert(0, str(PLUGINS_DIR / "scripts"))
@@ -32,7 +34,7 @@ def load_server(data_dir: str):
 class HardeningEnforcementTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.tmp = TempDir()
         cls.root = Path(cls.tmp.name)
         cls.mod, cls.ctx = load_server(str(cls.root / "data"))
 

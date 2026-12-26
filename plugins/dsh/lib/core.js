@@ -552,6 +552,8 @@ export class McpStdioBridge {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this._pending.delete(id);
+        // Without this the server works on, and an agent CLI it started keeps using the user's plan.
+        try { this._sendRaw({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "timeout" } }); } catch {}
         reject(new Error(`MCP request "${method}" timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       this._pending.set(id, { resolve, reject, timer });
