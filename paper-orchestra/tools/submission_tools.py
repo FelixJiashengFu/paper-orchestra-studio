@@ -936,7 +936,9 @@ def norm_title(t: str) -> str:
     t = ca.clean_latex_text(t or "")
     t = unicodedata.normalize("NFKD", t)
     t = "".join(ch for ch in t if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+    # Letters of every script: with a-z only, a Chinese title had nothing left to
+    # compare, so a correct reference was reported as possibly made up.
+    return re.sub(r"[\W_]+", " ", t.lower()).strip()
 
 
 def similarity(a: str, b: str) -> float:

@@ -257,6 +257,10 @@ def main():
             print(f"Error: {problem}")
         sys.exit(1)
 
+    if not (shutil.which("pdflatex") or shutil.which("xelatex")):
+        print("Warning: LaTeX was not found (no pdflatex on PATH). The manuscript can be written but not turned into "
+              "a PDF, so the run will fail at the end; install TeX Live, MacTeX or MiKTeX first.")
+
     if any(
         str(m).strip().lower() in ("", "auto")
         for m in requested_models

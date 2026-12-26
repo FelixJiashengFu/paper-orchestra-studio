@@ -13,17 +13,11 @@
 # limitations under the License.
 
 import os
-import subprocess
 import json
 import shutil
-import rich
-import traceback
-import subprocess
-import os.path as osp
 import locale
 import re
 
-import pymupdf4llm  # type: ignore
 import pymupdf  # type: ignore
 import numpy as np
 import cv2
@@ -198,8 +192,9 @@ def _latex_engine_for_source(tex_path: str) -> str:
     return "pdflatex"
 
 
-def compile_latex(cwd, pdf_file, texfile_name="template", timeout=30):
+def compile_latex(cwd, pdf_file, texfile_name="template", timeout=120):
     import os, shutil, subprocess, traceback, rich
+    from rich.markup import escape
 
     source_pdf = os.path.join(cwd, f"{texfile_name}.pdf")
     if os.path.exists(source_pdf):
@@ -243,6 +238,7 @@ def compile_latex(cwd, pdf_file, texfile_name="template", timeout=30):
             execution_logs.append(
                 {"cmd": cmd_str, "error": f"TIMEOUT after {timeout}s"}
             )
+            break  # the PDF of an interrupted build is not used (see below)
         except Exception as e:
             execution_logs.append({"cmd": cmd_str, "error": str(e)})
 
@@ -274,14 +270,16 @@ def compile_latex(cwd, pdf_file, texfile_name="template", timeout=30):
             )
 
             if "error" in log:
-                rich.print(f"[bold red]SYSTEM ERROR: {log['error']}[/bold red]")
+                rich.print(f"[bold red]SYSTEM ERROR: {escape(log['error'])}[/bold red]")
             else:
                 stdout = (log.get("stdout") or "").strip()
                 stderr = (log.get("stderr") or "").strip()
+                # TeX output is full of brackets; unescaped, "[/..." ends the
+                # call with a MarkupError instead of showing the LaTeX error.
                 if stdout:
-                    rich.print(f"[dim]{stdout}[/dim]")
+                    rich.print(f"[dim]{escape(stdout)}[/dim]")
                 if stderr:
-                    rich.print(f"[red]{stderr}[/red]")
+                    rich.print(f"[red]{escape(stderr)}[/red]")
 
 
 def pdf_to_grid_images(pdf_path, output_dir, scale=2.0):
@@ -292,27 +290,30 @@ def pdf_to_grid_images(pdf_path, output_dir, scale=2.0):
     os.makedirs(output_dir, exist_ok=True)
 
     mat = pymupdf.Matrix(scale, scale)
-    pixmaps = []
-    for page in doc:
-        pix = page.get_pixmap(matrix=mat)
-        pixmaps.append(pix)
-
     grid_image_paths = []
 
-    for i in range(0, len(pixmaps), 4):
-        chunk = pixmaps[i : i + 4]
-
-        img_list = []
-        for pix in chunk:
-            img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
-                pix.h, pix.w, pix.n
+    # Four pages at a time: a rendered page is ~6 MB, so a long paper is never
+    # held in memory as a whole.
+    for i in range(0, len(doc), 4):
+        pages = []
+        for page_index in range(i, min(i + 4, len(doc))):
+            pix = doc[page_index].get_pixmap(matrix=mat)
+            pages.append(
+                np.frombuffer(pix.samples, dtype=np.uint8).reshape(
+                    pix.h, pix.w, pix.n
+                )
             )
-            img_list.append(img)
 
-        while len(img_list) < 4:
-            ref_img = img_list[0]
-            white_img = np.ones_like(ref_img) * 255
-            img_list.append(white_img)
+        # Cells as large as the largest page: a landscape page (pdflscape) is
+        # wider than the others, and pages of different sizes cannot be stacked.
+        height = max(page.shape[0] for page in pages)
+        width = max(page.shape[1] for page in pages)
+        img_list = [
+            np.full((height, width, pages[0].shape[2]), 255, dtype=np.uint8)
+            for _ in range(4)
+        ]
+        for cell, page in zip(img_list, pages):
+            cell[: page.shape[0], : page.shape[1]] = page
 
         row1 = np.hstack((img_list[0], img_list[1]))
         row2 = np.hstack((img_list[2], img_list[3]))

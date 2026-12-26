@@ -358,7 +358,7 @@ ValueError: provider 'myrelay' 的 type 必须是 ('openai', 'anthropic', 'gemin
 
 1. **找候选论文**：有 Gemini 凭证时用 Gemini + Google 搜索（原版）。否则用模型生成检索词，查 Semantic Scholar（每个检索词 6 条），结果少于 4 条时补查 arXiv（原版逻辑）；
    仍少于 4 条时，才用其余已启用的来源补充。
-2. **逐篇核实**（Phase 1b）：每篇候选都到 Semantic Scholar 核实标题、作者、年份、摘要（原版逻辑）；只有 Semantic Scholar 被关闭或答不上来时，才依次问其他来源。
+2. **逐篇核实**（Phase 1b）：每篇候选都到 Semantic Scholar 核实标题、作者、年份、摘要（原版逻辑；候选本来就是 Semantic Scholar 带摘要的检索结果时直接用，不再重复查询）；只有 Semantic Scholar 被关闭或答不上来时，才依次问其他来源。
 3. 核实到的 DOI、链接、来源会写进 `references_meta.json`（见第 9 节），**不会**写进 `references.bib`（有些 `.bst` 样式会原样打印这些字段，下划线会让 LaTeX 报错）。
 
 ---
@@ -508,6 +508,7 @@ python -c "from utils.citation_audit import audit_run; print(audit_run('paper_ou
 | `S2_MIN_INTERVAL_SEC` | Semantic Scholar 最小请求间隔，默认 1.1 秒 |
 | `PO_ENRICH_TIME_BUDGET_MIN` | 逐篇核实文献的时间预算（分钟），默认 15，`0` 不限 |
 | `PO_IMAGE_REQUEST_MAX_MB` | 一次请求里所有图片合计的上限（MB），默认 12，`0` 不限 |
+| `PO_PLOT_TIMEOUT_SEC` | 模型写的绘图代码最多运行多少秒，默认 120；代码在单独的进程里运行，环境变量里不含 API Key，超时即停止 |
 | `PO_PRICING_ONLINE` | `0` 时费用估算不联网更新价目表和汇率（默认联网，一天最多一次） |
 | `PO_PRICING_CACHE_DIR` | 价目表和汇率缓存的位置，默认 `~/.cache/paper-orchestra` |
 | `PO_SCHOLAR_SOURCES` | 启用哪些检索源、按什么顺序 |

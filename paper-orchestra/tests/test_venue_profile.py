@@ -9,6 +9,7 @@ journal template is complete and compiles (when pdflatex is installed).
 """
 
 import glob
+import itertools
 import json
 import os
 import re
@@ -16,6 +17,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -240,6 +243,52 @@ class AgentPromptTests(unittest.TestCase):
         self.assertEqual(run(None), [reviewer, reviewer, meta])
         self.assertEqual(run(PROFILE), [reviewer + venue_note(PROFILE, "review")] * 2
                          + [meta + venue_note(PROFILE, "meta_review")])
+
+
+class ReviewEnsembleTests(unittest.TestCase):
+    def test_reviewers_work_at_the_same_time_and_in_order(self):
+        # One after the other, the reviews of a paper's versions were the
+        # longest wait of a run (up to four rounds of three calls).
+        import autoraters.agent_review as R
+        from utils.agent_control import current_task, set_current_task
+
+        together = threading.Barrier(3)
+        started, tasks, meta = itertools.count(), [], []
+
+        def fake_call(prompt, model_name, **kw):
+            if "Review 1/3" in prompt:
+                meta.append(prompt)
+                return {"parsed_response": {"Overall": 1, "Summary": "汇总"}}
+            tasks.append(current_task())
+            number = next(started)
+            together.wait(timeout=5)  # raises unless all three are waiting
+            time.sleep(0.05 * (3 - number))
+            return {"parsed_response": {"Overall": 5 + number, "Summary": f"审稿意见 {threading.get_ident()}"}}
+
+        set_current_task("peer_review")
+        self.addCleanup(set_current_task, "")
+        with mock.patch.object(R, "call_llm_with_text_prompt", fake_call), mock.patch("builtins.print"):
+            review = R.perform_review_agentreview("paper", "m")
+        self.assertEqual(review["Overall"], 6)  # the mean of the three, not the meta review's 1
+        self.assertEqual(tasks, ["peer_review"] * 3)  # still labelled for the agent panel
+        self.assertEqual(meta[0].count("审稿意见"), 3)  # as text, not \\uXXXX
+
+    def test_a_local_server_gets_one_review_at_a_time(self):
+        import autoraters.agent_review as R
+
+        running, most = [], []
+
+        def fake_call(prompt, model_name, **kw):
+            running.append(1)
+            most.append(len(running))
+            time.sleep(0.02)
+            running.pop()
+            return {"parsed_response": {"Overall": 6}}
+
+        with mock.patch.dict(os.environ, {"PO_HOST_AGENT": ""}), mock.patch("builtins.print"), \
+                mock.patch.object(R, "call_llm_with_text_prompt", fake_call):
+            R.perform_review_agentreview("paper", "ollama:qwen2.5:14b")
+        self.assertEqual(most, [1, 1, 1, 1])
 
 
 SECTION = re.compile(r"^\s*\\section\*?\{([^}]*)\}", re.M)
