@@ -1,40 +1,24 @@
-# Paper Orchestra Frontend
+# PaperOrchestra Streamlit demo
 
-This directory contains the Streamlit frontend for Paper Orchestra.
+The browser demo from the original project. For everyday work, use the [desktop app](../../paper-orchestra-desktop/README.md) instead: it adds projects, version history, resuming and reports.
 
-## How to Launch the Demo Locally
+## Run
 
-1. Ensure you have activated your environment and installed dependencies.
-2. Navigate to the project root directory:
-   ```bash
-   cd paper-orchestra
-   conda activate paper_orchestra
-   ```
-3. Run the Streamlit application:
-   ```bash
-   streamlit run frontend/app.py
-   ```
-4. Open the URL provided in the terminal (usually `http://localhost:8501` or similar) in your browser.
-
-## How to Kill Unfinished Writing Processes
-
-The frontend launches a background process (`paper_writing_cli.py`) to handle the paper generation. 
-
-### Automatic Cleanup
-On Linux, the application is configured to automatically kill the background process if the Streamlit server process is stopped. Simply pressing **Ctrl+C** in the terminal where you ran `streamlit run` should clean up the running pipeline.
-
-### Manual Cleanup
-If you disconnect from the frontend or the server stops unexpectedly without cleaning up, you may have orphan processes running in the background. You can kill them manually using:
+Set up the [backend](../README.md#install) first, then from `paper-orchestra/`:
 
 ```bash
-pkill -f paper_writing_cli.py
+.venv/bin/python -m streamlit run frontend/app.py
 ```
 
-Or to find the process ID (PID) first:
+Open the address shown in the terminal, usually `http://localhost:8501`.
+
+The demo runs on Linux and Windows. On macOS the page opens, but starting a paper fails, because the demo uses a Linux-only call to start the pipeline.
+
+## Stop a run
+
+The demo starts `paper_writing_cli.py` in the background. On Linux it ends together with the Streamlit server, so `Ctrl+C` is enough. If a run is left over, on Windows for example, end the Python process that runs `paper_writing_cli.py`. On Linux:
+
 ```bash
-pgrep -f paper_writing_cli.py
-```
-And then kill it:
-```bash
+pgrep -fl paper_writing_cli.py    # find it
 kill <PID>
 ```

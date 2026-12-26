@@ -1,52 +1,37 @@
 # PaperOrchestra Studio for Qoder
 
-This Qoder Desktop plugin connects Qoder to the local PaperOrchestra Studio application. It reuses Studio's projects, model routing, providers, literature library, research workflows, figures, LaTeX tools, audits and exports.
+Adds PaperOrchestra to Qoder Desktop: 42 tools, 23 workflow skills and the `paper-orchestra-auditor` agent, plus 71 tools that work with a running Studio.
 
-Open the **Analysis** tab with `po_open_workbench` and `{"tab":"insights"}`. Use `⌘K` or `Ctrl+K` to find a project or tool. In a text-only host, request `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html` to view the project map offline.
+## Install
 
-## Two MCP servers, same feature set as the other platforms
+Download the `-qoder.zip` package from the [latest release](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest) and install it as a local plugin. In a new session, make sure the plugin and its skills are selected for the active agent.
 
-Since v1.2.0 this plugin registers two servers in `.mcp.json`:
-
-- `paper_orchestra_studio` (Node, unchanged): the bridge to the running Studio desktop app described below.
-- `paper_orchestra` (Python): the shared zero-dependency server with the 42 `po_*` tools, 8 resources and 8 prompts that the Claude Code, Antigravity, Codex and WorkBuddy bundles use. It works without the desktop app running and needs `python3` on `PATH`.
-
-It also ships the 23 workflow skills (including the Qoder-specific Studio entry) and the `paper-orchestra-auditor` agent. Run `python3 plugins/scripts/verify_platforms.py` from the repository root to check parity.
-
-## Requirements
-
-- Qoder Desktop with local Plugin support.
-- Node.js 20 or newer. Qoder supplies its Node runtime to the bundled MCP server.
-- A PaperOrchestra Studio desktop build that includes the local Codex/plugin bridge. The bridge protocol and `codex-bridge.json` filename are retained for compatibility with Studio.
-- The Python backend and any TeX tools already configured in Studio.
-
-The standard Windows installation is `%LOCALAPPDATA%\PaperOrchestra Studio\paper-orchestra-desktop.exe`. The MCP server can also start Studio automatically. For a custom installation, set `PAPER_ORCHESTRA_STUDIO_APP` to the absolute executable path. If multiple Studio data directories are in use, set the same absolute `PAPER_ORCHESTRA_STUDIO_DATA_DIR` for Studio and Qoder.
+Requirements: Qoder Desktop with local plugin support, and `python3` 3.9+ on `PATH`. The Studio bridge needs Node.js 20+, which Qoder provides.
 
 ## Use
 
-Install `paper-orchestra-studio-1.8.0-qoder.zip` as a local Plugin. In a new Qoder session, make sure the Plugin and its `paper-orchestra-studio` Skill are selected for the active Agent. Then ask, for example:
+Start with `po_check_environment`, then ask, for example:
 
-- List my PaperOrchestra Studio projects.
-- Check Studio's templates, model routing and TeX environment.
+- List my PaperOrchestra projects and what each one is missing.
+- Check the templates, models and TeX setup.
 - Audit my latest manuscript and check its references.
-- Profile this data file in PaperOrchestra Studio.
+- Profile this data file.
 
-Use `studio_status` to diagnose the local connection and `open_studio` to bring the desktop application to the requested tab.
+Ask for `po_open_workbench` with `{"tab":"insights"}` to open the analysis page, and press `⌘K` or `Ctrl+K` there to find a project or tool. If the host shows text only, ask for `po_export_document` with `action=workspace` and a new absolute `out_path` ending in `.html`.
 
-## Capabilities
+## Two servers
 
-| Area | Available operations |
-| --- | --- |
-| Projects and models | List projects and templates, import intake forms, update manuscript materials, add figures, inspect providers and per-step model routing. |
-| Writing pipeline | Start, inspect, stop or resume runs; read logs; locate final PDF, citation and usage reports. |
-| Research workshops | Paper reading, literature review, topic ideation, reproduction, mathematical modeling, data profiling and reproducible analysis. |
-| Literature and figures | Multi-source search, DOI/PDF metadata, library records, knowledge graphs, citations, figure creation, partial revision and version recovery. |
-| LaTeX and submission | Read/edit/restore/compile source, SyncTeX, Copilot, citation tracking, offline and online audits, Nature checks, blind checks, Lean, latexdiff, arXiv and Overleaf export. |
-| Memory and compute | Saved preferences and skills, environment checks and read-only diagnostics for registered SSH/GPU hosts. Credential management and interactive SSH/SCP remain in Studio. |
-| Artifacts and export | Open the interactive reader and export Markdown documents to PDF, DOCX, HTML or a configured Google Drive sync directory. |
+| Server | Works without Studio | What it does |
+| --- | --- | --- |
+| `paper_orchestra` (Python) | Yes | The 42 `po_*` tools, 8 resources and 8 prompts that all platforms share |
+| `paper_orchestra_studio` (Node.js) | No, but it can start Studio | 71 tools for projects, runs, research workflows, literature, figures, LaTeX, submission checks and export in the desktop app |
 
-Background workshop operations return a `jobId`; query `job_status` until completion. Paper pipeline runs are persisted by Studio and can be tracked with `list_runs`. Closing Studio ends the tasks it hosts.
+Use `studio_status` to check the connection and `open_studio` to show a page of the app. Background work returns a `jobId`: ask for `job_status`, or `list_runs` for paper runs. Quitting Studio ends the tasks it hosts.
 
-## Local security boundary
+If Studio is not in the default place, set `PAPER_ORCHESTRA_STUDIO_APP` to its executable. If you use another data folder, set the same `PAPER_ORCHESTRA_STUDIO_DATA_DIR` for Studio and Qoder.
 
-The bundled MCP server communicates only with Studio's loopback bridge and uses the current user's private bridge token. Studio's configured providers and online literature services still make their normal outbound requests. Provider keys, SSH credentials and backend paths remain managed by Studio.
+## Security
+
+The bridge talks only to Studio on this machine, using a private token of the current user. Keys, SSH credentials and backend paths stay in Studio. Interactive SSH and file transfer are available only in the app. Models and literature services you configured are still contacted as usual.
+
+[All platforms](../../plugins/README.md) · [Subscription mode](../../docs/SUBSCRIPTION.md)

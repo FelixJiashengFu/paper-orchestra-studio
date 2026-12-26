@@ -1,95 +1,124 @@
-# <div align="center">🎻 PaperOrchestra: A Multi-Agent Framework for Automated AI Research Paper Writing</div>
-<div align="center">Yiwen Song<sup>1</sup>, Yale Song<sup>1</sup>, Tomas Pfister<sup>1</sup>, and Jinsung Yoon<sup>1</sup></div>
-<div align="center"><sup>1</sup>Google Cloud AI Research</div>
-<br><br>
+# PaperOrchestra backend
 
-PaperOrchestra is a multi-agent framework for automated AI research paper writing. It flexibly transforms unconstrained pre-writing materials (ideas and experimental logs) into submission-ready LaTeX manuscripts, including comprehensive literature synthesis and generated visuals, such as plots and conceptual diagrams.
+The Python pipeline that turns an idea and an experimental log into a LaTeX paper. It is Google Research's [PaperOrchestra](https://github.com/google-research/paper-orchestra) with more model platforms and literature sources, resuming, reports and submission tools. The [desktop app](../paper-orchestra-desktop/README.md) and the [agent plugins](../plugins/README.md) run it for you. This page is for the command line.
 
-Acting like an orchestrated team of specialized agents, it handles outline generation, literature review, section writing, content refinement, and plotting to close the gap between raw research materials and submission ready papers.
+中文用户：平台、密钥和文献源的完整说明见 [PROVIDERS_zh.md](docs/PROVIDERS_zh.md)，与原版的差异见 [CHANGELOG_zh.md](CHANGELOG_zh.md)。
 
-<div align="center">
-  <img src="assets/overview.png" alt="PaperOrchestra Overview" width="90%"/>
-</div>
+![Overview of the PaperOrchestra agents](assets/overview.png)
 
-## Key Features
+## Install
 
-- **Multi-Agent Pipeline**: Orchestrates specialized agents (Outline, Literature Review, Section Writing, Content Refinement, Plotting) for end-to-end paper generation.
-- **Comprehensive Literature Synthesis**: Automatically searches, prioritizes, and integrates relevant literature into the manuscript.
-- **Visuals Generation**: Generates plots and supports the inclusion of conceptual diagrams.
-- **LaTeX Automation**: Produces submission-ready LaTeX manuscripts adhering to target conference templates.
+You need Python 3.11+. Compiling PDFs also needs TeX (MacTeX, TeX Live or MiKTeX).
 
-## Installation
-
-1.  **Environment Setup**: The project relies on a Conda environment named `paper_orchestra`. You can set up a similar environment with Python 3.11 and install the required dependencies.
-    ```bash
-    conda create -n paper_orchestra python=3.11
-    conda activate paper_orchestra
-    pip install -r requirements.txt
-    ```
-
-2.  **Environment Variables**: Create a `.env` file in the root of the project and add your API keys:
-    ```env
-    # Add keys if you have them, otherwise leave them empty
-    # You need to specify related keys if you want to use the model
-    # For example, if you want to use Gemini models, you need to specify either VERTEX_AI_PROJECT and VERTEX_AI_LOCATION, or GEMINI_API_KEY
-    # If you want to use OpenAI models, you need to specify OPENAI_API_KEY
-    
-    SEMANTIC_SCHOLAR_API_KEY=your_semantic_scholar_api_key
-    OPENAI_API_KEY=your_openai_api_key
-    VERTEX_AI_PROJECT=your_vertex_ai_project
-    VERTEX_AI_LOCATION=your_vertex_ai_location
-    GEMINI_API_KEY=your_gemini_api_key
-
-    # if you want to run demo and send emails to yourself at the end, set these 2 fields as well
-    SMTP_EMAIL=your_email
-    SMTP_PASSWORD=your_password
-    ```
-
-## Dataset
-
-The dataset used for paper generation is **not included** in this code repository. It will be released separately at a later date.
-Once available, you should download the dataset and place it under the `datasets/` directory.
-
-## Usage
-
-You can run the paper generation pipeline using the provided bash script or directly via the Python CLI.
-
-### Using the Bash Script
 ```bash
-./paper_writing_cli.sh
+cd paper-orchestra
+python3 -m venv .venv
+.venv/bin/python -m pip install --prefer-binary -r requirements.txt
+cp -n .env.example .env
 ```
 
-### Using the Python CLI directly
+On Windows use `.venv\Scripts\python.exe`. The release package installs all of this with one [setup script](../docs/INSTALL.md).
+
+## Choose a model
+
+Pick one of these:
+
+- **API key.** Put a key in `.env`, for example `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` or `DASHSCOPE_API_KEY`. More than 20 platforms work, including Ollama, LM Studio and vLLM. Declare others in `providers.json`, starting from [`providers.example.json`](providers.example.json).
+- **A subscription you already have.** Set `PO_HOST_AGENT=auto` in `.env` to use a signed-in Claude Code, Codex, Antigravity, Qoder, CodeBuddy or Muse CLI. [Details](../docs/SUBSCRIPTION.md)
+
+Leave the model options on `auto` to give each step a suitable model, or write `platform:model`, such as `qwen:qwen-max`. Check the setup before a run:
+
 ```bash
-python paper_writing_cli.py \
-  --raw_materials_dir /path_to_your_raw_materials/ \
-  --latex_template_dir /path_to_your_latex_template/ \
-  --output_dir /path_to_your_output_folder/ \
+.venv/bin/python tools/check_providers.py                    # settings only
+.venv/bin/python tools/check_providers.py --ping --scholar   # one tiny request to each model and source
+```
+
+A free [Semantic Scholar key](https://www.semanticscholar.org/product/api) (`SEMANTIC_SCHOLAR_API_KEY`) makes the literature search much faster.
+
+## Write a paper
+
+Put `idea_sparse.md` and `experimental_log.md` in one folder, then check them. This calls no model and writes nothing:
+
+```bash
+.venv/bin/python paper_writing_cli.py --check-inputs \
+  --raw_materials_dir tests/e2e/fixtures \
+  --latex_template_dir templates/cvpr2025
+```
+
+Start the run:
+
+```bash
+.venv/bin/python paper_writing_cli.py \
+  --raw_materials_dir /path/to/materials \
+  --latex_template_dir templates/cvpr2025 \
+  --output_dir /path/to/output \
   --use_plotting true
 ```
 
-### Key Arguments
-*   `--raw_materials_dir`: (Required) Directory containing the raw materials (e.g., idea and experimental log).
-*   `--latex_template_dir`: (Required) Directory containing the LaTeX template (e.g., `templates/cvpr2025`).
-*   `--output_dir`: Directory to output the generated paper. If not specified, an automatic folder with a timestamp is created.
-*   `--use_plotting`: Enable the plotting agent workflow to generate figures from code (Default: `False`).
-*   `--writer_model_name`: LLM for writer and literature agents.
-*   `--reflection_model_name`: LLM for reflection agents.
+If it stops, run the same command again with `--resume` and the same `--output_dir`. It keeps the results that are still valid and continues from the stage that failed. `usage_report.json` then counts from 0 again.
 
-### Interactive Demo
+| Option | Meaning |
+| --- | --- |
+| `--raw_materials_dir` | Folder with the idea and the experimental log (required) |
+| `--latex_template_dir` | One of the 19 folders in `templates/`, or your own (required) |
+| `--output_dir` | Output folder. Default: a new folder with a timestamp |
+| `--idea_filename`, `--experimental_log_filename` | Other names for the two input files |
+| `--use_plotting` | Draw figures with the plotting agent. Default: off |
+| `--plotting_max_critic_rounds` | Self-correction rounds for each figure. Default: 3 |
+| `--writer_model_name`, `--reflection_model_name`, `--plotting_model_name` | Models. Default: `auto` |
+| `--image_model_name` | Image model for concept diagrams. Default: `gemini-3-pro-image` |
+| `--research_cutoff` | Use only papers published before this month (`YYYY-MM`). Default: next month |
+| `--resume` | Continue the run in `--output_dir` |
+| `--check-inputs` | Check the materials, template and output path, then stop |
 
-We provide an interactive Streamlit demo for the paper generation pipeline. For instructions on how to run and use it, please refer to the [README.md](frontend/README.md) in the `frontend` directory.
+To use your own figures, put them in a `figures/` folder inside the materials folder, with an `info.json` that lists each `name` and `caption`.
 
-## Project Structure
+The main results are `final_paper.pdf`, `content_refinement_workdir/final_refined_paper.tex`, `citation_audit.md`, `usage_report.json` and `pipeline_state.json`.
 
-*   `autoraters/`: Contains scripts for automated evaluation.
-*   `methods/`: Core logic for agents and pipeline execution.
-*   `templates/`: LaTeX templates for target conferences, you can add your own template by creating a new subfolder under this directory.
-*   `utils/`: Utility functions for API calls, PDF handling, etc.
+**Generated code runs on your machine.** Plotting and data analysis execute Python written by a model. It runs in its own process with a time limit (`PO_PLOT_TIMEOUT_SEC` for plots, 120 s) and without API keys in its environment. It is not a sandbox and can still read your files.
+
+## Try it offline
+
+This runs the whole pipeline with a simulated model and simulated literature sources, at no cost:
+
+```bash
+.venv/bin/python tests/e2e/run_e2e.py --scenarios subscription --latex stub
+```
+
+It prints the run folder with the sample paper and reports. With TeX installed, use `--latex real` for a real PDF.
+
+## Other tools
+
+Each prints one JSON object. The options are at the top of each file.
+
+| Script in `tools/` | Use |
+| --- | --- |
+| `library_tools.py` | Search papers, import a DOI or PDF, build a knowledge graph, export references |
+| `figure_studio.py` | Create a figure, change part of it, restore an earlier version |
+| `research_studio.py` | Profile and analyze data, run the research workflows and custom skills |
+| `latex_copilot.py` | Edit LaTeX, trace citations to their source, improve an abstract |
+| `submission_tools.py` | arXiv package, double-blind check, log diagnosis, version diff, online citation check, manuscript audit |
+| `doc_exporter.py` | Export Markdown to Word, PDF or HTML |
+| `parse_intake_form.py` | Read a filled-in form (PDF, Word, Markdown or text) |
+
+`tools/agent_panel.py` opens a local page to switch the subscription model during a run and see every call.
+
+## Folders
+
+| Folder | Contents |
+| --- | --- |
+| `methods/` | The agents and the pipeline |
+| `utils/` | Model platforms, literature sources, usage, citation audit and run state |
+| `templates/` | LaTeX templates. Add a folder to add your own |
+| `autoraters/` | Simulated review and the evaluation scripts from the paper |
+| `frontend/` | The original [Streamlit demo](frontend/README.md) |
+| `tests/` | Unit tests and the offline end-to-end run |
+
+Run the tests from this folder with `.venv/bin/python -m unittest discover -s tests`.
 
 ## Citation
 
-If you find this repo or our paper helpful, please cite it as follows:
+PaperOrchestra was created by Yiwen Song, Yale Song, Tomas Pfister and Jinsung Yoon at Google Cloud AI Research. If it helps your work, please cite their paper:
 
 ```bibtex
 @article{song2026paperorchestra,
@@ -100,6 +129,10 @@ If you find this repo or our paper helpful, please cite it as follows:
 }
 ```
 
-# Disclaimer
+The dataset used in the paper is not included in this repository.
+
+## License
+
+[Apache License 2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 This is not an officially supported Google product.

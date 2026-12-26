@@ -1,6 +1,6 @@
 # PaperOrchestra Studio for Meta Muse（用 Muse 自己的额度，不调其他 LLM API）
 
-PaperOrchestra Studio v1.8.0 的 Muse 插件面向 Meta **Muse Code**（Muse for Mac 附带的 `muse` 命令行）。插件提供 42 个模型可见的 `po_*` 工具、71 个桌面桥接工具、23 个共享工作流技能和 Muse 专用的 `po-muse-host` 技能。
+适用于 Meta **Muse Code**（Muse for Mac 附带的 `muse` 命令行）。提供 42 个 `po_*` 工具、71 个操作 Studio 桌面应用的工具、23 个共享工作流技能，以及 Muse 专用的 `po-muse-host` 技能。
 
 进入**分析台**可对比运行、检查文献重复项、核对改稿数值和整理审稿意见。使用 `⌘K` 或 `Ctrl+K` 搜索。无法显示内嵌界面时，可让助手调用 `po_export_document`，指定 `action=workspace` 和新的 HTML 绝对路径 `out_path`，生成离线项目地图。
 
@@ -23,7 +23,7 @@ muse exec --json --prompt-file <提示词> --workspace <空临时目录> --no-se
 
 ## 安装
 
-前提：已安装并登录 Muse Code（`muse --version` 能运行），本机有 `python3` 和 `node`，并且后端仓库在 `~/paper-orchestra-studio`（或用下面的配置文件指定位置）。
+前提：已安装并登录 Muse Code（`muse --version` 能运行），本机有 `python3` 和 `node`，并且[装好了后端](../../docs/INSTALL.md)。后端默认在 `~/paper-orchestra`，放在别处时用下面的配置文件指定。以下命令在本仓库的克隆目录里运行。
 
 ```bash
 muse plugins validate plugins/muse --json     # 应输出 "valid": true
@@ -38,8 +38,8 @@ muse plugins approve  paper-orchestra-studio  # 信任其中的技能与两个 M
 Muse 启动 MCP 服务时只传很少几个环境变量，所以其他平台写在 `env` 里的设置，在这里写进这个文件（每行 `KEY=VALUE`）：
 
 ```
-PAPER_ORCHESTRA_REPO=~/paper-orchestra-studio/paper-orchestra
-PAPER_ORCHESTRA_PYTHON=/opt/anaconda3/bin/python3
+PAPER_ORCHESTRA_REPO=~/paper-orchestra
+PAPER_ORCHESTRA_PYTHON=~/paper-orchestra/.venv/bin/python
 PO_DEFAULT_PDF_DIR=/path/to/pdf
 PO_DEFAULT_HTML_DIR=/path/to/html
 MUSE_DEFAULT_MODEL=muse-spark-1.2
@@ -96,3 +96,5 @@ PO_MUSE_REASONING_EFFORT=medium
 | 额外技能 | 无 | `po-muse-host`：说明并自检本模式 |
 
 Studio 桌面应用自己发起的运行仍按桌面应用的设置走。如果希望桌面应用也只用 Muse，在 `paper-orchestra/.env` 里加一行 `PO_HOST_AGENT=muse`（这会同时影响其他平台的插件）。
+
+[全部平台](../README.md) · [订阅模式](../../docs/SUBSCRIPTION.md)

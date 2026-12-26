@@ -1,29 +1,34 @@
-# PaperOrchestra pane for Claude Code (`/po-pane`)
+# PaperOrchestra sidebar for Claude Code (`/po-pane`)
 
-A Claude Code mod that keeps a PaperOrchestra panel beside the chat: Studio connection status, projects, runs (cost, tokens, stage timings, citation audit), background jobs, the literature library with DOI import, and environment / provider checks. It refreshes every 60 seconds and shows a toast when a run changes state.
-
-The **分析台** tab uses the main plugin's local MCP tools to search projects, compare recent runs, inspect library quality and prioritize unread papers. For a graphical view, export an offline project map with `po_export_document` and `action=workspace`.
-
-## Writing checks since 1.7
-
-Install the matching 1.8.0 main plugin and pane together. Open **分析台 → 推敲措辞** and enter the absolute path of a UTF-8 manuscript (.tex, .md, .markdown or .txt, up to 1 MiB). The built-in local rules show the first twelve suggestions with line and column numbers. They leave the manuscript unchanged.
-
-The activity counter now excludes finished jobs and counts a running paper once even if it also has a background job. The project action asks Claude to confirm inputs, style and possible charges before launch. For the full interactive generation review, open the desktop writing workspace.
+Keeps a PaperOrchestra panel beside the chat. It shows the Studio connection, projects, runs (cost, tokens, stage times, citation audit), background jobs, the literature library and environment checks. It refreshes every 60 seconds and shows a message when a run changes state.
 
 ## Install
 
+The sidebar calls the main plugin's tools, so install both, in the same version:
+
+```bash
+claude plugin marketplace add FelixJiashengFu/paper-orchestra-studio
+claude plugin install paper-orchestra-studio@paper-orchestra-studio
+claude plugin install paper-orchestra-pane@paper-orchestra-studio
 ```
-/plugin install paper-orchestra-studio --marketplace FelixJiashengFu/paper-orchestra-studio
-/plugin install paper-orchestra-pane --marketplace FelixJiashengFu/paper-orchestra-studio
+
+Start a new session and run `/po-pane`.
+
+## Use
+
+- **分析台** searches projects, compares recent runs, checks library quality and ranks unread papers. These tools work locally and call no model.
+- **分析台 → 推敲措辞** checks a manuscript. Enter the absolute path of a UTF-8 `.tex`, `.md`, `.markdown` or `.txt` file up to 1 MiB. It lists the first twelve suggestions with line and column, and does not change the file.
+- Starting a run asks Claude to confirm the inputs, style and possible charges first. For the full check before generation, use the desktop app.
+- "Open PDF" and "Show in folder" work on macOS, Windows, Linux and WSL. On Linux, "Show in folder" opens the folder without selecting the file.
+
+Other hosts have no panel beside the chat. There, use the same tools or the interface opened by `po_open_workbench`.
+
+## Development
+
+```bash
+claude --plugin-dir plugins/claude-code-pane           # load it from a checkout
+claude plugin validate plugins/claude-code-pane
+python3 plugins/scripts/verify_platforms.py            # also checks that every tool the panel calls exists
 ```
 
-Then run `/po-pane`. While developing, `claude --plugin-dir plugins/claude-code-pane` loads it from the checkout and `claude plugin validate plugins/claude-code-pane` checks it.
-
-## Other platforms
-
-Panes beside the chat are a Claude Code feature; Antigravity, Codex, Qoder and WorkBuddy have no equivalent extension point. On those hosts the same information is reached through the same tools, and `po_open_workbench` / `po_open_tool_tree` open the bundled MCP Apps UI where the host renders it.
-
-## Notes
-
-- "Open PDF" and "Show in folder" work on macOS (`open`), Windows (`explorer.exe`) and Linux / WSL (`xdg-open`, then `wslview`, then `gio open`). Linux has no "select this file" verb, so revealing a run folder opens the folder.
-- `python3 plugins/scripts/verify_platforms.py` checks that the pane targets the server key the Claude Code plugin registers and that every tool it calls still exists.
+[All platforms](../README.md)
