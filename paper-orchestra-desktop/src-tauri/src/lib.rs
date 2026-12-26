@@ -9,6 +9,7 @@ mod env_config;
 mod export;
 mod live_edit;
 mod models;
+mod process_tree;
 mod providers;
 mod runner;
 mod skills_store;
@@ -18,7 +19,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::Manager;
 
-use db::{init_db, DbState};
+use db::{claim_instance, open_db, DbState};
 use runner::ActiveRunsState;
 
 pub(crate) fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -34,15 +35,49 @@ pub(crate) fn app_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path().app_local_data_dir().map_err(|error| error.to_string())
 }
 
+/// The default menu, with a Quit that asks the window to close. The system's
+/// own item ends the process at once: nothing would save the open draft or ask
+/// about a running paper (src/windowClose.ts).
+#[cfg(target_os = "macos")]
+fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem};
+    let menu = Menu::default(app)?;
+    let items = menu.items()?;
+    if let Some(own) = items.first().and_then(|item| item.as_submenu()) {
+        // Quit is the last item of the application menu.
+        if let Some(last) = own.items()?.len().checked_sub(1) {
+            if let Some(system) = own.remove_at(last)? {
+                let text = system.as_predefined_menuitem().map_or(Ok("Quit".into()), |item| item.text())?;
+                own.append(&MenuItem::with_id(app, QUIT_ITEM, text, true, Some("Cmd+Q"))?)?;
+            }
+        }
+    }
+    Ok(menu)
+}
+
+#[cfg(target_os = "macos")]
+const QUIT_ITEM: &str = "quit-after-asking";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(app_menu).on_menu_event(|app, event| {
+        if event.id() == QUIT_ITEM {
+            match app.get_webview_window("main") {
+                Some(window) => drop(window.close()),
+                None => app.exit(0),
+            }
+        }
+    });
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let app_data_dir = app_data_dir(app.handle())?;
             let db_path = app_data_dir.join("paper_orchestra_studio.db");
-            let conn = init_db(&db_path)?;
+            let instance = claim_instance(&app_data_dir);
+            let conn = open_db(&db_path, instance.is_only)?;
 
             app.manage(DbState {
                 conn: Mutex::new(conn),
@@ -51,9 +86,13 @@ pub fn run() {
             app.manage(ActiveRunsState::new());
             app.manage(diagnostics::ActiveStudioJobsState::new());
             app.manage(live_edit::LiveCompileState::default());
-            if let Err(error) = codex_bridge::start(app.handle().clone(), &app_data_dir) {
-                eprintln!("PaperOrchestra Codex bridge unavailable: {error}");
+            // A second copy leaves the plugins connected to the first one.
+            if instance.is_only {
+                if let Err(error) = codex_bridge::start(app.handle().clone(), &app_data_dir) {
+                    eprintln!("PaperOrchestra Codex bridge unavailable: {error}");
+                }
             }
+            app.manage(instance);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -91,6 +130,7 @@ pub fn run() {
             commands::export_run_latex,
             commands::save_pdf_copy,
             commands::read_file_base64,
+            commands::read_file_bytes,
             commands::open_path_in_system,
             commands::reveal_path_in_explorer,
             commands::resolve_picked_python,
@@ -137,6 +177,11 @@ pub fn run() {
             commands::export_markdown_document,
             commands::export_markdown_to_google_drive,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running PaperOrchestra Studio");
+        .build(tauri::generate_context!())
+        .expect("error while running PaperOrchestra Studio")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                process_tree::kill_all();
+            }
+        });
 }

@@ -4,9 +4,13 @@
   "description": "Capability for the main window",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:event:default",
+    "core:path:default",
+    "core:window:default",
+    "core:window:allow-destroy",
+    "core:webview:default",
     "dialog:default",
-    "opener:default",
-    "core:window:allow-destroy"
+    "opener:allow-open-url",
+    "opener:allow-default-urls"
   ]
 }

@@ -3,14 +3,21 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
 use crate::diagnostics::mask_secrets;
+use crate::env_config::expand_home;
 use crate::models::{SshExecResult, SshGpuInfo, SshHost, SshTestResult};
+use crate::process_tree;
 
 const SSH_TEST_TIMEOUT: Duration = Duration::from_secs(20);
 const SSH_EXEC_TIMEOUT: Duration = Duration::from_secs(120);
+/// A checkpoint or dataset takes far longer than a command. A dead connection
+/// is noticed much earlier (`ServerAlive*` below).
+const SCP_TIMEOUT: Duration = Duration::from_secs(6 * 3600);
+/// Per stream; the end of the output is kept.
+const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 
 pub fn validate_host_fields(alias: &str, host: &str, port: i64, username: &str) -> Result<(), String> {
     let bad_chars = |s: &str| s.chars().any(|c| c.is_control() || c.is_whitespace() || c == ';');
@@ -31,13 +38,8 @@ pub fn validate_host_fields(alias: &str, host: &str, port: i64, username: &str) 
     Ok(())
 }
 
-pub fn save_ssh_private_key(app_data_dir: &Path, host_id: &str, pem_content: &str) -> Result<PathBuf, String> {
-    let cleaned = pem_content.trim();
-    if cleaned.is_empty() {
-        return Err("私钥内容不能为空。".to_string());
-    }
-    let dir = app_data_dir.join("ssh_keys");
-    fs::create_dir_all(&dir).map_err(|e| format!("创建 SSH 密钥目录失败：{e}"))?;
+/// Where a pasted private key of this host is kept.
+fn managed_key_path(app_data_dir: &Path, host_id: &str) -> Result<PathBuf, String> {
     let safe_id: String = host_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
@@ -45,46 +47,77 @@ pub fn save_ssh_private_key(app_data_dir: &Path, host_id: &str, pem_content: &st
     if safe_id.is_empty() {
         return Err("无效的主机 ID。".to_string());
     }
-    let path = dir.join(format!("{safe_id}.key"));
-    let body = if cleaned.ends_with('\n') {
-        cleaned.to_string()
-    } else {
-        format!("{cleaned}\n")
-    };
-    fs::write(&path, body.as_bytes()).map_err(|e| format!("保存私钥文件失败：{e}"))?;
+    Ok(app_data_dir.join("ssh_keys").join(format!("{safe_id}.key")))
+}
+
+pub fn save_ssh_private_key(app_data_dir: &Path, host_id: &str, pem_content: &str) -> Result<PathBuf, String> {
+    let cleaned = pem_content.trim();
+    if cleaned.is_empty() {
+        return Err("私钥内容不能为空。".to_string());
+    }
+    let path = managed_key_path(app_data_dir, host_id)?;
+    let dir = path.parent().unwrap_or(app_data_dir);
+    fs::create_dir_all(dir).map_err(|e| format!("创建 SSH 密钥目录失败：{e}"))?;
+    // Created readable by the owner only: tightening the mode after writing
+    // leaves a moment in which every local user can read the key.
+    crate::env_config::atomic_write(&path, &format!("{cleaned}\n"))
+        .map_err(|e| format!("保存私钥文件失败：{e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        // Keys saved by earlier versions keep their mode when replaced.
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
             .map_err(|e| format!("设置私钥文件权限 (0600) 失败：{e}"))?;
     }
     Ok(path)
 }
 
-fn build_ssh_base_args(host: &SshHost) -> Result<(Vec<String>, String), String> {
-    validate_host_fields(&host.alias, &host.host, host.port, &host.username)?;
-    let mut args = vec![
-        "-p".to_string(),
-        host.port.to_string(),
-        "-o".to_string(),
-        "BatchMode=yes".to_string(),
-        "-o".to_string(),
-        "ConnectTimeout=10".to_string(),
-        "-o".to_string(),
-        "StrictHostKeyChecking=accept-new".to_string(),
-    ];
-    let key = host.key_path.trim();
-    if !key.is_empty() {
-        if !Path::new(key).is_file() {
-            return Err(format!("找不到 SSH 私钥文件：{key}"));
+/// Removes the pasted key kept for a host. A key file the user pointed to is
+/// not in this folder and is never touched.
+pub fn delete_ssh_private_key(app_data_dir: &Path, host_id: &str) -> Result<(), String> {
+    let path = managed_key_path(app_data_dir, host_id)?;
+    match fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("主机已删除，但保存的私钥没能删掉（{}）：{e}", path.display()))
         }
-        args.push("-i".to_string());
-        args.push(key.to_string());
-        args.push("-o".to_string());
-        args.push("IdentitiesOnly=yes".to_string());
+        _ => Ok(()),
     }
-    let target = format!("{}@{}", host.username.trim(), host.host.trim());
-    Ok((args, target))
+}
+
+/// The key to log in with; `None` leaves the choice to ssh. The form suggests
+/// "~/.ssh/id_ed25519", and no shell expands the "~" here.
+fn identity_file(key_path: &str, home: Option<&Path>) -> Result<Option<String>, String> {
+    let key = expand_home(key_path.trim(), home);
+    if key.is_empty() {
+        return Ok(None);
+    }
+    if !Path::new(&key).is_file() {
+        return Err(format!("找不到 SSH 私钥文件：{key}"));
+    }
+    Ok(Some(key))
+}
+
+/// Options shared by ssh and scp, which only differ in the port flag.
+fn connection_args(host: &SshHost, port_flag: &str, connect_timeout: u32) -> Result<(Vec<String>, String), String> {
+    validate_host_fields(&host.alias, &host.host, host.port, &host.username)?;
+    let mut args = vec![port_flag.to_string(), host.port.to_string()];
+    for option in [
+        "BatchMode=yes".to_string(),
+        format!("ConnectTimeout={connect_timeout}"),
+        "StrictHostKeyChecking=accept-new".to_string(),
+        "ServerAliveInterval=15".to_string(),
+        "ServerAliveCountMax=4".to_string(),
+    ] {
+        args.extend(["-o".to_string(), option]);
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from);
+    if let Some(key) = identity_file(&host.key_path, home.as_deref())? {
+        args.extend(["-i".to_string(), key, "-o".to_string(), "IdentitiesOnly=yes".to_string()]);
+    }
+    Ok((args, format!("{}@{}", host.username.trim(), host.host.trim())))
 }
 
 pub fn parse_nvidia_smi_csv(raw: &str) -> Vec<SshGpuInfo> {
@@ -118,45 +151,73 @@ fn shell_quote_single(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
 
+/// Quotes a remote folder but leaves a leading `~/` or `~name/` outside the
+/// quotes, where the remote shell still expands it.
+fn quote_remote_dir(dir: &str) -> String {
+    match dir.split_once('/') {
+        Some((home, rest))
+            if home.strip_prefix('~').is_some_and(|name| {
+                name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            }) =>
+        {
+            format!("{home}/{}", shell_quote_single(rest))
+        }
+        _ => shell_quote_single(dir),
+    }
+}
+
+/// Reads to the end, keeping the last `limit` bytes: `cat` on a training log
+/// must not fill the memory and then the window.
+async fn read_tail(stream: Option<impl AsyncRead + Unpin>, limit: usize) -> String {
+    let Some(mut stream) = stream else {
+        return String::new();
+    };
+    let mut kept = Vec::new();
+    let mut dropped = 0;
+    while matches!(stream.read_buf(&mut kept).await, Ok(n) if n > 0) {
+        if kept.len() > 2 * limit {
+            dropped += kept.len() - limit;
+            kept.drain(..kept.len() - limit);
+        }
+    }
+    if kept.len() > limit {
+        dropped += kept.len() - limit;
+        kept.drain(..kept.len() - limit);
+    }
+    let text = String::from_utf8_lossy(&kept);
+    if dropped == 0 {
+        text.into_owned()
+    } else {
+        format!("…（输出太长，前面 {dropped} 字节没有显示）\n{text}")
+    }
+}
+
 async fn run_command_with_timeout(mut cmd: Command, timeout: Duration) -> Result<(bool, Option<i32>, String, String), String> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let mut child = cmd.spawn().map_err(|e| format!("无法启动 SSH/SCP 进程：{e}"))?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
+    let (mut child, tree) = process_tree::spawn(&mut cmd)
+        .map_err(|e| format!("无法启动 SSH/SCP 进程：{e}"))?;
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let all = async {
-        let read_out = async {
-            let mut b = Vec::new();
-            if let Some(s) = stdout.as_mut() {
-                let _ = s.read_to_end(&mut b).await;
-            }
-            b
-        };
-        let read_err = async {
-            let mut b = Vec::new();
-            if let Some(s) = stderr.as_mut() {
-                let _ = s.read_to_end(&mut b).await;
-            }
-            b
-        };
-        tokio::join!(read_out, read_err, child.wait())
+        tokio::join!(
+            read_tail(stdout, MAX_OUTPUT_BYTES),
+            read_tail(stderr, MAX_OUTPUT_BYTES),
+            child.wait()
+        )
     };
-    let (out_b, err_b, status_res) = tokio::time::timeout(timeout, all)
-        .await
-        .map_err(|_| format!("SSH 操作超时（超过 {} 秒）。", timeout.as_secs()))?;
-    let status = status_res.map_err(|e| format!("等待 SSH 进程失败：{e}"))?;
-    Ok((
-        status.success(),
-        status.code(),
-        String::from_utf8_lossy(&out_b).into_owned(),
-        String::from_utf8_lossy(&err_b).into_owned(),
-    ))
+    let Ok((stdout, stderr, status)) = tokio::time::timeout(timeout, all).await else {
+        tree.kill().await;
+        let _ = child.kill().await;
+        return Err(format!("SSH 操作超时（超过 {} 秒）。", timeout.as_secs()));
+    };
+    let status = status.map_err(|e| format!("等待 SSH 进程失败：{e}"))?;
+    Ok((status.success(), status.code(), stdout, stderr))
 }
 
 pub async fn test_ssh_host(host: &SshHost, secrets: &[String]) -> SshTestResult {
-    let (mut args, target) = match build_ssh_base_args(host) {
+    let (mut args, target) = match connection_args(host, "-p", 10) {
         Ok(v) => v,
         Err(e) => {
             return SshTestResult {
@@ -223,9 +284,9 @@ pub async fn exec_ssh_command(
     if trimmed.is_empty() {
         return Err("请输入要在远程主机执行的命令。".to_string());
     }
-    let (mut args, target) = build_ssh_base_args(host)?;
+    let (mut args, target) = connection_args(host, "-p", 10)?;
     let remote_cmd = match work_dir.map(str::trim).filter(|s| !s.is_empty() && *s != "~") {
-        Some(dir) => format!("cd {} && {}", shell_quote_single(dir), trimmed),
+        Some(dir) => format!("cd {} && {}", quote_remote_dir(dir), trimmed),
         None => trimmed.to_string(),
     };
     args.push(target);
@@ -250,7 +311,6 @@ pub async fn scp_transfer(
     local_path: &str,
     remote_path: &str,
 ) -> Result<String, String> {
-    validate_host_fields(&host.alias, &host.host, host.port, &host.username)?;
     let local = local_path.trim();
     let remote = remote_path.trim();
     if local.is_empty() || remote.is_empty() {
@@ -259,28 +319,9 @@ pub async fn scp_transfer(
     if remote.chars().any(char::is_control) {
         return Err("远程路径包含非法字符。".to_string());
     }
-    let mut args = vec![
-        "-r".to_string(),
-        "-P".to_string(),
-        host.port.to_string(),
-        "-o".to_string(),
-        "BatchMode=yes".to_string(),
-        "-o".to_string(),
-        "ConnectTimeout=15".to_string(),
-        "-o".to_string(),
-        "StrictHostKeyChecking=accept-new".to_string(),
-    ];
-    let key = host.key_path.trim();
-    if !key.is_empty() {
-        if !Path::new(key).is_file() {
-            return Err(format!("找不到 SSH 私钥文件：{key}"));
-        }
-        args.push("-i".to_string());
-        args.push(key.to_string());
-        args.push("-o".to_string());
-        args.push("IdentitiesOnly=yes".to_string());
-    }
-    let spec = format!("{}@{}:{}", host.username.trim(), host.host.trim(), remote);
+    let (mut args, target) = connection_args(host, "-P", 15)?;
+    args.push("-r".to_string());
+    let spec = format!("{target}:{remote}");
     match direction {
         "upload" => {
             if !Path::new(local).exists() {
@@ -298,7 +339,7 @@ pub async fn scp_transfer(
 
     let mut cmd = Command::new("scp");
     cmd.args(&args);
-    let (ok, _code, _out, err) = run_command_with_timeout(cmd, SSH_EXEC_TIMEOUT).await?;
+    let (ok, _code, _out, err) = run_command_with_timeout(cmd, SCP_TIMEOUT).await?;
     if !ok {
         return Err(if err.trim().is_empty() {
             "SCP 文件传输失败。".to_string()
@@ -335,5 +376,97 @@ mod tests {
         assert!(validate_host_fields("bad", "host with space", 22, "root").is_err());
         assert!(validate_host_fields("bad", "example.com", 70000, "root").is_err());
         assert!(validate_host_fields("bad", "example.com", 22, "-evil").is_err());
+    }
+
+    fn host(key_path: &str) -> SshHost {
+        SshHost {
+            id: "h".into(),
+            alias: "gpu".into(),
+            host: "example.com".into(),
+            port: 2222,
+            username: "root".into(),
+            auth_type: "key_path".into(),
+            key_path: key_path.into(),
+            remote_work_dir: "~".into(),
+            notes: String::new(),
+            last_status: String::new(),
+            last_gpu_info: String::new(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_key_path_under_the_home_folder_is_found() {
+        let home = std::env::temp_dir().join(format!("po_ssh_id_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(home.join(".ssh")).unwrap();
+        fs::write(home.join(".ssh/id_ed25519"), "key").unwrap();
+        // What the form fills in for a new host.
+        let key = identity_file("~/.ssh/id_ed25519", Some(&home)).unwrap().unwrap();
+        assert_eq!(Path::new(&key), home.join(".ssh/id_ed25519"));
+        assert_eq!(identity_file(&key, Some(&home)).unwrap(), Some(key));
+        assert_eq!(identity_file("  ", Some(&home)).unwrap(), None);
+        assert!(identity_file("~/.ssh/missing", Some(&home)).is_err());
+
+        let (args, target) = connection_args(&host(""), "-P", 15).unwrap();
+        assert_eq!(target, "root@example.com");
+        assert_eq!(args[..2], ["-P", "2222"]);
+        assert!(!args.contains(&"-i".to_string()));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_remote_folder_keeps_its_tilde_and_nothing_else_is_expanded() {
+        let base = std::env::temp_dir().join(format!("po_ssh_home_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(base.join("my $PWD project")).unwrap();
+        let cd = |dir: &str| {
+            let out = std::process::Command::new("/bin/sh")
+                .args(["-c", &format!("cd {} && pwd -P", quote_remote_dir(dir))])
+                .env("HOME", &base)
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap().trim_end().to_string()
+        };
+        let want = base.canonicalize().unwrap();
+        assert_eq!(cd("~/my $PWD project"), want.join("my $PWD project").to_string_lossy());
+        assert_eq!(cd("~/"), want.to_string_lossy());
+        assert_eq!(cd(&base.join("my $PWD project").to_string_lossy()), want.join("my $PWD project").to_string_lossy());
+        assert_eq!(quote_remote_dir("~$(id)/x"), "'~$(id)/x'");
+        assert_eq!(quote_remote_dir("a'b"), "'a'\"'\"'b'");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn pasted_keys_are_private_and_go_away_with_the_host() {
+        let dir = std::env::temp_dir().join(format!("po_ssh_key_{}", uuid::Uuid::new_v4()));
+        let path = save_ssh_private_key(&dir, "h-1", "  KEY ONE\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "KEY ONE\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+            save_ssh_private_key(&dir, "h-1", "KEY TWO").unwrap();
+            assert_eq!(mode(&path), 0o600);
+        }
+        let other = save_ssh_private_key(&dir, "h-2", "KEY").unwrap();
+        delete_ssh_private_key(&dir, "h-1").unwrap();
+        delete_ssh_private_key(&dir, "h-1").unwrap(); // no key kept: fine
+        assert!(!path.exists() && other.exists());
+        assert!(delete_ssh_private_key(&dir, "../..").is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_the_end_of_a_long_output_is_kept() {
+        let long: Vec<u8> = (0..5000).flat_map(|n| format!("line {n}\n").into_bytes()).collect();
+        let text = read_tail(Some(&long[..]), 1000).await;
+        assert!(text.ends_with("line 4998\nline 4999\n"));
+        assert!(text.starts_with("…") && text.contains(&(long.len() - 1000).to_string()), "{text}");
+        assert!(text.len() < 1100);
+        assert_eq!(read_tail(Some(&b"short"[..]), 1000).await, "short");
+        assert_eq!(read_tail(None::<&[u8]>, 1000).await, "");
     }
 }

@@ -163,13 +163,16 @@ pub fn read_run_text_artifact(run_dir: &str, relative_path: &str) -> Result<Stri
     fs::read_to_string(&target).map_err(|e| format!("Failed to read artifact: {e}"))
 }
 
-pub fn read_file_as_base64(file_path: &str) -> Result<String, String> {
+pub fn read_file(file_path: &str) -> Result<Vec<u8>, String> {
     let p = Path::new(file_path);
     if !p.is_file() {
         return Err(format!("File not found: {file_path}"));
     }
-    let bytes = fs::read(p).map_err(|e| format!("Failed to read file '{file_path}': {e}"))?;
-    Ok(BASE64.encode(bytes))
+    fs::read(p).map_err(|e| format!("Failed to read file '{file_path}': {e}"))
+}
+
+pub fn read_file_as_base64(file_path: &str) -> Result<String, String> {
+    read_file(file_path).map(|bytes| BASE64.encode(bytes))
 }
 
 #[cfg(test)]
