@@ -590,20 +590,24 @@ def _waiting() -> Iterator[None]:
             raise _CallCancelled()
 
 
-_BUSY: set = set()  # changed only by the call whose turn it is
+_BUSY: Dict[str, Deque[object]] = {}  # calls per folder, first come first served; changed only by the call whose turn it is
 
 
 @contextmanager
 def _exclusive(what: str) -> Iterator[None]:
     """Keep other calls out of a folder that one is still working in while it waits (see `_waiting`)."""
-    while what in _BUSY:
-        with _waiting():
-            time.sleep(0.05)
-    _BUSY.add(what)
+    place = object()
+    line = _BUSY.setdefault(what, deque())
+    line.append(place)
     try:
+        while line[0] is not place:
+            with _waiting():
+                time.sleep(0.05)
         yield
     finally:
-        _BUSY.discard(what)
+        line.remove(place)
+        if not line:
+            del _BUSY[what]
 
 
 def _run(cmd: List[str], *, timeout: float, input: Optional[str] = None, **kwargs: Any) -> "subprocess.CompletedProcess[str]":
@@ -2627,6 +2631,24 @@ def tool_inspect_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any
     raise RuntimeError(f"Unsupported inspect action: {action}")
 
 
+def _studio_run_dir(ctx: RuntimeContext, args: Dict[str, Any], name: str) -> Path:
+    """The folder the caller chose, or a new one of its own: calls sent together start in the same second."""
+    chosen = str(args.get("out_dir") or "")
+    if chosen:
+        out_dir = Path(os.path.expanduser(chosen)).resolve()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        return out_dir
+    first = (ctx.data_dir / "studio_runs" / f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}").resolve()
+    out_dir, number = first, 2
+    while True:
+        try:
+            out_dir.mkdir(parents=True)
+            return out_dir
+        except FileExistsError:
+            out_dir = first.with_name(f"{first.name}_{number}")
+            number += 1
+
+
 def tool_data_analysis(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "profile").strip().lower()
     raw_df = str(args.get("file_path") or "").strip()
@@ -2641,9 +2663,7 @@ def tool_data_analysis(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
 
     if action == "analyze":
         repo = ctx.require_repo()
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        out_dir = Path(os.path.expanduser(str(args.get("out_dir") or (ctx.data_dir / "studio_runs" / f"data_{stamp}")))).resolve()
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir = _studio_run_dir(ctx, args, "data")
         question = str(args.get("question") or "")
         model = str(args.get("model") or "auto")
         cli_args = ["run-data-analysis", "--file", data_file, "--question", question, "--out-dir", str(out_dir), "--model", model]
@@ -2662,9 +2682,7 @@ def tool_run_sop(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     if sop not in valid:
         raise RuntimeError(f"`sop` must be one of {valid}")
     repo = ctx.require_repo()
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_dir = Path(os.path.expanduser(str(args.get("out_dir") or (ctx.data_dir / "studio_runs" / f"{sop}_{stamp}")))).resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = _studio_run_dir(ctx, args, sop)
 
     prefs_md = ""
     if bool(args.get("include_memories", True)):
@@ -2941,9 +2959,7 @@ def tool_custom_skills(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
         prompt = str(args.get("prompt") or "").strip()
         if not prompt:
             raise RuntimeError("`prompt` is required")
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        out_dir = Path(os.path.expanduser(str(args.get("out_dir") or (ctx.data_dir / "studio_runs" / f"skill_{stamp}")))).resolve()
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir = _studio_run_dir(ctx, args, "skill")
 
         skill_file_arg = str(args.get("skill_file") or "").strip()
         skill_id_arg = str(args.get("skill_id") or "").strip()
@@ -3020,6 +3036,13 @@ def _normalize_bbox_arg(raw: Any) -> str:
 
 
 def tool_figure_studio(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    # The script reads a figure's versions, waits for the model, then writes them back.
+    folder = args.get("bundle") or args.get("out_dir") or args.get("dir_path") or ""
+    with _exclusive("figures " + os.path.realpath(os.path.expanduser(str(folder)))):
+        return _figure_studio(ctx, args)
+
+
+def _figure_studio(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "list").strip().lower()
     timeout = max(30, int(args.get("timeout") or 180))
 
@@ -5422,6 +5445,11 @@ def _reference_sync(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]
 
 
 def tool_export_document(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    with _exclusive("export_document"):  # it picks a free file name, then waits for the converter to write the file
+        return _export_document(ctx, args)
+
+
+def _export_document(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "export").strip().lower()
     if action == "workspace":
         output = Path(str(args.get("out_path") or "")).expanduser()

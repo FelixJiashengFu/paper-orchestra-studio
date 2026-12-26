@@ -140,6 +140,69 @@ class SavesAndResultsTest(unittest.TestCase):
             self.together(*[lambda: self.mod.tool_reference_sync(self.ctx, {"action": "status"})] * 3)
         self.assertFalse((self.root / "overlap").exists(), "two syncs worked on the same clone at once")
 
+    def backend_script(self, name: str, body: str) -> None:
+        """A stand-in for one of the backend's tools; `args` maps its options to their values."""
+        script = self.repo / "tools" / name
+        script.parent.mkdir(exist_ok=True)
+        script.write_text("import json, pathlib, sys, time\n"
+                          "args = dict(zip(sys.argv[2::2], sys.argv[3::2]))\n" + body, encoding="utf-8")
+        self.ctx.python_bin = sys.executable
+
+    def test_changes_to_one_figure_are_made_one_after_the_other(self):
+        # Like the real tool: read the version list, wait for the model, write the list back.
+        self.backend_script("figure_studio.py", (
+            "manifest = pathlib.Path(args['--bundle'], 'manifest.json')\n"
+            "versions = json.loads(manifest.read_text())\n"
+            "time.sleep(0.3)\n"
+            "manifest.write_text(json.dumps(versions + [args.get('--instruction') or args['--version']]))\n"
+            "print(json.dumps({'ok': True}))\n"))
+        bundle = self.root / "bundle"
+        bundle.mkdir()
+        (bundle / "manifest.json").write_text("[]", encoding="utf-8")
+        changes = [{"action": "revise", "instruction": "first"}, {"action": "revise", "instruction": "second"},
+                   {"action": "restore", "version": "v1"}, {"action": "revise", "instruction": "last"}]
+        self.together(*[lambda change=change: self.mod.tool_figure_studio(self.ctx, {"bundle": str(bundle), **change})
+                        for change in changes])
+        self.assertEqual(json.loads((bundle / "manifest.json").read_text(encoding="utf-8")),
+                         ["first", "second", "v1", "last"], "a change was lost or made out of order")
+
+    def test_new_figures_in_one_folder_do_not_share_a_bundle(self):
+        self.backend_script("figure_studio.py", (
+            "bundle = pathlib.Path(args['--out-dir'], 'figure')\n"
+            "if bundle.exists(): bundle = bundle.with_name('figure_2')\n"
+            "time.sleep(0.3)\n"
+            "bundle.mkdir()\n"
+            "print(json.dumps({'ok': True}))\n"))
+        figures = self.root / "figures"
+        self.together(*[lambda: self.mod.tool_figure_studio(self.ctx, {"action": "create", "out_dir": str(figures), "prompt": "x"})] * 2)
+        self.assertEqual(sorted(p.name for p in figures.iterdir()), ["figure", "figure_2"])
+
+    def test_exports_with_one_title_get_their_own_files(self):
+        self.backend_script("doc_exporter.py", (
+            "time.sleep(0.3)\n"
+            "pathlib.Path(args['--out']).write_text(pathlib.Path(args['--input-md']).read_text())\n"
+            "print(json.dumps({'ok': True}))\n"))
+        with mock.patch.dict(os.environ, {"PO_DEFAULT_PDF_DIR": str(self.root)}):
+            self.together(*[lambda text=text: self.mod.tool_export_document(self.ctx, {
+                "format": "pdf", "title": "Report", "markdown_content": text}) for text in ("one", "two")])
+        self.assertEqual(sorted(p.read_text(encoding="utf-8") for p in self.root.glob("Report*.pdf")), ["one", "two"])
+
+    def test_studio_runs_started_together_get_their_own_folders(self):
+        data = self.root / "data.csv"
+        data.write_text("a\n1\n", encoding="utf-8")
+        self.backend_script("research_studio.py", "print(json.dumps({'ok': True, 'out': args['--out-dir']}))\n")
+        starts = {
+            "run_sop": {"sop": "paper_reading"},
+            "data_analysis": {"action": "analyze", "file_path": str(data), "async_mode": False},
+            "custom_skills": {"action": "run", "skill_id": "builtin-paper-reproduction", "prompt": "x"},
+        }
+        now = mock.Mock(wraps=self.mod.datetime)
+        now.now.return_value = self.mod.datetime(2026, 12, 1, 12, 0, 0)
+        for tool, args in starts.items():
+            with self.subTest(tool), mock.patch.object(self.mod, "datetime", now):
+                results = [getattr(self.mod, "tool_" + tool)(self.ctx, args) for _ in range(3)]
+                self.assertEqual(len({r["out"] for r in results}), 3, "runs from the same second share a folder")
+
     def test_a_failed_env_write_keeps_the_keys(self):
         env_file = self.repo / ".env"
         env_file.write_text("OPENAI_API_KEY=keep-me\n", encoding="utf-8")

@@ -4,7 +4,7 @@ Seven agent platforms, one feature set. Every bundle is generated from `plugins/
 
 ## Steadier tools in 1.8
 
-The server answers while a slow tool is still running, and cancelling a tool ends the processes it started. Two compiles or Overleaf syncs of the same folder take turns. Partial saves keep the fields you did not send. `po_list_templates` returns short entries by default: pass `name` or `full` for the style guides. The server runs on Python 3.9 and later.
+The server answers while a slow tool is still running, and cancelling a tool ends the processes it started. Compiles of one folder, changes to one figure and Overleaf syncs take turns. Partial saves keep the fields you did not send. `po_list_templates` returns short entries by default: pass `name` or `full` for the style guides. The server runs on Python 3.9 and later.
 
 ## Safer writing in 1.7
 
