@@ -27,6 +27,7 @@ import argparse
 import base64
 import contextlib
 from datetime import datetime, timezone
+import hashlib
 import io
 import json
 import os
@@ -286,7 +287,7 @@ def _next_version_name(versions: List[Dict[str, Any]]) -> str:
 
 def _exec_plot_code(code_text: str, work_dir: Optional[str] = None) -> Tuple[Optional[str], str]:
     """Executes Python matplotlib code safely using paper_banana_utils, capturing syntax/runtime errors."""
-    from utils.paper_banana_utils import _clean_python_code, execute_plot_code_worker
+    from utils.paper_banana_utils import _clean_python_code, run_plot_code
 
     code_clean = _clean_python_code(code_text)
     if not code_clean:
@@ -296,15 +297,10 @@ def _exec_plot_code(code_text: str, work_dir: Optional[str] = None) -> Tuple[Opt
     except SyntaxError as exc:
         return None, f"SyntaxError line {exc.lineno}: {exc.msg}"
 
-    old_cwd = os.getcwd()
     try:
-        if work_dir and os.path.isdir(work_dir):
-            os.chdir(work_dir)
-        img_b64 = execute_plot_code_worker(code_clean)
+        img_b64 = run_plot_code(code_clean, work_dir if work_dir and os.path.isdir(work_dir) else None)
     except Exception as exc:
         return None, f"{type(exc).__name__}: {exc}\n{traceback.format_exc()[-600:]}"
-    finally:
-        os.chdir(old_cwd)
 
     if not img_b64:
         return None, "绘图脚本运行后未能捕获到非空图形，请确认已调用 matplotlib 绘制元素。"
@@ -400,6 +396,16 @@ def cmd_list(args: argparse.Namespace) -> Dict[str, Any]:
     }
 
 
+def _bundle_stem(bundle_dir: str) -> Optional[str]:
+    """Name (lower case, no extension) of the image a bundle belongs to; None if there is no telling."""
+    try:
+        with open(os.path.join(bundle_dir, "manifest.json"), "r", encoding="utf-8") as fh:
+            target = json.load(fh).get("target_rel_path") or ""
+    except FileNotFoundError:
+        return None
+    return os.path.splitext(os.path.basename(target))[0].lower() or None
+
+
 def cmd_ensure_bundle(args: argparse.Namespace) -> Dict[str, Any]:
     base_dir = os.path.abspath(args.dir)
     img_path = os.path.abspath(args.image)
@@ -409,6 +415,11 @@ def cmd_ensure_bundle(args: argparse.Namespace) -> Dict[str, Any]:
     stem = os.path.splitext(os.path.basename(img_path))[0]
     slug = _slugify(stem)
     bundle_dir = os.path.join(base_dir, "figures", "bundles", slug)
+    if _bundle_stem(bundle_dir) not in (None, stem.lower()):
+        # Another image has this folder already: "结果.png" and "对比.png" are
+        # both "figure", and the second one opened the versions of the first.
+        slug = f"{slug[:39]}_{hashlib.sha1(stem.encode('utf-8', 'replace')).hexdigest()[:8]}"
+        bundle_dir = os.path.join(base_dir, "figures", "bundles", slug)
     if os.path.isfile(os.path.join(bundle_dir, "manifest.json")):
         return {"ok": True, "bundle": _enrich_bundle(bundle_dir, base_dir)}
 

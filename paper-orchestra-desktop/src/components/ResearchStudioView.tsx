@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
+import { confirmAction } from "../confirmAction";
 import type {
   DataAnalysisResult,
   DataProfile,
@@ -650,17 +651,26 @@ export function ResearchStudioView({ onApplyHandoff, onToast }: ResearchStudioVi
                   onClick={() => setSelectedSkillId(s.id)}
                 >
                   <div className="row" style={{ justifyContent: "space-between" }}>
-                    <strong>{s.name}</strong>
+                    <button
+                      type="button"
+                      aria-pressed={s.id === selectedSkillId}
+                      style={{ background: "none", border: "none", padding: 0, color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer" }}
+                    >
+                      <strong>{s.name}</strong>
+                    </button>
                     <div className="row">
                       <span className="badge badge-neutral">{s.builtin ? "内置" : s.category}</span>
                       {!s.builtin && (
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
+                          aria-label={`删除技能 ${s.name}`}
+                          title="删除"
                           onClick={async (e) => {
                             e.stopPropagation();
-                            await api.deleteSkill(s.id);
-                            await refreshSkills();
+                            if (!(await confirmAction(`删除技能「${s.name}」？技能文件会一并删除，不能撤销。`))) return;
+                            try { await api.deleteSkill(s.id); await refreshSkills(); }
+                            catch (error) { onToast(`删除技能失败：${error}`, true); }
                           }}
                         >
                           <Trash2 size={12} />

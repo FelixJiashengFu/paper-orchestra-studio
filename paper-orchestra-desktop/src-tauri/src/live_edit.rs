@@ -48,9 +48,7 @@ use crate::artifacts::resolve_safe_subpath;
 use crate::db::DbState;
 use crate::env_config::{enriched_path_env, strip_windows_unc};
 use crate::export;
-
-#[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::process_tree;
 
 /// Originals of edited files, under the run root.
 pub const BACKUP_DIR: &str = ".edit_backup";
@@ -1551,13 +1549,8 @@ async fn run_tool(
     for (key, value) in extra_env {
         cmd.env(key, value);
     }
-    #[cfg(target_os = "windows")]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
 
-    let mut child = cmd.spawn()?;
-    let pid = child.id();
+    let (mut child, tree) = process_tree::spawn(&mut cmd)?;
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
     let finished = {
@@ -1585,9 +1578,8 @@ async fn run_tool(
             timed_out: false,
         }),
         Err(_) => {
-            if let Some(pid) = pid {
-                kill_children(pid).await;
-            }
+            // latexmk starts pdflatex / bibtex, which must stop too.
+            tree.kill().await;
             let _ = child.kill().await;
             Ok(ToolRun {
                 stdout: String::new(),
@@ -1595,30 +1587,6 @@ async fn run_tool(
                 timed_out: true,
             })
         }
-    }
-}
-
-/// latexmk starts pdflatex / bibtex as child processes: stop those too.
-async fn kill_children(pid: u32) {
-    #[cfg(target_os = "windows")]
-    {
-        let mut kill = Command::new("taskkill");
-        kill.args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        kill.creation_flags(CREATE_NO_WINDOW);
-        let _ = kill.status().await;
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = Command::new("pkill")
-            .args(["-KILL", "-P", &pid.to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await;
     }
 }
 
@@ -1642,18 +1610,11 @@ mod tests {
 
     use super::*;
 
-    /// Scratch space: `PO_TEST_TMP`, else the external test volume when it is
-    /// mounted (the internal disk is nearly full), else the system temp dir.
+    /// Scratch space: `PO_TEST_TMP`, else the system temp dir. Never a disk
+    /// that happens to be mounted: tests must not write to someone's volume,
+    /// and a slow one stretches every save (each flushes the disk twice).
     fn scratch_root() -> PathBuf {
-        if let Ok(dir) = std::env::var("PO_TEST_TMP") {
-            return PathBuf::from(dir);
-        }
-        let ext = Path::new("/Volumes/PODev/po-test/live-editor");
-        if ext.is_dir() {
-            ext.to_path_buf()
-        } else {
-            std::env::temp_dir()
-        }
+        std::env::var_os("PO_TEST_TMP").map_or_else(std::env::temp_dir, PathBuf::from)
     }
 
     /// Temp folder removed on drop, even when an assertion fails.
@@ -1981,12 +1942,11 @@ mod tests {
                 drop(compiling);
                 assert!(task.await.unwrap().unwrap().has_backup);
             } else {
-                let saved = tokio::time::timeout(Duration::from_secs(10), &mut task)
-                    .await
-                    .expect("a save must not wait for the compile here")
-                    .unwrap()
-                    .unwrap();
-                assert!(saved.has_backup);
+                // Asked without a clock: a save also flushes the disk, and
+                // queues behind the saves of tests running beside this one.
+                let wait = tokio::time::timeout(Duration::ZERO, wait_for_compile(&state)).await;
+                assert!(matches!(wait, Ok(None)), "a save must not wait for the compile here");
+                assert!(task.await.unwrap().unwrap().has_backup);
                 drop(compiling);
             }
             let src = run.0.join("content_refinement_workdir/paper.tex");

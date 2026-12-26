@@ -9,8 +9,11 @@
 Each test pins the fix without a real model, LaTeX, or Windows.
 """
 
+import contextlib
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -53,6 +56,55 @@ class PageGridTests(unittest.TestCase):
             with mock.patch.object(pdf_utils.cv2, "imencode", return_value=(False, None)):
                 paths = pdf_utils.pdf_to_grid_images(pdf, os.path.join(tmp, "out"))
             self.assertEqual(paths, [])
+
+
+    def test_a_landscape_page_fits_the_grid(self):
+        # pdflscape turns the page of a wide table; stacking it next to a
+        # portrait page raised a ValueError that ended the refinement stage.
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = os.path.join(tmp, "paper.pdf")
+            doc = pymupdf.open()
+            doc.new_page(width=200, height=260)
+            doc.new_page(width=200, height=260).set_rotation(90)
+            doc.save(pdf)
+            doc.close()
+            paths = pdf_utils.pdf_to_grid_images(pdf, os.path.join(tmp, "out"), scale=1.0)
+            self.assertEqual(len(paths), 1)
+            grid = pymupdf.Pixmap(paths[0])
+            self.assertEqual((grid.width, grid.height), (520, 520))
+
+
+class CompileTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        with open(os.path.join(self.dir, "paper.tex"), "w", encoding="utf-8") as f:
+            f.write("x")
+
+    def compile(self, run):
+        shown = io.StringIO()
+        with mock.patch("subprocess.run", side_effect=run) as ran, contextlib.redirect_stdout(shown):
+            pdf_utils.compile_latex(self.dir, os.path.join(self.dir, "paper.pdf"), "paper")
+        return ran.call_count, shown.getvalue()
+
+    def test_brackets_in_the_tex_log_are_shown(self):
+        # "[/..." is a closing tag to rich: printing the log raised MarkupError,
+        # and the LaTeX error it was meant to show was lost.
+        log = b"! LaTeX Error: File `a.png' not found.\nl.7 \\includegraphics[/tmp/x]{a.png} [red]"
+        _, shown = self.compile(lambda *a, **k: mock.Mock(returncode=1, stdout=log, stderr=b"see [/docs]"))
+        for text in ("LaTeX Error", "[/tmp/x]", "[red]", "[/docs]"):
+            self.assertIn(text, shown)
+
+    def test_a_timeout_ends_the_build(self):
+        # The PDF of an interrupted build is thrown away, so the three further
+        # commands could only wait as long again.
+        def slow(command, **kwargs):
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+        runs, shown = self.compile(slow)
+        self.assertEqual(runs, 1)
+        self.assertIn("TIMEOUT after 120s", shown)
 
 
 class RefinementTests(unittest.TestCase):

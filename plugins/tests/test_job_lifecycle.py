@@ -5,17 +5,17 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from unittest import mock
 
+from support import TempDir
 from test_hardening_and_doc_parity import load_server
 
 
 class JobLifecycleTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.temp = TempDir()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.mod, self.ctx = load_server(str(self.root / "data"))

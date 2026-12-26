@@ -814,7 +814,9 @@ def get_client(spec: ProviderSpec):
             vertex_location = os.getenv("VERTEX_AI_LOCATION")
             vertex = bool(spec.name == "gemini" and vertex_project and vertex_location)
 
-            http_kwargs: Dict[str, Any] = {}
+            # The SDK has no timeout of its own: a connection that stalls would
+            # hold the run forever. Same 10 minutes as above (milliseconds here).
+            http_kwargs: Dict[str, Any] = {"timeout": 600_000}
             if base_url:
                 http_kwargs["base_url"] = base_url
             if spec.headers:
@@ -822,7 +824,7 @@ def get_client(spec: ProviderSpec):
             api_version = gemini_api_version(vertex)
             if api_version:
                 http_kwargs["api_version"] = api_version
-            http_options = types.HttpOptions(**http_kwargs) if http_kwargs else None
+            http_options = types.HttpOptions(**http_kwargs)
 
             if vertex:
                 print(f"Using Vertex AI configuration. Project: {vertex_project}, Location: {vertex_location}")
@@ -940,6 +942,21 @@ def _redact_with(out: str, keys: List[str]) -> str:
     except Exception:
         pass
     return out
+
+
+_SECRET_NAME_RE = re.compile(r"(?i)(api_?key|token|secret|password|credential)")
+
+
+def env_without_secrets() -> Dict[str, str]:
+    """os.environ without API keys, tokens and passwords: the environment for a
+    child process that runs model-written code, which follows documents and data
+    the user did not write. Not a sandbox: the code can still read files."""
+    # Not placeholder keys such as "ollama", which also occur in PATH.
+    keys = [key for key in _configured_secrets() if len(key) >= 16]
+    return {
+        name: value for name, value in os.environ.items()
+        if not _SECRET_NAME_RE.search(name) and not any(key in value for key in keys)
+    }
 
 
 def redact_secrets(text: Any) -> str:

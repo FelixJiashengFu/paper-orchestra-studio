@@ -150,6 +150,31 @@ pub fn list_skills(app_data_dir: &Path) -> Result<Vec<SkillEntry>, String> {
     Ok(items)
 }
 
+/// The id (file name) for a skill that is not an edit of a given one. Chinese
+/// characters do not survive in it, so different names often give the same id:
+/// a file holding another skill is left alone and the next free number used.
+/// The same skill saved or imported again keeps its id and is updated.
+fn new_skill_id(dir: &Path, name: &str, body: &str) -> String {
+    let mut base = sanitize_skill_id(name);
+    if base.starts_with("builtin-") {
+        base = format!("custom-{base}");
+    }
+    let named = |text: &str| parse_skill_markdown("", text, "").name;
+    let same = |old: &str| old == body || (!named(old).is_empty() && named(old) == named(body));
+    let mut id = base.clone();
+    for n in 2.. {
+        let taken = match fs::read_to_string(dir.join(format!("{id}.md"))) {
+            Ok(old) => !same(&old),
+            Err(e) => e.kind() == std::io::ErrorKind::InvalidData, // exists, but not as text
+        };
+        if !taken {
+            break;
+        }
+        id = format!("{base}-{n}");
+    }
+    id
+}
+
 pub fn save_skill(app_data_dir: &Path, input: &SaveSkillInput) -> Result<SkillEntry, String> {
     let name = input.name.trim();
     if name.is_empty() {
@@ -160,16 +185,6 @@ pub fn save_skill(app_data_dir: &Path, input: &SaveSkillInput) -> Result<SkillEn
     }
     let dir = skills_dir(app_data_dir);
     fs::create_dir_all(&dir).map_err(|e| format!("创建技能目录失败：{e}"))?;
-
-    let mut id = input
-        .id
-        .as_deref()
-        .map(sanitize_skill_id)
-        .filter(|s| !s.is_empty() && !s.starts_with("builtin-"))
-        .unwrap_or_else(|| sanitize_skill_id(name));
-    if id.starts_with("builtin-") {
-        id = format!("custom-{id}");
-    }
 
     let body = if input.content.trim_start().starts_with("---") {
         input.content.clone()
@@ -187,8 +202,18 @@ pub fn save_skill(app_data_dir: &Path, input: &SaveSkillInput) -> Result<SkillEn
             input.content.trim()
         )
     };
+    let edited = input
+        .id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(sanitize_skill_id)
+        .filter(|s| !s.starts_with("builtin-"));
+    let id = match edited {
+        Some(id) => id,
+        None => new_skill_id(&dir, name, &body),
+    };
     let path = dir.join(format!("{id}.md"));
-    fs::write(&path, body.as_bytes()).map_err(|e| format!("保存技能文件失败：{e}"))?;
+    crate::env_config::atomic_write(&path, &body).map_err(|e| format!("保存技能文件失败：{e}"))?;
     let now = Utc::now().to_rfc3339();
     Ok(SkillEntry {
         id,
@@ -253,5 +278,46 @@ mod tests {
         assert!(delete_skill(&dir, "builtin-paper-deep-read").is_err());
         delete_skill(&dir, &saved.id).unwrap();
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_skill_never_replaces_a_different_one() {
+        let dir = std::env::temp_dir().join(format!("po_skills_clash_{}", Uuid::new_v4()));
+        let save = |id: Option<&str>, name: &str, content: &str| {
+            save_skill(
+                &dir,
+                &SaveSkillInput {
+                    id: id.map(str::to_string),
+                    name: name.to_string(),
+                    description: String::new(),
+                    category: String::new(),
+                    content: content.to_string(),
+                },
+            )
+            .unwrap()
+        };
+        let custom = || {
+            let mut all: Vec<_> = list_skills(&dir).unwrap().into_iter()
+                .filter(|s| !s.builtin).map(|s| (s.id, s.name)).collect();
+            all.sort();
+            all
+        };
+        // Only "v2" survives in both file names.
+        let polish = save(None, "润色 v2", "Polish the text.");
+        let review = save(None, "审稿 v2", "Review the text.");
+        assert_ne!(polish.id, review.id);
+        assert_eq!(custom().len(), 2, "{:?}", custom());
+
+        // Importing the same skill again still updates it, and so does editing.
+        assert_eq!(save(None, "审稿 v2", "Review it twice.").id, review.id);
+        assert_eq!(save(Some(&polish.id), "润色 v3", "Polish more.").id, polish.id);
+        let names: Vec<_> = custom().into_iter().map(|(_, name)| name).collect();
+        assert_eq!(names.len(), 2);
+        assert!(names.contains(&"润色 v3".to_string()) && names.contains(&"审稿 v2".to_string()));
+
+        // Names with no usable character at all, saved within one second.
+        assert_ne!(save(None, "翻译", "Translate.").id, save(None, "总结", "Summarise.").id);
+        assert_eq!(custom().len(), 4);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

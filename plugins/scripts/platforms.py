@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import shutil
+import tempfile
 from typing import Dict, Tuple
 
 PLUGINS_ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +31,19 @@ BRIDGE_FILES = ("server.mjs", "studio.mjs", "tools.mjs")
 
 # Antigravity shares the canonical skill bodies so sync_platforms manages all 13 uniformly.
 ANTIGRAVITY_TUNED_SKILLS: Tuple[str, ...] = ()
+
+
+class TempDir(tempfile.TemporaryDirectory):
+    """A scratch folder that a server just stopped may still hold open or be writing to.
+
+    `TemporaryDirectory(ignore_cleanup_errors=True)` is the same thing, but only from Python 3.10."""
+
+    def cleanup(self) -> None:
+        shutil.rmtree(self.name, ignore_errors=True)
+        try:
+            super().cleanup()
+        except OSError:
+            pass
 
 
 @dataclass(frozen=True)

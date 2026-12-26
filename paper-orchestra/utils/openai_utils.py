@@ -12,16 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import Any, Optional
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Optional
 import re
 import json
 import time
 import os
-import sys
-import cv2  # type: ignore
 import base64
 
-from openai import OpenAI  # type: ignore
 from dotenv import load_dotenv  # type: ignore
 
 dot_file = os.path.join(os.path.dirname(__file__), "../.env")
@@ -48,6 +47,9 @@ from utils.providers import (  # noqa: E402
     resolve_model,
     vision_error_scope,
 )
+
+if TYPE_CHECKING:  # the SDK is loaded by utils.providers.get_client on first use
+    from openai import OpenAI
 
 
 def is_deepseek_model(model_name: str) -> bool:
@@ -202,6 +204,8 @@ def call_openai_models_with_content(
                 usage_tracker.record_error(provider_label, model_name)
                 raise
             usage_tracker.record_response(provider_label, model_name, response)
+            if getattr(response.choices[0], "finish_reason", None) == "length":
+                print(f" >> [{provider_label}] '{model_name}' stopped at its output limit; the reply is cut off.")
             if pending_limits is not None:
                 remember_limits(provider.name, model_name, pending_limits)
                 pending_limits = None
@@ -265,6 +269,11 @@ def call_openai_models_with_content(
                 normalized_content = _strip_images(normalized_content)
                 pending_limits = None  # the images went, not a smaller copy of them
                 continue
+
+            # Other 4xx (prompt too long, unknown model, no balance...) will fail
+            # the same way again, as on the Anthropic path.
+            if status in (400, 402, 404, 413, 422):
+                raise e
 
             if attempt + 1 == max_retries:
                 print(f"Error: All {max_retries} retry attempts failed.")

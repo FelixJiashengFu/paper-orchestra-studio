@@ -110,7 +110,7 @@ pub fn before_change(
     record(conn, old, if replaced { "replace" } else { "auto" }, "")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn create_writing_project(
     state: State<'_, DbState>,
     title: String,
@@ -127,7 +127,7 @@ fn create_with_materials(
     template: &str,
     materials: Materials,
 ) -> Result<Project, String> {
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let tx = db::write_transaction(conn)?;
     let project = db::create_project(&tx, title, template)?;
     tx.execute(
         "UPDATE projects SET idea_markdown=?2, experimental_log_markdown=?3 WHERE id=?1",
@@ -143,7 +143,7 @@ fn create_with_materials(
     Ok(saved)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn keep_draft_version(
     state: State<'_, DbState>,
     project_id: String,
@@ -151,7 +151,7 @@ pub fn keep_draft_version(
     label: String,
 ) -> Result<(), String> {
     let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let tx = db::write_transaction(&conn)?;
     let project = db::get_project(&tx, &project_id)?;
     if project.updated_at != expected_updated_at {
         return Err("项目已在其他窗口更新，请重新载入后再保留版本。".into());
@@ -191,7 +191,7 @@ fn versions(conn: &Connection, project_id: &str) -> Result<Vec<Version>, String>
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_draft_versions(
     state: State<'_, DbState>,
     project_id: String,
@@ -214,7 +214,7 @@ fn version(conn: &Connection, project_id: &str, version_id: i64) -> Result<Mater
     .map_err(|_| "这个版本已不可用，请重新打开版本记录。".into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_draft_version(
     state: State<'_, DbState>,
     project_id: String,
@@ -225,7 +225,7 @@ pub fn get_draft_version(
 }
 
 /// Save even a conflicted in-memory draft. Never truncate a file chosen in the picker.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn export_materials(path: String, text: String) -> Result<(), String> {
     let path = Path::new(&path);
     if !path.is_absolute()

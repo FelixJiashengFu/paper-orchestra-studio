@@ -17,6 +17,7 @@ import traceback
 import json
 import shutil
 
+from utils.common_utils import prompt_json
 from utils.pdf_utils import compile_latex, load_paper, pdf_to_grid_images
 from utils.gemini_utils import parse_gemini_json_latex_response
 from utils.llm_backend_utils import (
@@ -282,7 +283,7 @@ Respond in JSON format with the following structure:
             cur_pdf_path = os.path.join(self.work_dir, f"{cur_filename}.pdf")
 
             previous_log_str = (
-                json.dumps(self.worklogs, indent=4) if self.worklogs else "None"
+                prompt_json(self.worklogs, indent=4) if self.worklogs else "None"
             )
 
             user_prompt_text = f"""
@@ -292,7 +293,7 @@ REFLECTION ITERATION {i+1}.
 {previous_log_str}
 
 --- CURRENT REVIEWER FEEDBACK (Score: {self.current_score}) ---
-{json.dumps(current_peer_review, indent=2)}
+{prompt_json(current_peer_review, indent=2)}
 
 --- CONFERENCE GUIDELINES ---
 {context_files['guidelines']}
@@ -548,7 +549,7 @@ You must STRICTLY follow the provided formatting guidelines.
 CRITICAL: You are ONLY allowed to make formatting, layout, and spacing adjustments. You MUST NOT change any content, text, claims, data, or citations in the paper unless explicitly allowed by the feedback.
 
 --- CURRENT FORMATTING FEEDBACK ---
-{json.dumps(formatting_review, indent=2)}
+{prompt_json(formatting_review, indent=2)}
 
 --- CONFERENCE GUIDELINES ---
 {self._read_file(self.guidelines_path)}

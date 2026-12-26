@@ -30,14 +30,15 @@ from utils.common_utils import (
 )
 from utils.pipeline_state import (
     OUTLINE_CHECKPOINT,
+    check_refined_pdf,
     effective_idea_path,
     init_pipeline_state,
     input_fingerprint,
     mark_node,
+    note_missing_references,
     outline_checkpoint_path,
     record_stage_failure,
     stage_completed,
-    valid_pdf,
 )
 from utils.run_reports import with_run_reports
 
@@ -158,6 +159,7 @@ def write_single_paper(
                     cutoff_date=research_cutoff,
                 )
                 mark_node(base_dir, state, "literature", "completed")
+                note_missing_references(base_dir, state)
             shutil.copy(
                 osp.join(literature_agent_output_dir, "outline_v1.json"),
                 outline_file_path,
@@ -227,8 +229,7 @@ def write_single_paper(
                 refined_pdf_path = content_refinement_agent.run(
                     texfile_path=raw_draft_tex_path
                 )
-                if not valid_pdf(refined_pdf_path):
-                    raise RuntimeError(f"Content refinement failed to produce a PDF: {refined_pdf_path}")
+                check_refined_pdf(base_dir, state, refined_pdf_path)
                 mark_node(base_dir, state, "refinement", "completed")
 
             active_stage = "compile"

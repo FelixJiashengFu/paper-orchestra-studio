@@ -410,7 +410,7 @@ function renderOverview(): string {
   const run = activeRun();
   const counts = state.snapshot.env?.counts || {};
   const jobs: any[] = state.snapshot.jobs || [];
-  const runningJobs = jobs.filter((j) => j.running).length;
+  const runningJobs = jobs.filter((j) => j.alive).length;
   const stageIdx = Math.max(0, STAGE_ORDER.indexOf(String(run?.current_stage || "outline").toLowerCase()));
   const recentLogs = (state.runLogs || []).slice(-12).reverse();
   const prompt = interventionText();
@@ -662,10 +662,10 @@ function renderRuns(): string {
                       (j) => `
                     <tr>
                       <td><div class="mono">${esc(j.job_id)}</div><div style="font-size:11.5px;color:var(--muted)">${esc(j.kind || j.title || "")}</div></td>
-                      <td>${statusPillHtml(j.running ? "running" : j.stopped ? "stopped" : j.returncode === 0 ? "completed" : "failed")}</td>
+                      <td>${statusPillHtml(j.status)}</td>
                       <td class="mono">${esc(j.pid ?? "—")}</td>
                       <td class="mono">${esc(j.run_dir || "")}</td>
-                      <td>${j.running ? `<button class="btn small danger" data-stop-job="${esc(j.job_id)}" type="button">急停</button>` : ""}</td>
+                      <td>${j.status === "running" ? `<button class="btn small danger" data-stop-job="${esc(j.job_id)}" type="button">急停</button>` : ""}</td>
                     </tr>`,
                     )
                     .join("")}
@@ -2469,7 +2469,9 @@ function bindEvents(): void {
     btn.addEventListener("click", async () => {
       try {
         const res = await bridge.callTool("po_compute_and_memory", { action: "test_host", host_id: btn.dataset.testHost! });
-        showToast(`主机检测完成: ${String((res as any).gpu_info || (res as any).status || "ok")}`);
+        if (res.ok === false) throw new Error(String(res.error || "SSH 连接失败"));
+        const gpus = (res.gpus as any[] | undefined) || [];
+        showToast(`主机可用：${String(res.system_info || "")}，${gpus.length ? gpus.map((g) => g.name).join("、") : "未检测到 GPU"}`);
       } catch (e) {
         showToast(String(e), true);
       }

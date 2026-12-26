@@ -452,6 +452,27 @@ test("plugin entrypoint supports synchronous require(), strict Cordis service in
   }
 });
 
+test("McpStdioBridge tells the server about a request it no longer waits for", async () => {
+  // Answers initialize, never answers the tool call, and reports what else it was sent.
+  const server = `
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+      const { id, method, params } = JSON.parse(line);
+      const send = (result, to) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: to, result }) + "\\n");
+      if (method === "initialize") send({}, id);
+      if (method === "notifications/cancelled") send(params, "seen");
+    });`;
+  const bridge = new McpStdioBridge({ command: process.execPath, args: ["-e", server] });
+  try {
+    await assert.rejects(bridge.request("tools/call", { name: "po_run_sop" }, 200), /timed out after 200ms/);
+    const seen = await new Promise((resolve, reject) => {
+      bridge._pending.set("seen", { resolve, reject, timer: setTimeout(() => reject(new Error("no cancellation")), 3000) });
+    });
+    assert.deepEqual(seen.result, { requestId: 2, reason: "timeout" });
+  } finally {
+    bridge.close();
+  }
+});
+
 test("client.js registers sidebar slots, resolves dsh-app/web route URLs, and handles UI postMessage bridge", async () => {
   const clientCode = readFileSync(join(PLUGIN_ROOT, "lib", "client.js"), "utf8");
   let loaded = null;

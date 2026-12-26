@@ -16,8 +16,6 @@ import base64
 import os
 from typing import Any, Callable, Dict, List, Optional
 
-from google.genai import types
-
 from utils.anthropic_utils import (
     CLAUDE_MANY_IMAGES,
     CLAUDE_MANY_IMAGES_MAX_EDGE,
@@ -38,7 +36,6 @@ from utils.openai_utils import (
 from utils import usage_tracker
 from utils.agent_control import set_current_task
 from utils.image_fit import fit_with_limits
-from utils.pdf_utils import load_paper
 from utils.agent_cli_utils import call_agent_cli, env_prefix as _cli_env_prefix, find_cli
 from utils.providers import (
     CLI_KIND,
@@ -538,6 +535,8 @@ def _dispatch_parts(
         )
 
     # gemini protocol
+    from google.genai import types
+
     gemini_parts: List[types.Part] = []
     for p in parts:
         if p["type"] == "text" and p.get("text"):
@@ -643,6 +642,8 @@ def call_llm_with_pdf(
     spec, model = resolve_model(model_name)
 
     def text_fallback() -> Dict[str, Any]:
+        from utils.pdf_utils import load_paper  # PyMuPDF and OpenCV: only for this fallback
+
         paper_text = load_paper(pdf_path, min_size=100)
         full_prompt = f"Paper Content:\n{paper_text}\n\nTask:\n{prompt}"
         cfg: Dict[str, Any] = {"temperature": temperature}
@@ -672,6 +673,8 @@ def call_llm_with_pdf(
 
     if spec.kind == "openai":
         return text_fallback()
+
+    from google.genai import types
 
     with open(pdf_path, "rb") as f:
         pdf_bytes = f.read()

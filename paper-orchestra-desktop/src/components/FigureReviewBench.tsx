@@ -117,7 +117,7 @@ export function FigureReviewBench({
         revokeUrl = base64ToBlobUrl(b64, guessImageMime(p));
         setImgUrl(revokeUrl);
       } catch {
-        setImgUrl(null);
+        if (!cancelled) setImgUrl(null);
       }
     }
     void loadPreview();
@@ -301,7 +301,7 @@ export function FigureReviewBench({
         <div className="card stack">
           <div className="row" style={{ justifyContent: "space-between" }}>
             <strong>三路线科研绘图 & 参考图风格复刻（Nature/Science 工作流）</strong>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCreateOpen(false)}>
+            <button type="button" className="btn btn-ghost btn-sm" aria-label="收起新建图表" onClick={() => setCreateOpen(false)}>
               <X size={13} />
             </button>
           </div>

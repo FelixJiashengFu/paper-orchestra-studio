@@ -10,6 +10,7 @@ import type {
   CitationAuditEntry,
   CitationStatus,
   ConnectionCheckReport,
+  PipelineState,
   ProviderCheckResult,
   ScholarCheckResult,
   UsageCost,
@@ -18,7 +19,7 @@ import type {
   UsageReport,
   UsageRowCost,
 } from "./types";
-import { USAGE_DETAIL_KEYS } from "./types";
+import { USAGE_DETAIL_KEYS } from "./types.ts";
 
 type Obj = Record<string, unknown>;
 
@@ -285,6 +286,38 @@ export function normalizeConnectionReport(raw: unknown): ConnectionCheckReport {
       })
     : [];
   return { providers, scholar };
+}
+
+// ---------------------------------------------------------------------------
+// pipeline_state.json
+// ---------------------------------------------------------------------------
+
+export function parsePipelineState(text: string): PipelineState | null {
+  const r = parseObject(text);
+  if (!r || !Array.isArray(r.nodes)) return null;
+  return {
+    version: num(r.version),
+    resumed: r.resumed === true,
+    updated_at: str(r.updated_at),
+    nodes: r.nodes.filter(isObj).map((n) => ({
+      id: str(n.id),
+      label: str(n.label) || str(n.id),
+      depends_on: strList(n.depends_on),
+      status: str(n.status) || "pending",
+      model: str(n.model),
+      started_at: strOrNull(n.started_at),
+      finished_at: strOrNull(n.finished_at),
+      artifact: str(n.artifact),
+      error: strOrNull(n.error),
+      note: strOrNull(n.note),
+    })),
+    issues: (Array.isArray(r.issues) ? r.issues : []).filter(isObj).map((i) => ({
+      timestamp: str(i.timestamp),
+      stage: str(i.stage),
+      severity: str(i.severity),
+      message: str(i.message),
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------

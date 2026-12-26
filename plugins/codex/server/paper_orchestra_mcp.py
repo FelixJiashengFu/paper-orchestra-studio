@@ -26,7 +26,8 @@ from __future__ import annotations
 
 import argparse
 import base64
-from contextlib import contextmanager
+from collections import deque
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import html as html_lib
 import importlib.util
@@ -35,6 +36,7 @@ import mimetypes
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import socket
@@ -43,8 +45,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, Iterator, List, Optional, Tuple
 import uuid
 import zipfile
 
@@ -507,6 +510,124 @@ def _host_agent_info() -> Dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Tool calls in flight
+# ---------------------------------------------------------------------------
+
+class _CallCancelled(BaseException):
+    """Nobody waits for the result any more. Not an Exception: a tool's own error handling must not go on."""
+
+
+class _ToolTurn:
+    """Tool code runs one call at a time, in the order the requests came in.
+
+    Tools share the database, the manuscripts and the job registry. A call gives
+    its turn up only while it waits for a child process or the network (`_waiting`)."""
+
+    def __init__(self) -> None:
+        self._changed = threading.Condition()
+        self._line: Deque[object] = deque()
+        self._taken = False
+
+    def ticket(self) -> object:
+        place = object()
+        with self._changed:
+            self._line.append(place)
+        return place
+
+    def take(self, place: object) -> None:
+        with self._changed:
+            self._changed.wait_for(lambda: not self._taken and self._line[0] is place)
+            self._line.popleft()
+            self._taken = True
+
+    def leave(self) -> None:
+        with self._changed:
+            self._taken = False
+            self._changed.notify_all()
+
+
+class _ToolCall:
+    """One `tools/call` and the child process it is waiting for."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+        self._proc: Optional[subprocess.Popen] = None
+        self._lock = threading.Lock()
+
+    def attach(self, proc: Optional[subprocess.Popen]) -> None:
+        with self._lock:
+            self._proc = proc
+            stop = proc is not None and self.cancelled
+        if stop:
+            _stop_child(proc)
+
+    def cancel(self) -> None:
+        with self._lock:
+            self.cancelled = True
+            proc = self._proc
+        if proc is not None:
+            _stop_child(proc)
+
+
+_TURN = _ToolTurn()
+_THREAD = threading.local()  # .call: the _ToolCall whose turn this thread holds
+
+
+@contextmanager
+def _waiting() -> Iterator[None]:
+    """Let other tool calls run while this one waits for a child process or the network."""
+    call = getattr(_THREAD, "call", None)
+    if call is None:  # called directly, not by the server loop
+        yield
+        return
+    _TURN.leave()
+    try:
+        yield
+    finally:
+        _TURN.take(_TURN.ticket())
+        if call.cancelled:
+            raise _CallCancelled()
+
+
+_BUSY: set = set()  # changed only by the call whose turn it is
+
+
+@contextmanager
+def _exclusive(what: str) -> Iterator[None]:
+    """Keep other calls out of a folder that one is still working in while it waits (see `_waiting`)."""
+    while what in _BUSY:
+        with _waiting():
+            time.sleep(0.05)
+    _BUSY.add(what)
+    try:
+        yield
+    finally:
+        _BUSY.discard(what)
+
+
+def _run(cmd: List[str], *, timeout: float, input: Optional[str] = None, **kwargs: Any) -> "subprocess.CompletedProcess[str]":
+    """`subprocess.run` for tools: text output, and the whole process tree stops on timeout or cancellation.
+
+    `subprocess.run` ends only the direct child, so `latexmk` would leave its TeX engine running and
+    an SOP script its agent CLI, which goes on spending the user's plan."""
+    call = getattr(_THREAD, "call", None)
+    stdin = subprocess.DEVNULL if input is None else subprocess.PIPE
+    with _waiting(), subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                      encoding="utf-8", errors="replace", start_new_session=True, **kwargs) as proc:
+        if call is not None:
+            call.attach(proc)
+        try:
+            stdout, stderr = proc.communicate(input, timeout=timeout)
+        except BaseException:
+            _stop_child(proc)
+            raise
+        finally:
+            if call is not None:
+                call.attach(None)
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+
+
 class RuntimeContext:
     """Resolved environment, SQLite DB connection helper, and secret redactor."""
 
@@ -519,6 +640,7 @@ class RuntimeContext:
             self.data_dir = (home / ".local" / "share" / "paper-orchestra-studio-plugin" / "data").resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.job_processes: Dict[str, subprocess.Popen] = {}
+        self.app_settings: Dict[str, str] = {}
 
         self.db_path = self._find_db_path(home)
         self._init_db()
@@ -577,9 +699,10 @@ class RuntimeContext:
         try:
             with self.connect() as conn:
                 rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
-            return {str(r["key"]): str(r["value"]) for r in rows}
+            self.app_settings = {str(r["key"]): str(r["value"]) for r in rows}
         except sqlite3.Error:
-            return {}
+            pass  # locked by the Studio app: go on with what was read last
+        return self.app_settings
 
     def _find_repo_dir(self, home: Path, settings: Dict[str, str]) -> Optional[Path]:
         candidates: List[Path] = []
@@ -671,7 +794,8 @@ class RuntimeContext:
         self.env_file = self._find_env_file(home, self.repo_dir)
         self.dotenv_vars = _parse_dotenv(self.env_file) if self.env_file else {}
         _remember_dotenv(self.dotenv_vars)
-        self.secrets = _collect_secrets(self.dotenv_vars)
+        # A replaced key can still be in old logs, so keep redacting it.
+        self.secrets = sorted({*self.secrets, *_collect_secrets(self.dotenv_vars)}, key=len, reverse=True)
         self.output_root_dir = self._find_output_root(home, settings, self.repo_dir)
 
     def studio_app_data_dir(self) -> Path:
@@ -737,17 +861,11 @@ class RuntimeContext:
         if not script.is_file():
             raise RuntimeError(f"Tool script not found: {script}")
         cmd = [self.python_bin, "-B", str(script), *args]
-        proc = subprocess.run(
-            cmd,
-            cwd=str(repo),
-            env=self.subprocess_env(extra_env),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
+        try:
+            proc = _run(cmd, cwd=str(repo), env=self.subprocess_env(extra_env), timeout=timeout)
+        except subprocess.TimeoutExpired:  # its own message repeats the whole command line, prompt included
+            raise RuntimeError(f"{rel_script} was stopped after {timeout} s. Pass a larger `timeout`, or async_mode=true "
+                               "where the tool has it.") from None
         stdout = (proc.stdout or "").strip()
         stderr = (proc.stderr or "").strip()
         parsed: Optional[Dict[str, Any]] = None
@@ -939,7 +1057,7 @@ def _stop_child(proc: subprocess.Popen) -> None:
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):  # macOS: "not permitted" once only zombies are left
             return
     if proc.poll() is None:
         proc.kill()
@@ -949,7 +1067,7 @@ def _complete_managed_job(db_path: str, meta: Dict[str, Any], result: Dict[str, 
     if not meta.get("run_id"):
         return
     status = "cancelled" if result["status"] == "stopped" else result["status"]
-    with sqlite3.connect(db_path, timeout=5.0) as conn:
+    with closing(sqlite3.connect(db_path, timeout=5.0)) as conn, conn:
         attempt = (meta["run_id"], meta["job_id"])
         if conn.execute("SELECT 1 FROM mcp_run_attempts WHERE run_id = ? AND job_id = ?", attempt).fetchone() is None:
             return
@@ -1097,6 +1215,20 @@ def _inspect_job(ctx: RuntimeContext, meta: Dict[str, Any], tail_lines: int = 40
         "usage": usage_summary,
         "tail": tail_text,
     }
+
+
+def _job_summary(job: Dict[str, Any]) -> Dict[str, Any]:
+    """One row of a job list: usage totals without the per-model breakdown, and no log of a job that went well.
+
+    `status` returns both in full; thirty finished runs in a list came to 270 KB."""
+    usage = job["usage"]
+    if isinstance(usage, dict):
+        cost = usage.get("cost")
+        job["usage"] = {"totals": usage.get("totals"),
+                        "cost": {k: cost.get(k) for k in ("currency", "total")} if isinstance(cost, dict) else None}
+    if job["status"] == "succeeded":
+        job["tail"] = ""
+    return job
 
 
 # ---------------------------------------------------------------------------
@@ -1474,15 +1606,13 @@ def _render_interactive_html(md_text: str, title: str) -> Tuple[str, str]:
     body_html = ""
     if pandoc:
         try:
-            proc = subprocess.run(
+            proc = _run(
                 [pandoc, "--from=markdown+tex_math_dollars+pipe_tables+fenced_code_blocks", "--to=html5", "--mathml"],
                 input=md_text,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                check=True,
                 timeout=30,
             )
+            if proc.returncode != 0:
+                raise RuntimeError(proc.stderr)
             body_html = proc.stdout
             engine = "pandoc-html5+mathml+interactive-artifacts"
         except Exception:
@@ -1698,14 +1828,18 @@ def tool_check_providers(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
     return ctx.run_json_tool("tools/check_providers.py", cli_args, timeout=max(30, int(float(args.get("timeout") or 15.0) * 4)))
 
 
+_TEMPLATE_DETAIL = ("path", "section_order", "writing_style", "figure_style")
+
+
 def tool_list_templates(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    wanted = str(args.get("name") or "").strip()
     repo = ctx.require_repo()
     troot = repo / "templates"
     if not troot.is_dir():
         raise RuntimeError(f"Templates folder not found: {troot}")
     out: List[Dict[str, Any]] = []
     for d in sorted(troot.iterdir()):
-        if not d.is_dir() or d.name.startswith("."):
+        if not d.is_dir() or d.name.startswith(".") or (wanted and d.name != wanted):
             continue
         vj = d / "venue.json"
         meta: Dict[str, Any] = {}
@@ -1732,7 +1866,14 @@ def tool_list_templates(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, 
                 "hasGuidelines": (d / "guidelines.md").is_file(),
             }
         )
-    return {"ok": True, "count": len(out), "templates": out}
+    if wanted and not out:
+        raise RuntimeError(f"Template not found: {wanted}. Call po_list_templates without `name` for the list.")
+    if wanted or args.get("full"):
+        return {"ok": True, "count": len(out), "templates": out}
+    # The style texts are two thirds of the list and only matter for the venue that is chosen.
+    return {"ok": True, "count": len(out), "templatesDir": str(troot),
+            "templates": [{k: v for k, v in row.items() if k not in _TEMPLATE_DETAIL} for row in out],
+            "detail": "Pass name=<template> (or full=true) for " + ", ".join(_TEMPLATE_DETAIL) + "."}
 
 
 def tool_parse_intake_form(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -2333,7 +2474,7 @@ def tool_job_manage(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]
         for mf in _recent_job_files(ctx, 30):
             try:
                 meta = json.loads(mf.read_text(encoding="utf-8"))
-                jobs.append(_inspect_job(ctx, meta, tail_lines=12))
+                jobs.append(_job_summary(_inspect_job(ctx, meta, tail_lines=12)))
             except Exception:
                 continue
         return {"ok": True, "jobs": jobs}
@@ -2358,7 +2499,8 @@ def tool_job_manage(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]
             (jdir / "stop").touch()
             deadline = time.monotonic() + 3
             while time.monotonic() < deadline and not (jdir / "result.json").is_file():
-                time.sleep(0.1)
+                with _waiting():
+                    time.sleep(0.1)
             return {"ok": True, **_inspect_job(ctx, meta, tail_lines=30)}
         pid = int(meta.get("pid") or 0)
         if _pid_alive(pid):
@@ -2402,6 +2544,11 @@ def tool_inspect_run(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any
         _reject_secret_path(target)
         if not target.is_file():
             raise RuntimeError(f"Artifact not found: {rel}")
+        with target.open("rb") as stream:
+            head = stream.read(8192)
+        if head.startswith(b"%PDF-") or b"\0" in head:
+            raise RuntimeError(f"{rel} is a binary file ({target.stat().st_size} bytes), not text. For a PDF use action='copy_pdf' "
+                               "or po_evidence_search.")
         raw = target.read_text(encoding="utf-8", errors="replace")
         max_chars = max(500, int(args.get("max_chars") or 40000))
         truncated = len(raw) > max_chars
@@ -2689,6 +2836,12 @@ _prose = _companion("po_prose_lint")
 _workspace = _companion("po_workspace")
 
 
+def _own_time(run: Callable[..., Dict[str, Any]], *args: Any, **kwargs: Any) -> Dict[str, Any]:
+    """Run a companion tool without holding up other calls: it only reads its inputs and creates new files."""
+    with _waiting():
+        return run(*args, **kwargs)
+
+
 def tool_evidence_search(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     ids = args.get("library_ids", [])
     if not isinstance(ids, list) or len(ids) > 24 or not all(isinstance(s, str) for s in ids):
@@ -2698,7 +2851,7 @@ def tool_evidence_search(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         with ctx.connect() as conn:
             marks = ",".join("?" for _ in ids)
             library = dict(conn.execute(f"SELECT id, pdf_path FROM library_items WHERE id IN ({marks})", ids))
-    return _evidence.run(args, python=ctx.python_bin, library=library, check_path=_reject_secret_path)
+    return _own_time(_evidence.run, args, python=ctx.python_bin, library=library, check_path=_reject_secret_path)
 
 
 def tool_custom_skills(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -2946,13 +3099,16 @@ def _save_library_item_row(conn: sqlite3.Connection, item: Dict[str, Any]) -> Di
     item = {**{re.sub(r"(?<!^)([A-Z])", r"_\1", key).lower(): item[key]
                for key in ("projectId", "arxivId", "pdfPath", "abstractText", "aiNotes", "keyClaims", "readStatus")
                if key in item}, **item}
+    iid = str(item.get("id") or "").strip() or str(uuid.uuid4())
+    now = _now_iso()
+    existing = conn.execute("SELECT * FROM library_items WHERE id = ?", (iid,)).fetchone()
+    if existing:  # fields the caller did not send keep their value: `{id, read_status}` must not erase the notes
+        item = {**dict(existing), "key_claims": json.loads(existing["key_claims_json"] or "[]"),
+                "tags": json.loads(existing["tags_json"] or "[]"), **item}
+    created_at = str(existing["created_at"]) if existing else now
     title = str(item.get("title") or "").strip()
     if not title:
         raise RuntimeError("Literature item `title` cannot be empty")
-    iid = str(item.get("id") or "").strip() or str(uuid.uuid4())
-    now = _now_iso()
-    existing = conn.execute("SELECT created_at FROM library_items WHERE id = ?", (iid,)).fetchone()
-    created_at = str(existing["created_at"]) if existing else now
     claims_json = json.dumps(item.get("key_claims") or [], ensure_ascii=False)
     tags_json = json.dumps(item.get("tags") or [], ensure_ascii=False)
     year_val = item.get("year")
@@ -3167,6 +3323,12 @@ def tool_latex_copilot(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
         return ctx.run_json_tool("tools/latex_copilot.py", cli, timeout=180)
 
     raise RuntimeError(f"Unsupported latex_copilot action: {action}")
+
+
+def _preview_dir(run_dir: Path, src_dir: Path) -> Path:
+    """Where po_latex_workbench compiles the sources in `src_dir`."""
+    inside = src_dir == run_dir or run_dir in src_dir.parents
+    return (run_dir / ".live_preview" / (src_dir.relative_to(run_dir) if inside else "")).resolve()
 
 
 def _find_tex_source_and_main(run_dir: Path, tex_file: str = "") -> Tuple[Path, Path]:
@@ -3432,7 +3594,7 @@ def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
     src_dir, main_tex = _find_tex_source_and_main(run_dir, str(args.get("tex_file") or ""))
     rel_src = src_dir.relative_to(run_dir) if src_dir != run_dir else Path(".")
     backup_root = run_dir / ".edit_backup" / rel_src
-    preview_dir = (run_dir / ".live_preview" / rel_src).resolve()
+    preview_dir = _preview_dir(run_dir, src_dir)
     stem = main_tex.stem
     preview_pdf = preview_dir / f"{stem}.pdf"
     fallback_pdf = main_tex.with_suffix(".pdf")
@@ -3548,26 +3710,22 @@ def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         engine_flag = "-pdfxe" if engine == "xelatex" else "-pdf"
         preview_dir.mkdir(parents=True, exist_ok=True)
         env = ctx.subprocess_env({"max_print_line": "10000", "error_line": "254", "half_error_line": "238"})
-        proc = subprocess.run(
-            [
-                latexmk,
-                engine_flag,
-                "-interaction=nonstopmode",
-                "-file-line-error",
-                "-synctex=1",
-                "-f",
-                f"-outdir={preview_dir}",
-                main_tex.name,
-            ],
-            cwd=str(src_dir),
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=max(60, int(args.get("timeout") or 180)),
-        )
+        with _exclusive(str(preview_dir)):
+            proc = _run(
+                [
+                    latexmk,
+                    engine_flag,
+                    "-interaction=nonstopmode",
+                    "-file-line-error",
+                    "-synctex=1",
+                    "-f",
+                    f"-outdir={preview_dir}",
+                    main_tex.name,
+                ],
+                cwd=str(src_dir),
+                env=env,
+                timeout=max(60, int(args.get("timeout") or 180)),
+            )
         log_file = preview_dir / f"{stem}.log"
         blg_file = preview_dir / f"{stem}.blg"
         log_full = log_file.read_text(encoding="utf-8", errors="replace") if log_file.is_file() else ""
@@ -3622,14 +3780,10 @@ def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         boxes: List[Dict[str, Any]] = []
         for qline in query_lines:
             qcol = col if qline == line else 1
-            proc = subprocess.run(
+            proc = _run(
                 [synctex, "view", "-i", f"{qline}:{qcol}:{target_tex}", "-o", str(target_pdf)],
                 cwd=str(target_pdf.parent),
                 env=ctx.subprocess_env(),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=30,
             )
             recs = _all_synctex_records(proc.stdout)
@@ -3698,14 +3852,10 @@ def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         page = max(1, int(args.get("page") or 1))
         x = float(args.get("x") or 0.0)
         y = float(args.get("y") or 0.0)
-        proc = subprocess.run(
+        proc = _run(
             [synctex, "edit", "-o", f"{page}:{x}:{y}:{target_pdf}"],
             cwd=str(target_pdf.parent),
             env=ctx.subprocess_env(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=30,
         )
         fields = _first_synctex_record(proc.stdout)
@@ -3981,18 +4131,20 @@ def _read_tex_tree(src_dir: Path, main_tex: Path) -> Dict[str, str]:
     return files
 
 
-def _pdf_page_count(src_dir: Path, main_tex: Path) -> Tuple[int, str]:
-    for log in (src_dir / ".live_preview" / (main_tex.stem + ".log"), main_tex.with_suffix(".log")):
-        if log.is_file():
-            m = re.findall(r"Output written on .*?\((\d+) pages?", log.read_text(encoding="utf-8", errors="replace"))
-            if m:
-                return int(m[-1]), str(log)
-    for pdf in (src_dir / ".live_preview" / (main_tex.stem + ".pdf"), main_tex.with_suffix(".pdf")):
-        if pdf.is_file():
-            data = pdf.read_bytes()
-            n = len(re.findall(rb"/Type\s*/Page(?![s\w])", data))
-            if n:
-                return n, str(pdf)
+def _pdf_page_count(preview_dir: Path, main_tex: Path) -> Tuple[int, str]:
+    """Page count and its source: the newer of the preview compile and the pipeline's own."""
+    def compiled(ext: str) -> List[Path]:
+        found = [p for p in (preview_dir / (main_tex.stem + ext), main_tex.with_suffix(ext)) if p.is_file()]
+        return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+
+    for log in compiled(".log"):
+        m = re.findall(r"Output written on .*?\((\d+) pages?", log.read_text(encoding="utf-8", errors="replace"))
+        if m:
+            return int(m[-1]), str(log)
+    for pdf in compiled(".pdf"):
+        n = len(re.findall(rb"/Type\s*/Page(?![s\w])", pdf.read_bytes()))
+        if n:
+            return n, str(pdf)
     return 0, ""
 
 
@@ -4054,7 +4206,7 @@ def _preflight(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     warnings: List[Dict[str, Any]] = []
     passed: List[str] = []
 
-    pages, page_src = _pdf_page_count(src_dir, main_tex)
+    pages, page_src = _pdf_page_count(_preview_dir(run_dir, src_dir), main_tex)
     max_pages = int(args.get("max_pages") or 0)
     if max_pages:
         if not pages:
@@ -4206,13 +4358,32 @@ _UPDATE_SEVERITY = {
 }
 
 
+class _Outage:
+    """Ends a batch of DOI lookups after three in a row got no answer: eighty at 15 s each are twenty minutes."""
+
+    def __init__(self) -> None:
+        self.misses = 0
+
+    def check(self) -> None:
+        if self.misses >= 3:
+            raise RuntimeError("not tried, the last three lookups got no answer from the network")
+
+    def note(self, exc: Exception) -> None:
+        import urllib.error
+
+        if isinstance(exc, urllib.error.HTTPError):  # an error status is an answer
+            self.misses = 0
+        elif isinstance(exc, OSError):
+            self.misses += 1
+
+
 def _crossref_updates(doi: str, timeout: float) -> List[Dict[str, Any]]:
     import urllib.parse
     import urllib.request
 
     url = "https://api.crossref.org/works?filter=updates:" + urllib.parse.quote(doi, safe="") + "&rows=20&select=DOI,type,update-to,title"
     req = urllib.request.Request(url, headers={"User-Agent": f"{SERVER_NAME}/{SERVER_VERSION} (retraction-check)"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https host
+    with _waiting(), urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https host
         payload = json.loads(resp.read().decode("utf-8", errors="replace"))
     notices: List[Dict[str, Any]] = []
     for item in (payload.get("message") or {}).get("items") or []:
@@ -4263,14 +4434,18 @@ def _retraction_check(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, An
     max_dois = max(1, min(200, int(args.get("max_dois") or 80)))
     timeout = max(3.0, min(60.0, float(args.get("timeout_sec") or 15.0)))
     results: List[Dict[str, Any]] = []
+    outage = _Outage()
     for doi in seen[:max_dois]:
         row: Dict[str, Any] = {"doi": doi, "bibKey": keys.get(doi.lower(), "")}
         try:
+            outage.check()
             notices = _crossref_updates(doi, timeout)
+            outage.misses = 0
             ranks = {"retracted": 3, "concern": 2, "corrected": 1, "updated": 1}
             row["status"] = max((n["status"] for n in notices), key=lambda s: ranks.get(s, 0)) if notices else "no_notice_found"
             row["notices"] = notices
         except Exception as exc:  # noqa: BLE001 - a failed lookup must never read as "clean"
+            outage.note(exc)
             row["status"] = "unverified"
             row["error"] = f"{type(exc).__name__}: {exc}"[:200]
         results.append(row)
@@ -4555,7 +4730,7 @@ def _grobid_open(req: Any, url: str, timeout: float) -> Any:
 
 def _grobid_alive(url: str, timeout: float = 2.5) -> bool:
     try:
-        with _grobid_open(url + "/api/isalive", url, timeout) as resp:
+        with _waiting(), _grobid_open(url + "/api/isalive", url, timeout) as resp:
             return resp.status == 200 and b"true" in resp.read(64).lower()
     except Exception:  # noqa: BLE001 - not running is the normal case
         return False
@@ -4604,8 +4779,7 @@ def _latex_lint(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     if chktex:
         # -I1: follow \\input / \\include; -q: no banner; one record per line, tab separated.
         cmd = [chktex, "-q", "-I1", "-f", "%f\t%l\t%c\t%n\t%k\t%m\n", Path(main_tex).name]
-        proc = subprocess.run(cmd, cwd=str(Path(main_tex).parent), env=env, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+        proc = _run(cmd, cwd=str(Path(main_tex).parent), env=env, timeout=timeout)
         ran.append("chktex")
         for line in proc.stdout.splitlines():
             parts = line.split("\t")
@@ -4614,9 +4788,7 @@ def _latex_lint(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
                                "column": int(parts[2]) if parts[2].isdigit() else 0, "code": parts[3],
                                "kind": parts[4].lower(), "message": "\t".join(parts[5:]).strip()})
     if lacheck:
-        proc = subprocess.run([lacheck, Path(main_tex).name], cwd=str(Path(main_tex).parent), env=env,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        proc = _run([lacheck, Path(main_tex).name], cwd=str(Path(main_tex).parent), env=env, timeout=timeout)
         ran.append("lacheck")
         for line in proc.stdout.splitlines():
             m = re.match(r'^"([^"]+)", line (\d+): (.+)$', line.strip())
@@ -4664,19 +4836,23 @@ def _doi_to_bibtex(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     dois = dois[: max(1, min(200, int(args.get("max_dois") or 80)))]
     rows: List[Dict[str, Any]] = []
     entries: List[str] = []
+    outage = _Outage()
     for doi in dois:
         row: Dict[str, Any] = {"doi": doi}
         try:
+            outage.check()
             # DOI content negotiation: the registrar (Crossref, DataCite, ...) answers with its own record.
             text = _http_get_text("https://doi.org/" + urllib.parse.quote(doi, safe="/"),
                                   {"Accept": "application/x-bibtex; charset=utf-8",
                                    "User-Agent": f"{SERVER_NAME}/{SERVER_VERSION} (doi-to-bibtex)"}, timeout).strip()
+            outage.misses = 0
             if not text.startswith("@"):
                 raise ValueError("the registrar did not return BibTeX")
             km = re.match(r"@\w+\s*\{\s*([^,\s]+)", text)
             row.update({"status": "found", "bibKey": km.group(1) if km else "", "bibtex": text})
             entries.append(text)
         except Exception as exc:  # noqa: BLE001 - a failed lookup is reported, never filled in
+            outage.note(exc)
             row.update({"status": "unverified", "error": f"{type(exc).__name__}: {exc}"[:200]})
         rows.append(row)
     out: Dict[str, Any] = {
@@ -4711,12 +4887,15 @@ def _open_access(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     timeout = max(3.0, min(60.0, float(args.get("timeout_sec") or 15.0)))
     dois = dois[: max(1, min(200, int(args.get("max_dois") or 80)))]
     rows: List[Dict[str, Any]] = []
+    outage = _Outage()
     for doi in dois:
         row: Dict[str, Any] = {"doi": doi}
         try:
+            outage.check()
             url = ("https://api.unpaywall.org/v2/" + urllib.parse.quote(doi, safe="/")
                    + "?email=" + urllib.parse.quote(email, safe="@"))
             data = json.loads(_http_get_text(url, {"User-Agent": f"{SERVER_NAME}/{SERVER_VERSION}"}, timeout))
+            outage.misses = 0
             best = data.get("best_oa_location") or {}
             row.update({
                 "status": "open" if data.get("is_oa") else "closed",
@@ -4731,6 +4910,7 @@ def _open_access(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
                 "hostType": best.get("host_type") or "",
             })
         except Exception as exc:  # noqa: BLE001 - unknown is not the same as closed
+            outage.note(exc)
             row.update({"status": "unverified", "error": f"{type(exc).__name__}: {exc}"[:200]})
         rows.append(row)
     return {
@@ -4804,7 +4984,7 @@ def _grobid_references(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
     req = urllib.request.Request(url + "/api/processFulltextDocument", data=body, method="POST", headers={
         "Content-Type": f"multipart/form-data; boundary={boundary}", "Accept": "application/xml"})
     try:
-        with _grobid_open(req, url, timeout) as resp:
+        with _waiting(), _grobid_open(req, url, timeout) as resp:
             tei = resp.read().decode("utf-8", errors="replace")
     except urllib.error.URLError as exc:
         raise RuntimeError(f"GROBID is not reachable at {url} ({exc}). Start it with "
@@ -4896,7 +5076,7 @@ def _zotero_local_alive(timeout: float = 1.5) -> bool:
 
     try:
         req = urllib.request.Request(_ZOTERO_LOCAL_BASE + "/connector/ping", headers={"User-Agent": SERVER_NAME})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - loopback only
+        with _waiting(), urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - loopback only
             return resp.status == 200
     except Exception:  # noqa: BLE001
         return False
@@ -4906,7 +5086,7 @@ def _http_get_text(url: str, headers: Dict[str, str], timeout: float) -> str:
     import urllib.request
 
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed Zotero hosts
+    with _waiting(), urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed Zotero hosts
         return resp.read().decode("utf-8", errors="replace")
 
 
@@ -4997,8 +5177,7 @@ def _git(args: List[str], cwd: Optional[Path], token: str, timeout: int = 180) -
         os.chmod(helper, 0o700)
         env.update(GIT_ASKPASS=helper, PO_GIT_PASSWORD=token)
     try:
-        return subprocess.run([git, "-c", "credential.helper=", *args], cwd=str(cwd) if cwd else None, env=env,
-                              capture_output=True, text=True, timeout=timeout)
+        return _run([git, "-c", "credential.helper=", *args], cwd=str(cwd) if cwd else None, env=env, timeout=timeout)
     finally:
         if helper and os.path.exists(helper):
             os.unlink(helper)
@@ -5061,6 +5240,11 @@ def _plan_copy(src_root: Path, dst_root: Path) -> Dict[str, List[str]]:
 
 
 def tool_reference_sync(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
+    with _exclusive("reference_sync"):  # a push is several git commands in one clone
+        return _reference_sync(ctx, args)
+
+
+def _reference_sync(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "status").strip().lower().replace("-", "_")
     timeout = max(3.0, min(60.0, float(args.get("timeout_sec") or 20.0)))
 
@@ -5203,21 +5387,34 @@ def tool_reference_sync(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, 
         plan = _plan_copy(src, clone)
         out = {"ok": True, "clonePath": str(clone), "sourceDir": str(src), "remoteHead": head,
                "add": plan["add"], "modify": plan["modify"], "unchanged": len(plan["same"])}
-        if not (plan["add"] or plan["modify"]):
+        # A sync that was committed here but never reached Overleaf must not read as "already matches".
+        ahead = _git(["rev-list", "--count", "@{upstream}..HEAD"], clone, "").stdout.strip()
+        unsent = int(ahead) if ahead.isdigit() else 0
+        if unsent:
+            out["unsentCommits"] = unsent
+        if not (plan["add"] or plan["modify"] or unsent):
             out.update({"pushed": False, "note": "Overleaf already matches the local source."})
             return out
         if not args.get("confirm_push"):
             out.update({"pushed": False, "note": "Dry run. Nothing was sent. Show this list to the user and call again with confirm_push=true once they agree. Files that exist only on Overleaf are never deleted."})
             return out
         src_files = _sync_file_set(src)
-        for rel in plan["add"] + plan["modify"]:
-            dest = clone / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src_files[rel], dest)
-        _git_ok(["add", "--", *(plan["add"] + plan["modify"])], clone, "", "add")
         message = str(args.get("commit_message") or f"PaperOrchestra Studio sync ({len(plan['add'])} added, {len(plan['modify'])} modified)")[:200]
-        _git_ok(["-c", "user.name=PaperOrchestra Studio", "-c", "user.email=paper-orchestra@localhost", "commit", "-m", message], clone, "", "commit")
-        _git_ok(["push"], clone, token, "push")
+        try:
+            for rel in plan["add"] + plan["modify"]:
+                dest = clone / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_files[rel], dest)
+            if plan["add"] or plan["modify"]:
+                _git_ok(["add", "--", *(plan["add"] + plan["modify"])], clone, "", "add")
+                _git_ok(["-c", "user.name=PaperOrchestra Studio", "-c", "user.email=paper-orchestra@localhost", "commit", "-m", message], clone, "", "commit")
+            _git_ok(["push"], clone, token, "push")
+        except Exception:
+            # Back to what Overleaf has, so that a retry plans the same changes again and can fast-forward.
+            _git(["reset", "--hard", "@{upstream}"], clone, "")
+            for rel in plan["add"]:
+                (clone / rel).unlink(missing_ok=True)
+            raise
         out.update({"pushed": True, "head": _git(["rev-parse", "--short", "HEAD"], clone, "").stdout.strip(), "commitMessage": message})
         return out
 
@@ -5364,6 +5561,14 @@ def _ssh_base_args(host_row: sqlite3.Row) -> Tuple[List[str], str]:
     return args, f"{username}@{host}"
 
 
+def _quote_remote_dir(folder: str) -> str:
+    """Quote a remote folder, but leave a leading `~/` or `~name/` for the remote shell to expand.
+
+    Same rule as `quote_remote_dir` in the desktop app's ssh_hosts.rs."""
+    home, rest = re.fullmatch(r"(~[A-Za-z0-9._-]*/)?(.*)", folder, re.DOTALL).groups()
+    return (home or "") + "'" + rest.replace("'", "'\"'\"'") + "'"
+
+
 def tool_compute_and_memory(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "list_memories").strip().lower()
     with ctx.connect() as conn:
@@ -5417,26 +5622,28 @@ def tool_compute_and_memory(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
             return {"ok": True, "hosts": [dict(r) for r in rows]}
 
         if action == "save_host":
-            alias = str(args.get("alias") or "").strip()
-            host = str(args.get("host") or "").strip()
-            port = int(args.get("port") or 22)
-            username = str(args.get("username") or "root").strip()
-            _validate_ssh_fields(alias, host, port, username)
             hid = str(args.get("host_id") or "").strip() or str(uuid.uuid4())
-            key_path = str(args.get("key_path") or "").strip()
+            existing = conn.execute("SELECT * FROM ssh_hosts WHERE id = ?", (hid,)).fetchone()
+            # Fields that are not sent keep their value: renaming a host must not drop its key.
+            given = {**(dict(existing) if existing else {}), **{k: v for k, v in args.items() if v is not None}}
+            alias = str(given.get("alias") or "").strip()
+            host = str(given.get("host") or "").strip()
+            port = int(given.get("port") or 22)
+            username = str(given.get("username") or "root").strip()
+            _validate_ssh_fields(alias, host, port, username)
+            key_path = str(given.get("key_path") or "").strip()
             pem = str(args.get("private_key_pem") or "").strip()
             if pem:
                 kdir = ctx.data_dir / "ssh_keys"
                 kdir.mkdir(parents=True, exist_ok=True)
                 safe = re.sub(r"[^A-Za-z0-9_-]+", "", hid) or uuid.uuid4().hex
                 kf = kdir / f"{safe}.key"
-                kf.write_text(pem + "\n", encoding="utf-8")
+                _atomic_write_bytes(kf, (pem + "\n").encode("utf-8"))  # created 0600, never readable by others
                 try:
                     os.chmod(kf, 0o600)
                 except OSError:
                     pass
                 key_path = str(kf)
-            existing = conn.execute("SELECT created_at, last_status, last_gpu_info FROM ssh_hosts WHERE id = ?", (hid,)).fetchone()
             now = _now_iso()
             created_at = str(existing["created_at"]) if existing else now
             last_status = str(existing["last_status"]) if existing else ""
@@ -5454,10 +5661,10 @@ def tool_compute_and_memory(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
                     host,
                     port,
                     username,
-                    str(args.get("auth_type") or ("private_key_pem" if pem else "key_path")),
+                    str(args.get("auth_type") or ("private_key_pem" if pem else "key_path" if args.get("key_path") else given.get("auth_type") or "key_path")),
                     key_path,
-                    str(args.get("remote_work_dir") or "~").strip() or "~",
-                    str(args.get("notes") or ""),
+                    str(given.get("remote_work_dir") or "~").strip() or "~",
+                    str(given.get("notes") or ""),
                     last_status,
                     last_gpu,
                     created_at,
@@ -5471,7 +5678,11 @@ def tool_compute_and_memory(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
             hid = str(args.get("host_id") or "").strip()
             if not hid:
                 raise RuntimeError("`host_id` is required")
+            row = conn.execute("SELECT key_path FROM ssh_hosts WHERE id = ?", (hid,)).fetchone()
             conn.execute("DELETE FROM ssh_hosts WHERE id = ?", (hid,))
+            pasted = ctx.data_dir / "ssh_keys" / (re.sub(r"[^A-Za-z0-9_-]+", "", hid) + ".key")
+            if row and row["key_path"] == str(pasted):  # a key file the user pointed to is not ours to delete
+                pasted.unlink(missing_ok=True)
             return {"ok": True, "deleted": hid}
 
         hid = str(args.get("host_id") or "").strip()
@@ -5487,13 +5698,8 @@ def tool_compute_and_memory(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
                 raise RuntimeError("`ssh` binary not found in PATH")
             sargs, target = _ssh_base_args(hrow)
             probe = "uname -snrm && (nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader 2>/dev/null || echo NO_GPU)"
-            proc = subprocess.run(
+            proc = _run(
                 [ssh_bin, *sargs, target, probe],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=20,
             )
             out_m = _redact_text(proc.stdout or "", ctx.secrets)
@@ -5532,18 +5738,12 @@ def tool_compute_and_memory(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
             sargs, target = _ssh_base_args(hrow)
             wd = str(args.get("work_dir") or hrow["remote_work_dir"] or "").strip()
             if wd and wd != "~":
-                quoted_wd = "'" + wd.replace("'", "'\"'\"'") + "'"
-                remote_cmd = f"cd {quoted_wd} && {cmd_str}"
+                remote_cmd = f"cd {_quote_remote_dir(wd)} && {cmd_str}"
             else:
                 remote_cmd = cmd_str
             t0 = time.time()
-            proc = subprocess.run(
+            proc = _run(
                 [ssh_bin, *sargs, target, remote_cmd],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=max(10, int(args.get("timeout") or 120)),
             )
             return {
@@ -5586,13 +5786,8 @@ def tool_compute_and_memory(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[s
                 cmd_list = [scp_bin, *clean_args, spec, local_p]
             else:
                 raise RuntimeError("`direction` must be 'upload' or 'download'")
-            proc = subprocess.run(
+            proc = _run(
                 cmd_list,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=max(30, int(args.get("timeout") or 180)),
             )
             if proc.returncode != 0:
@@ -5674,7 +5869,7 @@ def _bridge_rpc(desc: Dict[str, Any], payload: Dict[str, Any], timeout: float = 
     frame = json.dumps({"version": 1, "token": desc["token"], **payload}, ensure_ascii=False).encode("utf-8") + b"\n"
     if len(frame) > _BRIDGE_MAX_FRAME:
         raise RuntimeError("Bridge request exceeds 4 MiB frame limit.")
-    with socket.create_connection(("127.0.0.1", int(desc["port"])), timeout=timeout) as sock:
+    with _waiting(), socket.create_connection(("127.0.0.1", int(desc["port"])), timeout=timeout) as sock:
         sock.settimeout(timeout)
         sock.sendall(frame)
         buf = bytearray()
@@ -5842,7 +6037,8 @@ def tool_studio_bridge(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
                 ping = _bridge_ping_safe(ctx)
                 if ping["online"]:
                     break
-                time.sleep(0.5)
+                with _waiting():
+                    time.sleep(0.5)
         if not ping["online"]:
             return {"ok": False, "launched": launched, "bridge": ping, "error": "Launched Studio app but bridge did not come online in time."}
         desc = _read_bridge_descriptor(ctx.studio_app_data_dir())
@@ -5866,7 +6062,17 @@ def tool_studio_bridge(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
             cmd = [node_bin, srv] + (["--open"] if open_browser else [])
             proc = subprocess.Popen(cmd, cwd=str(Path(srv).parent), env=ctx.subprocess_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             port = int(_clean_env("PAPER_ORCHESTRA_PANEL_PORT") or 63584)
-            return {"ok": True, "target": target, "pid": proc.pid, "port": port, "url": f"http://127.0.0.1:{port}/", "serverScript": srv}
+            try:
+                with _waiting():
+                    code = proc.wait(timeout=2)  # it ends at once when the port is taken, by another panel (0) or not
+            except subprocess.TimeoutExpired:
+                code = None
+            if code:
+                raise RuntimeError(f"The workbench server stopped at once (exit code {code}). Run `node {srv}` to see why; "
+                                   f"port {port} may be in use (PAPER_ORCHESTRA_PANEL_PORT picks another).")
+            return {"ok": True, "target": target, "pid": proc.pid, "port": port, "url": f"http://127.0.0.1:{port}/", "serverScript": srv,
+                    "alreadyRunning": code == 0,
+                    "note": "" if open_browser else "The page asks for a key: call again with open_browser=true to open it paired."}
         if target == "tool_tree":
             tt = integ.get("toolTreeHtml")
             if not tt:
@@ -5914,7 +6120,8 @@ def tool_studio_bridge(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, A
                 job_obj = cur.get("job") or cur
                 if job_obj.get("state") != "running":
                     break
-                time.sleep(0.4)
+                with _waiting():
+                    time.sleep(0.4)
         return {"ok": True, "job": _redact_obj(job_obj, ctx.secrets)}
 
     raise RuntimeError(f"Unsupported studio_bridge action: {action}")
@@ -6159,8 +6366,8 @@ def _write_dotenv_values(path: Path, updates: Dict[str, str]) -> None:
         lines.append("# Subscription mode: every backend LLM step runs on the signed-in agent CLI (docs/SUBSCRIPTION.md)")
         lines.extend(f"{k}={v}" for k, v in left.items())
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        # The file holds the user's keys: replace it in one step, through a symlink if it is one.
+        _atomic_write_bytes(path.resolve(), ("\n".join(lines) + "\n").encode("utf-8"))
     except OSError as exc:
         raise RuntimeError(f"Cannot write {path}: {exc}")
 
@@ -6320,7 +6527,7 @@ def _build_ui_snapshot_payload(ctx: RuntimeContext, args: Dict[str, Any]) -> Dic
     for mf in _recent_job_files(ctx, 15):
         try:
             meta = json.loads(mf.read_text(encoding="utf-8"))
-            jobs.append(_inspect_job(ctx, meta, tail_lines=8))
+            jobs.append(_job_summary(_inspect_job(ctx, meta, tail_lines=8)))
         except Exception:
             continue
 
@@ -6476,13 +6683,8 @@ def _render_pdf_page_jpeg(ctx: RuntimeContext, pdf_path: Path, page: int, dpi: i
     except ImportError:
         pass
 
-    proc = subprocess.run(
+    proc = _run(
         [ctx.python_bin, "-B", "-c", _PDF_PAGE_RENDER_SCRIPT, str(pdf_path), str(page), str(dpi)],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         timeout=30,
     )
     if proc.returncode != 0:
@@ -6577,8 +6779,11 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
     ),
     (
         "po_list_templates",
-        "List all 19 conference, journal, Chinese GB/T 7714, and mathematical modeling (MCM/CUMCM) LaTeX templates with venue.json style rules and section orders.",
-        _schema({}),
+        "List all 19 conference, journal, Chinese GB/T 7714, and mathematical modeling (MCM/CUMCM) LaTeX templates. Pass `name` for one venue's venue.json style rules and section order.",
+        _schema({
+            "name": {"type": "string", "description": "One template, with its style rules, section order and path"},
+            "full": {"type": "boolean", "description": "All templates with those details (about 17 KB)"},
+        }),
         tool_list_templates,
         None,
     ),
@@ -6880,11 +7085,11 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
         tool_revision_toolkit,
         None,
     ),
-    ("po_citation_trail", _citations.DESCRIPTION, _citations.SCHEMA, lambda ctx, args: _citations.run(args), None),
+    ("po_citation_trail", _citations.DESCRIPTION, _citations.SCHEMA, lambda ctx, args: _own_time(_citations.run, args), None),
     ("po_evidence_search", _evidence.DESCRIPTION, _evidence.SCHEMA, tool_evidence_search, None),
-    ("po_source_cleanup", _cleanup.DESCRIPTION, _cleanup.SCHEMA, lambda ctx, args: _cleanup.run(args), None),
-    ("po_prose_lint", _prose.DESCRIPTION, _prose.SCHEMA, lambda ctx, args: _prose.run(args), None),
-    ("po_research_bundle", _bundle.DESCRIPTION, _bundle.SCHEMA, lambda ctx, args: _bundle.run(args), None),
+    ("po_source_cleanup", _cleanup.DESCRIPTION, _cleanup.SCHEMA, lambda ctx, args: _own_time(_cleanup.run, args), None),
+    ("po_prose_lint", _prose.DESCRIPTION, _prose.SCHEMA, lambda ctx, args: _own_time(_prose.run, args), None),
+    ("po_research_bundle", _bundle.DESCRIPTION, _bundle.SCHEMA, lambda ctx, args: _own_time(_bundle.run, args), None),
     (
         "po_reference_sync",
         "Sync with Zotero and Overleaf. Zotero (local Zotero 7 API or web API): `zotero_search`, `zotero_import` into the Studio literature library, `zotero_bibtex` (fetch BibTeX and merge new keys into a run's .bib with backup), `library_to_ris` (export the Studio library for Zotero import). Overleaf (git integration): `overleaf_link`, `overleaf_pull` (optionally into a run, never overwriting differing files without `allow_overwrite`), `overleaf_push` (dry run unless `confirm_push=true`; fast-forward only, never deletes or force-pushes). `status` reports what is configured. Credentials come only from ZOTERO_API_KEY / ZOTERO_USER_ID / OVERLEAF_GIT_TOKEN in the environment or .env.",
@@ -7195,7 +7400,7 @@ def _read_resource(ctx: RuntimeContext, uri: str) -> Dict[str, Any]:
         data = [{"name": name, "description": desc, "inputSchema": schema}
                 for name, desc, schema, _, _ in _workspace.TOOLS]
     elif uri == "paper-orchestra://templates":
-        data = tool_list_templates(ctx, {})
+        data = tool_list_templates(ctx, {"full": True})
     elif uri == "paper-orchestra://memories":
         data = tool_compute_and_memory(ctx, {"action": "list_memories"})
     elif uri == "paper-orchestra://projects":
@@ -7204,7 +7409,7 @@ def _read_resource(ctx: RuntimeContext, uri: str) -> Dict[str, Any]:
         data = tool_custom_skills(ctx, {"action": "list", "include_content": True})
     else:
         raise KeyError(f"Unknown resource URI: {uri}")
-    return {"contents": [{"uri": uri, "mimeType": "application/json", "text": json.dumps(data, ensure_ascii=False, indent=2)}]}
+    return {"contents": [{"uri": uri, "mimeType": "application/json", "text": json.dumps(data, ensure_ascii=False, separators=(",", ":"))}]}
 
 
 def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -7253,10 +7458,14 @@ def _get_prompt(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
 # JSON-RPC 2.0 Stdio Transport Loop
 # ---------------------------------------------------------------------------
 
-def _write_msg(payload: Dict[str, Any]) -> None:
+_OUT_LOCK = threading.Lock()
+
+
+def _write_msg(payload: Any) -> None:
     line = json.dumps(payload, ensure_ascii=False)
-    sys.stdout.write(line + "\n")
-    sys.stdout.flush()
+    with _OUT_LOCK:
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
 
 
 def _app_only(meta: Optional[Dict[str, Any]]) -> bool:
@@ -7315,12 +7524,15 @@ def _handle_request(ctx: RuntimeContext, req: Dict[str, Any], *, model_only: boo
                 }
             _, _, fn, _ = TOOL_MAP[tname]
             try:
+                # A host keeps this server open for days: pick up a changed `.env` or Studio setting. Values
+                # passed to the backend win over its own `.env`, so a stale copy would hide a replaced key.
+                ctx.refresh_runtime()
                 out = fn(ctx, targs)
                 out_redacted = _redact_obj(out, ctx.secrets)
                 if tname in ("po_open_workbench", "po_open_tool_tree") and isinstance(out_redacted, dict):
                     content_text = str(out_redacted.get("summary") or f"{tname} ready.")
                 else:
-                    content_text = json.dumps(out_redacted, ensure_ascii=False, indent=2)
+                    content_text = json.dumps(out_redacted, ensure_ascii=False, separators=(",", ":"))
                 result_obj: Dict[str, Any] = {
                     "content": [{"type": "text", "text": content_text}],
                     "isError": False,
@@ -7367,6 +7579,131 @@ def _handle_request(ctx: RuntimeContext, req: Dict[str, Any], *, model_only: boo
         }
 
 
+def _host_gone() -> bool:
+    """Whether nobody can read our replies any more. Windows cannot tell, so it says no."""
+    if not hasattr(select, "poll"):
+        return False
+    try:
+        poller = select.poll()
+        poller.register(sys.stdout.fileno(), select.POLLOUT)
+        return any(event & (select.POLLERR | select.POLLHUP) for _, event in poller.poll(0))
+    except (OSError, ValueError):
+        return False
+
+
+class _Calls:
+    """Tool calls on worker threads, so `ping`, cancellation and other tools never wait for a slow one."""
+
+    def __init__(self) -> None:
+        self._changed = threading.Condition()
+        self._open: Dict[Any, _ToolCall] = {}
+
+    def start(self, req_id: Any, handle: Callable[[], Any]) -> None:
+        call = _ToolCall()
+        with self._changed:
+            self._open[req_id] = call
+        threading.Thread(target=self._work, args=(req_id, call, handle, _TURN.ticket()), daemon=True).start()
+
+    def _work(self, req_id: Any, call: _ToolCall, handle: Callable[[], Any], place: object) -> None:
+        reply = None
+        _TURN.take(place)
+        _THREAD.call = call
+        try:
+            if not call.cancelled:
+                reply = handle()
+        except _CallCancelled:
+            pass
+        finally:
+            _TURN.leave()
+        if reply and not call.cancelled:  # a cancelled request gets no answer
+            self.answer(reply)
+        with self._changed:
+            if self._open.get(req_id) is call:
+                del self._open[req_id]
+            self._changed.notify_all()
+
+    def answer(self, reply: Any) -> None:
+        try:
+            _write_msg(reply)
+        except (OSError, ValueError) as exc:  # the host closed our stdout
+            _log_err(f"Cannot reply: {exc}")
+            self.stop()
+            os._exit(1)
+
+    def cancel(self, req_id: Any) -> None:
+        with self._changed:
+            call = self._open.get(req_id) if isinstance(req_id, (str, int)) else None
+        if call is not None:
+            threading.Thread(target=call.cancel, daemon=True).start()
+
+    def finish(self) -> bool:
+        """After the host closed stdin: answer what is running, or stop it when nobody can read the answer."""
+        with self._changed:
+            while any(not call.cancelled for call in self._open.values()) and not _host_gone():
+                self._changed.wait(0.25)
+            if not self._open:
+                return True
+        self.stop()
+        return False
+
+    def stop(self) -> None:
+        with self._changed:
+            stopping = [threading.Thread(target=call.cancel, daemon=True) for call in self._open.values()]
+        for thread in stopping:
+            thread.start()
+        for thread in stopping:
+            thread.join(3)
+
+    def stop_on_signals(self) -> None:
+        """The children lead process groups of their own, so a signal that ends the server has to end them."""
+        def end(signum: int, _frame: Any) -> None:
+            signal.signal(signum, signal.SIG_DFL)
+            self.stop()
+            os.kill(os.getpid(), signum)
+
+        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+            number = getattr(signal, name, None)
+            if number is not None and signal.getsignal(number) is not signal.SIG_IGN:
+                signal.signal(number, end)
+
+
+def _serve(ctx: RuntimeContext, model_only: bool) -> bool:
+    """Read requests until the host closes stdin. False: calls were still running and nobody can read the answers."""
+    def invalid(detail: str) -> Dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": f"Invalid Request: {detail}"}}
+
+    def handle(msg: Any) -> Optional[Dict[str, Any]]:
+        if not isinstance(msg, dict):
+            return invalid("expected an object")
+        if isinstance(msg.get("id"), (list, dict)):
+            return invalid("`id` must be a string or a number")
+        return _handle_request(ctx, msg, model_only=model_only)
+
+    calls = _Calls()
+    calls.stop_on_signals()
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except ValueError as exc:
+            calls.answer({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}})
+            continue
+        if isinstance(msg, list) and msg:  # a JSON-RPC batch, which protocol 2025-03-26 allows
+            calls.start(object(), lambda batch=msg: [reply for reply in map(handle, batch) if reply is not None])
+        elif isinstance(msg, dict) and msg.get("method") == "tools/call" and isinstance(msg.get("id"), (str, int, float)):
+            calls.start(msg["id"], lambda one=msg: handle(one))
+        elif isinstance(msg, dict) and msg.get("method") == "notifications/cancelled":
+            params = msg.get("params")
+            calls.cancel(params.get("requestId") if isinstance(params, dict) else None)
+        else:
+            reply = handle(msg)
+            if reply is not None:
+                calls.answer(reply)
+    return calls.finish()
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="PaperOrchestra Studio zero-dependency MCP stdio server")
     parser.add_argument("--self-check", action="store_true", help="Print environment summary and exit")
@@ -7397,19 +7734,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         sys.stdout.write(json.dumps(res, ensure_ascii=False, indent=2) + "\n")
         return 0
 
-    for raw_line in sys.stdin:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            msg = json.loads(line)
-        except json.JSONDecodeError as exc:
-            _write_msg({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}})
-            continue
-        if isinstance(msg, dict):
-            resp = _handle_request(ctx, msg, model_only=args.model_only)
-            if resp is not None:
-                _write_msg(resp)
+    if not _serve(ctx, args.model_only):
+        os._exit(0)  # worker threads may still be unwinding
     return 0
 
 

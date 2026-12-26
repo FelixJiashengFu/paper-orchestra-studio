@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { confirmAction } from "../confirmAction";
 import type {
   ResearchMemory,
   ResearchPreferences,
@@ -241,8 +242,9 @@ export function ResearchPreferencesSection({ onToast, onPending }: ComputeAndMem
                   type="button"
                   className="btn btn-ghost btn-sm"
                   title="删除"
+                  aria-label={`删除 ${m.title}`}
                   onClick={async () => {
-                    if (!window.confirm(`从所有项目的全局偏好中移除「${m.title}」？`)) return;
+                    if (!(await confirmAction(`从所有项目的全局偏好中移除「${m.title}」？`))) return;
                     try { await api.deleteResearchMemory(m.id); await refresh(); }
                     catch (e) { onToast(`未能移除记忆：${e}`, true); }
                   }}
@@ -374,33 +376,34 @@ export function SshComputeHostsSection({ onToast }: ComputeAndMemoryProps) {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
           <div className="field">
-            <label>别名 (如 555 / A100)</label>
-            <input className="input" value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="555" />
+            <label htmlFor="ssh-alias">别名 (如 555 / A100)</label>
+            <input id="ssh-alias" className="input" value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="555" />
           </div>
           <div className="field">
-            <label>主机地址 (at 右侧)</label>
-            <input className="input st-mono" value={hostAddr} onChange={(e) => setHostAddr(e.target.value)} placeholder="region-1.autodl.pro" />
+            <label htmlFor="ssh-host">主机地址 (at 右侧)</label>
+            <input id="ssh-host" className="input st-mono" value={hostAddr} onChange={(e) => setHostAddr(e.target.value)} placeholder="region-1.autodl.pro" />
           </div>
           <div className="field">
-            <label>端口</label>
-            <input className="input st-mono" value={port} onChange={(e) => setPort(e.target.value)} placeholder="31245" />
+            <label htmlFor="ssh-port">端口</label>
+            <input id="ssh-port" className="input st-mono" value={port} onChange={(e) => setPort(e.target.value)} placeholder="31245" />
           </div>
           <div className="field">
-            <label>用户名 (at 左侧)</label>
-            <input className="input st-mono" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="root" />
+            <label htmlFor="ssh-user">用户名 (at 左侧)</label>
+            <input id="ssh-user" className="input st-mono" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="root" />
           </div>
           <div className="field">
-            <label>默认远程工作目录</label>
-            <input className="input st-mono" value={remoteDir} onChange={(e) => setRemoteDir(e.target.value)} placeholder="/root/autodl-tmp" />
+            <label htmlFor="ssh-dir">默认远程工作目录</label>
+            <input id="ssh-dir" className="input st-mono" value={remoteDir} onChange={(e) => setRemoteDir(e.target.value)} placeholder="/root/autodl-tmp" />
           </div>
           <div className="field">
-            <label>本机私钥路径（或下方粘贴）</label>
-            <input className="input st-mono" value={keyPath} onChange={(e) => setKeyPath(e.target.value)} placeholder="~/.ssh/id_ed25519" />
+            <label htmlFor="ssh-key-path">本机私钥路径（或下方粘贴）</label>
+            <input id="ssh-key-path" className="input st-mono" value={keyPath} onChange={(e) => setKeyPath(e.target.value)} placeholder="~/.ssh/id_ed25519" />
           </div>
         </div>
         <div className="field" style={{ marginTop: 8 }}>
-          <label>直接粘贴私钥全文（可选，保存为本地 0600 密钥文件）</label>
+          <label htmlFor="ssh-key">直接粘贴私钥全文（可选，保存为本地 0600 密钥文件）</label>
           <textarea
+            id="ssh-key"
             className="textarea st-mono"
             rows={2}
             value={privateKeyPem}
@@ -467,9 +470,12 @@ export function SshComputeHostsSection({ onToast }: ComputeAndMemoryProps) {
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
+                        aria-label={`移除主机 ${h.alias}`}
+                        title="移除"
                         onClick={async () => {
-                          await api.deleteSshHost(h.id);
-                          await refreshHosts();
+                          if (!(await confirmAction(`移除计算主机「${h.alias}」？粘贴保存的私钥文件会一并删除，不能撤销。`))) return;
+                          try { await api.deleteSshHost(h.id); await refreshHosts(); }
+                          catch (e) { onToast(`未能移除主机：${e}`, true); }
                         }}
                       >
                         <Trash2 size={12} />

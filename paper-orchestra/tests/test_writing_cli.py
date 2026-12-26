@@ -78,6 +78,19 @@ class WritingCliTests(unittest.TestCase):
         self.assertFalse(old_file.exists())
         self.assertTrue((snapshot / "idea_sparse.md").is_file())
 
+    def test_missing_latex_is_said_before_any_model_is_paid(self):
+        for found, warned in (("/usr/bin/pdflatex", False), (None, True)):
+            with self.subTest(found=found), mock.patch("builtins.print") as said:
+                def run(*args):
+                    self.assertEqual("LaTeX was not found" in str(said.call_args_list), warned)
+                    return True
+
+                with mock.patch.object(cli, "_mask_api_keys_in_output"), \
+                        mock.patch.object(cli.shutil, "which", return_value=found), \
+                        mock.patch.object(cli, "_run_pipeline", side_effect=run):
+                    status = self.invoke("--writer_model_name", "ollama:local", "--reflection_model_name", "ollama:local")
+                self.assertEqual(status, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

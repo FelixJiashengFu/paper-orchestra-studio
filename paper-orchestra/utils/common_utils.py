@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import datetime
+import json
 import os
 import os.path as osp
 
@@ -39,6 +40,17 @@ def create_log_folder(
     print(f"Full Log Path: **{log_path}**")
 
     return log_path
+
+
+def prompt_json(obj, **kwargs) -> str:
+    """JSON for a prompt, or for a file whose text is later put into one.
+
+    Chinese and other non-ASCII text stays readable instead of becoming \\uXXXX
+    escapes, which are six characters each (and billed as such). A lone
+    surrogate, which UTF-8 cannot carry, becomes "?".
+    """
+    text = json.dumps(obj, ensure_ascii=False, **kwargs)
+    return text.encode("utf-8", errors="replace").decode("utf-8")
 
 
 def load_md_file(md_file_path: str):

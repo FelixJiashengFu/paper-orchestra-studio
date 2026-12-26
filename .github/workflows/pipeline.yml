@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   offline:
     runs-on: ubuntu-latest
@@ -26,10 +30,32 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pandoc texlive-latex-extra texlive-fonts-recommended
       - name: Install backend and test dependencies
-        run: python -m pip install -r paper-orchestra/requirements.txt pytest
+        run: python -m pip install -r paper-orchestra/requirements.txt pytest pytest-xdist
       - name: Run backend tests
         working-directory: paper-orchestra
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -n auto
       - name: Verify the pipeline with offline provider fixtures
         working-directory: paper-orchestra
-        run: python tests/e2e/run_e2e.py --latex real --scenarios legacy,noplot,custom --jobs 2
+        run: python tests/e2e/run_e2e.py --latex real --scenarios legacy,noplot,custom --jobs 3
+
+  # The setup scripts accept Windows and every Python from 3.11 up.
+  compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.12" }
+          - { os: macos-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: paper-orchestra/requirements.txt
+      - run: python -m pip install -r paper-orchestra/requirements.txt pytest pytest-xdist
+      - name: Run backend tests
+        working-directory: paper-orchestra
+        run: python -m pytest tests -q -n auto

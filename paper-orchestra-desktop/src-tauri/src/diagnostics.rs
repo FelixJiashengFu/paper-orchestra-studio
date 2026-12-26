@@ -17,15 +17,13 @@ use std::time::Duration;
 use chrono::Utc;
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{oneshot, Mutex};
 
 use crate::env_config::enriched_path_env;
 use crate::models::StudioEventPayload;
-
-#[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::process_tree;
 
 /// Script path relative to the repo root.
 pub const CHECK_SCRIPT: &str = "tools/check_providers.py";
@@ -166,12 +164,8 @@ pub async fn run_repo_script(
     if !path_env.is_empty() {
         cmd.env("PATH", path_env);
     }
-    #[cfg(target_os = "windows")]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
 
-    let mut child = cmd.spawn().map_err(|e| {
+    let (mut child, tree) = process_tree::spawn(&mut cmd).map_err(|e| {
         format!("无法启动 Python（{python}）：{e}。请在「本地环境」中检查 Python 路径。")
     })?;
     let mut stdout = child.stdout.take();
@@ -202,6 +196,7 @@ pub async fn run_repo_script(
     let (out, err, status) = match finished {
         Ok(v) => v,
         Err(_) => {
+            tree.kill().await;
             let _ = child.kill().await;
             return Err(format!(
                 "{task}超时（超过 {} 秒），已终止进程。{timeout_hint}",
@@ -553,12 +548,8 @@ pub async fn run_streaming_json_cli(
     if !path_env.is_empty() {
         cmd.env("PATH", path_env);
     }
-    #[cfg(target_os = "windows")]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
 
-    let mut child = cmd.spawn().map_err(|e| {
+    let (mut child, tree) = process_tree::spawn(&mut cmd).map_err(|e| {
         format!("无法启动 Python（{python}）：{e}。请在「本地环境」中检查 Python 路径。")
     })?;
     let mut stdout = child.stdout.take();
@@ -595,8 +586,8 @@ pub async fn run_streaming_json_cli(
     let read_err = async {
         let mut acc = String::new();
         if let Some(err_pipe) = stderr {
-            let mut reader = BufReader::new(err_pipe).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
+            let mut reader = BufReader::new(err_pipe);
+            while let Some(line) = process_tree::next_line(&mut reader).await {
                 if let Some(ev) = parse_studio_stderr_line(job_id, &line, secrets) {
                     emit_studio_event(app, ev);
                 }
@@ -621,16 +612,16 @@ pub async fn run_streaming_json_cli(
     let outcome = tokio::select! {
         biased;
         _ = cancel_rx => {
+            tree.kill().await;
             let _ = child.kill().await;
-            let _ = child.wait().await;
             Outcome::Cancelled
         }
         res = tokio::time::timeout(timeout, run_fut) => {
             match res {
                 Ok((out_str, err_str, wait_res)) => Outcome::Finished(out_str, err_str, wait_res),
                 Err(_) => {
+                    tree.kill().await;
                     let _ = child.kill().await;
-                    let _ = child.wait().await;
                     Outcome::TimedOut
                 }
             }
@@ -1317,6 +1308,24 @@ printf '{"providers":[],"scholar":[],"argv":"%s","cwd":"%s","utf8":"%s"}\n' "$*"
         // the killed script never reaches its last line
         tokio::time::sleep(Duration::from_millis(3500)).await;
         assert!(!marker.exists(), "process was not killed");
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    /// Python starts agent CLIs and TeX: they must not outlive a timeout or a
+    /// cancelled job (both end the same tree).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_also_stops_what_the_script_started() {
+        let repo = std::env::temp_dir().join(format!("po_diag_tree_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&repo).unwrap();
+        let marker = repo.join("finished");
+        let py = fake_python(&repo, &format!("(sleep 1; touch '{}') &\nwait", marker.display()));
+        let err = run_check_script(&py, &repo, true, false, Duration::from_millis(300), &[])
+            .await
+            .unwrap_err();
+        assert!(err.contains("超时"), "{err}");
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(!marker.exists(), "the script's child was not killed");
         let _ = std::fs::remove_dir_all(&repo);
     }
 

@@ -4,12 +4,15 @@ import ReactDOM from "react-dom/client";
 // App (runs.css, settings.css) come later in the bundle and win ties.
 import "./styles.css";
 import App from "./App";
+import { ViewBoundary } from "./components/ViewBoundary";
 import "./panels.css";
 import "./writing/desk.css";
 import "./writing/dialogs.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    <ViewBoundary>
+      <App />
+    </ViewBoundary>
   </React.StrictMode>
 );

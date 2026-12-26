@@ -25,3 +25,11 @@ uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 # Overleaf export (zip of the final LaTeX sources). Deflate only: pure-Rust backend, no C deps.
 zip = { version = "2.6", default-features = false, features = ["deflate"] }
+
+# One optimised unit without symbols, for a smaller app. Panics keep unwinding:
+# a failed plugin job or file task is reported (codex_bridge.rs, commands.rs)
+# instead of ending the app together with a running paper.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

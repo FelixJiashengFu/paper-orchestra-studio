@@ -20,8 +20,11 @@ import json
 import os
 import os.path as osp
 from pathlib import Path
+import shutil
 import threading
 from typing import Any, Dict, List, Optional, Tuple
+
+from utils.report_io import atomic_write_json
 
 
 _STATE_LOCK = threading.RLock()
@@ -117,13 +120,11 @@ def write_pipeline_state(base_dir: str, state: Dict[str, Any]) -> None:
     if not base_dir:
         return
     os.makedirs(base_dir, exist_ok=True)
-    path = osp.join(base_dir, STATE_FILENAME)
-    tmp_path = f"{path}.{os.getpid()}.tmp"
     with _STATE_LOCK:
         state["updated_at"] = _utc_now()
-        with open(tmp_path, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, path)
+        # Also gets through when Windows refuses to replace a file the desktop
+        # app is reading: raised here, that made a finished stage run again.
+        atomic_write_json(osp.join(base_dir, STATE_FILENAME), state)
 
 
 def init_pipeline_state(
@@ -272,6 +273,41 @@ def record_stage_failure(base_dir, state, stage, exc, attempt, max_attempts):
     message = redact_secrets(f"{type(exc).__name__}: {exc}")[:1200]
     add_issue(base_dir, state, stage, f"Try {attempt}/{max_attempts}: {message}")
     mark_node(base_dir, state, stage, "failed", error=message)
+
+
+def check_refined_pdf(base_dir: str, state: Dict[str, Any], pdf_path: str) -> None:
+    """Raises when content refinement ended without a PDF.
+
+    Refinement falls back to the draft's own PDF, so this means the draft does
+    not compile. The same draft fails the same way in every retry and after
+    every --resume: mark the writing stage failed, so the next try writes a new one.
+    """
+    if valid_pdf(pdf_path):
+        return
+    if not (shutil.which("pdflatex") or shutil.which("xelatex")):
+        raise RuntimeError("LaTeX was not found (no pdflatex on PATH), so no PDF can be made. "
+                           "Install TeX Live, MacTeX or MiKTeX and resume this run; the draft is kept.")
+    mark_node(base_dir, state, "writing", "failed", error="The draft does not compile; it has to be written again.")
+    raise RuntimeError(f"Content refinement failed to produce a PDF: {pdf_path}")
+
+
+def note_missing_references(base_dir: str, state: Dict[str, Any]) -> None:
+    """Warns, in the log and in pipeline_state.json, when no paper was found at all."""
+    if _read_json_object(osp.join(base_dir, "literature_agent_output", "citation_map.json")) == {}:
+        message = "No papers were found, so the manuscript has no references. Check the network and the scholarly sources."
+        print(f"Warning: {message}")
+        add_issue(base_dir, state, "literature", message, severity="warning")
+
+
+def note_missing_figures(base_dir: str, state: Dict[str, Any], outline_path: str, plots: List[Dict[str, Any]]) -> None:
+    """Warns, in the log and in pipeline_state.json, when planned figures could not be drawn."""
+    planned = (_read_json_object(outline_path) or {}).get("plotting_plan")
+    planned = len(planned) if isinstance(planned, list) else 0
+    missing = planned - sum(1 for plot in plots if plot.get("image_path"))
+    if missing > 0:
+        message = f"{missing} of {planned} planned figures could not be drawn; the log says why."
+        print(f"Warning: {message}")
+        add_issue(base_dir, state, "plotting", message, severity="warning")
 
 
 def _read_json_object(path):
