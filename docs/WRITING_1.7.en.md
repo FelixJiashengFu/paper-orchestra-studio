@@ -2,7 +2,7 @@
 
 [简体中文](WRITING_1.7.md) · [Installation](INSTALL.md) · [Release notes](releases/v1.7.0.md)
 
-This guide covers Desktop 0.4.0 and the 1.7.0 backend and plugins. Screenshots use a sample project, an illustrative dataset and a simulated environment. Button labels below match the Chinese interface.
+This guide covers Desktop 0.4.0 and the 1.7.0 backend and plugins, and later versions. Screenshots use a sample project, an illustrative dataset and a simulated environment. Button labels below match the Chinese interface.
 
 ## Start locally
 

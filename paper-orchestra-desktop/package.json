@@ -1,7 +1,7 @@
 {
   "name": "paper-orchestra-desktop",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "test": "node --experimental-strip-types --test tests/referenceExchange.test.mjs tests/writing.test.mjs tests/confirm.test.mjs tests/reports.test.mjs tests/runLogs.test.mjs",
