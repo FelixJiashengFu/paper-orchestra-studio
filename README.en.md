@@ -79,7 +79,7 @@ To practice first, use the [fluorescence example](docs/examples/README.md), whic
 | `content_refinement_workdir/final_refined_paper.tex` | The final LaTeX source |
 | `citation_audit.md`, `citation_audit.json` | Whether citations match the bibliography, with verification status |
 | `literature_agent_output/references_meta.json` | Sources, DOIs and links |
-| `usage_report.json` | Calls, tokens and estimated cost by model. Counts restart at 0 after a resume |
+| `usage_report.json` | Calls, tokens and estimated cost by model. The source build carries recorded usage forward and separates new calls on resume. The v1.8.0 release resets counts |
 | `pipeline_state.json` | Progress, failures and resume state of each stage |
 
 </details>

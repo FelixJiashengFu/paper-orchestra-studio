@@ -1437,6 +1437,24 @@
 }
 
 /* Report panels: usage & citation audit */
+.av-resume {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.av-resume th[scope="row"] {
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.av-resume tr:last-child th[scope="row"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .av-note {
   margin: 8px 0 0;
   color: var(--text-muted);

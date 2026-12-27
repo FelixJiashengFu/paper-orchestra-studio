@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { insertMath, maskMath } from "../src/reportMath.ts";
-import { parsePipelineState } from "../src/runReports.ts";
+import { parsePipelineState, parseUsageReport } from "../src/runReports.ts";
 import { dropDraft, hasDraft, hasLibraryDrafts, keepDraft, readDraft } from "../src/libraryDrafts.ts";
 
 const math = (md) => {
@@ -50,6 +50,20 @@ test("a pipeline state from another version is read as far as it goes", () => {
   assert.equal(state.nodes.length, 1);
   assert.deepEqual(state.nodes[0].depends_on, []);
   assert.equal(state.nodes[0].label, "writing");
+});
+
+test("a resume separates earlier calls from this attempt without double counting", () => {
+  const totals = { calls: 3, errors: 1, input_tokens: 445, output_tokens: 74 };
+  const previous_totals = { calls: 1, errors: 0, input_tokens: 420, output_tokens: 70 };
+  const current_totals = { calls: 2, errors: 1, input_tokens: 25, output_tokens: 4 };
+  const resume = { previous_totals, current_totals, history_incomplete: true };
+  const read = (part) => parseUsageReport(JSON.stringify({ totals, resume: part }));
+  assert.deepEqual(read(resume).totals, totals);
+  assert.deepEqual(read(resume).resume, resume);
+  assert.equal(read(undefined).resume, undefined);
+  assert.equal(read({ ...resume, current_totals: null }).resume, undefined);
+  assert.equal(read({ ...resume, previous_totals: totals }).resume, undefined);
+  assert.equal(read({ ...resume, current_totals: { ...current_totals, errors: -1 } }).resume, undefined);
 });
 
 test("library notes stay with their item until they are saved", () => {

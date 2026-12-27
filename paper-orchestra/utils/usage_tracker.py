@@ -31,6 +31,8 @@ without usage data counts as a call with 0 tokens.
 Nothing in this module may break a run: every public function swallows its
 own errors. While a run is bound (begin_run), the report file is refreshed
 after each request, so even a run that is killed leaves a recent report.
+An explicit resume seeds only that run from disk. Its top-level counts are
+cumulative; resume.previous_totals and resume.current_totals separate attempts.
 
 Each bound run folder has its own counters, so a second run started in the
 same process (e.g. two Streamlit sessions) neither resets nor takes over the
@@ -38,9 +40,13 @@ first one's report. Calls cannot be told apart by run, though: while two runs
 overlap, every call is counted in both.
 """
 
+import json
+import math
 import os
 import sys
 import threading
+import uuid
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from utils.report_io import atomic_write_json, now_iso
@@ -49,10 +55,21 @@ REPORT_FILENAME = "usage_report.json"
 
 _lock = threading.Lock()  # guards _stats, _runs, _ended
 _write_lock = threading.Lock()  # serialises report writes (taken before _lock)
-_Stats = Dict[Tuple[str, str], Dict[str, int]]
+_Stats = Dict[Tuple[str, str], Dict[str, Any]]
+_COUNTERS = ("calls", "errors", "input_tokens", "output_tokens")
+
+
+@dataclass
+class _Run:
+    stats: _Stats = field(default_factory=dict)
+    previous: Optional[Dict[str, int]] = None
+    incomplete: bool = False
+    writable: bool = True
+
+
 _stats: _Stats = {}  # everything since the last reset()
-_runs: Dict[str, _Stats] = {}  # bound run folder (absolute) -> its own counters, in begin order
-_ended: Dict[str, _Stats] = {}  # counters of recently ended runs, for report(run_dir)
+_runs: Dict[str, _Run] = {}  # bound run folder (absolute) -> its own counters, in begin order
+_ended: Dict[str, _Run] = {}  # counters of recently ended runs, for report(run_dir)
 _MAX_ENDED = 32
 _run_dir: Optional[str] = None  # the most recently bound run folder
 _listeners: List[Any] = []
@@ -211,7 +228,7 @@ def record(provider: Optional[str], model: Optional[str], input_tokens: int = 0,
                 call.update(extra)
             priced = _price_call(found, call)
         with _lock:
-            for stats in [_stats, *_runs.values()]:
+            for stats in [_stats, *(run.stats for run in _runs.values())]:
                 st = stats.get(key)
                 if st is None:
                     st = stats[key] = {"calls": 0, "errors": 0, "input_tokens": 0, "output_tokens": 0}
@@ -287,25 +304,93 @@ def _key(run_dir: str) -> str:
     return os.path.abspath(run_dir)
 
 
+def _totals(stats: _Stats) -> Dict[str, int]:
+    return {k: sum(row[k] for row in stats.values()) for k in _COUNTERS}
+
+
+def _restored_stats(data: Any) -> _Stats:
+    """Accept an intact report only. Never add both the totals and the model rows."""
+    if not isinstance(data, dict) or not isinstance(data.get("by_model"), list):
+        raise ValueError("missing model rows")
+    stats: _Stats = {}
+    for row in data["by_model"]:
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k] for k in ("provider", "model")):
+            raise ValueError("invalid model name")
+        key = (row["provider"], row["model"])
+        if key in stats:
+            raise ValueError("duplicate model row")
+        st = {k: row.get(k) for k in _COUNTERS}
+        st.update({k: row[k] for k in DETAIL_KEYS if k in row})
+        if any(type(v) is not int or v < 0 for v in st.values()) or st["errors"] > st["calls"]:
+            raise ValueError("invalid model counters")
+        # Keep previously estimated amounts in their original currency. If a
+        # legacy row has no price, price its combined counters, not just new calls.
+        if any(st.get(k) for k in ("input_tokens", "output_tokens", "images", "search_queries")):
+            cost = row.get("cost")
+            amount = cost.get("amount") if isinstance(cost, dict) else None
+            if (type(amount) in (int, float) and math.isfinite(amount) and amount >= 0
+                    and isinstance(cost.get("currency"), str) and cost["currency"]):
+                st["_cost"] = {"amount": amount, "currency": cost["currency"],
+                               "source": str(cost.get("source") or ""),
+                               "price_as_of": str(cost.get("price_as_of") or "")}
+            else:
+                st["_cost"] = False
+        stats[key] = st
+    totals = data.get("totals")
+    if not isinstance(totals, dict) or any(totals.get(k) != v for k, v in _totals(stats).items()):
+        raise ValueError("model counters do not match totals")
+    return stats
+
+
+def _resume_run(folder: str) -> _Run:
+    path = os.path.join(folder, REPORT_FILENAME)
+    partial = _Run(previous=_totals({}), incomplete=True)
+    try:
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                data = json.load(f)
+            stats = _restored_stats(data)
+        except FileNotFoundError:
+            return partial
+        except (ValueError, OverflowError, RecursionError) as e:
+            # Keep the exact bytes available for manual recovery, even across
+            # repeated resumes. If we cannot move them, do not overwrite them.
+            backup = os.path.join(folder, f"usage_report.invalid-{uuid.uuid4().hex}.json")
+            os.replace(path, backup)
+            _warn(f"reading usage history (original saved as {os.path.basename(backup)})", e)
+            return partial
+        prior = data.get("resume")
+        return _Run(stats, _totals(stats), isinstance(prior, dict) and prior.get("history_incomplete") is True)
+    except OSError as e:
+        _warn("reading usage history; leaving the file untouched", e)
+        partial.writable = False
+        return partial
+
+
 def report(run_dir: Optional[str] = None) -> Dict[str, Any]:
     """The usage_report.json payload: for `run_dir` (a bound or recently ended run)
     when given, else for everything counted since the last reset."""
     with _lock:
         stats = _stats
+        run = None
         if run_dir:
             key = _key(run_dir)
-            stats = _runs.get(key, _ended.get(key, {}))
+            run = _runs.get(key) or _ended.get(key)
+            stats = run.stats if run else {}
+        totals = _totals(stats)
         items = sorted(stats.items(), key=lambda kv: (kv[0][0], kv[0][1]))
         by_model: List[Dict[str, Any]] = [
             {"provider": p, "model": m, **{k: v for k, v in st.items() if not k.startswith("_")}}
             for (p, m), st in items
         ]
         priced = [dict(st["_cost"]) if st.get("_cost") else None for _, st in items]
-    totals = {"calls": 0, "errors": 0, "input_tokens": 0, "output_tokens": 0}
-    for row in by_model:
-        for k in totals:
-            totals[k] += row[k]
     out: Dict[str, Any] = {"generated_at": now_iso(), "totals": totals, "by_model": by_model}
+    if run and run.previous is not None:
+        out["resume"] = {
+            "previous_totals": dict(run.previous),
+            "current_totals": {k: totals[k] - run.previous[k] for k in _COUNTERS},
+            "history_incomplete": run.incomplete,
+        }
     cost = _cost(by_model, priced)
     if cost is not None:
         out["cost"] = cost
@@ -350,10 +435,12 @@ def write_report(run_dir: str) -> Optional[str]:
         if not run_dir or not os.path.isdir(run_dir):
             return None
         path = os.path.join(run_dir, REPORT_FILENAME)
-        with _lock:
-            known = _key(run_dir) in _runs or _key(run_dir) in _ended
         with _write_lock:
-            atomic_write_json(path, report(run_dir if known else None))
+            with _lock:
+                run = _runs.get(_key(run_dir)) or _ended.get(_key(run_dir))
+                if run and not run.writable:
+                    return None
+            atomic_write_json(path, report(run_dir if run else None))
         return path
     except Exception as e:
         _warn("writing usage_report.json", e)
@@ -379,8 +466,8 @@ def _flush() -> None:
                     pass
 
 
-def begin_run(run_dir: Optional[str]) -> None:
-    """Resets the counters and binds a run directory to its own (report refreshed live).
+def begin_run(run_dir: Optional[str], *, resume: bool = False) -> None:
+    """Bind a live report, restoring the last snapshot only for an explicit resume.
 
     Other runs bound in this process keep their counters.
     """
@@ -390,12 +477,14 @@ def begin_run(run_dir: Optional[str]) -> None:
         if not run_dir:
             return
         key = _key(run_dir)
-        with _lock:
-            _runs.pop(key, None)
-            _runs[key] = {}
-            _ended.pop(key, None)
-        _run_dir = key
-        write_report(key)  # replaces any stale report from an earlier run in the same folder
+        with _write_lock:
+            run = _resume_run(key) if resume else _Run()
+            with _lock:
+                _runs.pop(key, None)
+                _runs[key] = run
+                _ended.pop(key, None)
+                _run_dir = key
+        write_report(key)
         try:  # today's prices and exchange rates, at most once a day, off the call path
             from utils import pricing
 

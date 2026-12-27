@@ -80,7 +80,7 @@
 | `content_refinement_workdir/final_refined_paper.tex` | 最终 LaTeX 源码 |
 | `citation_audit.md`、`citation_audit.json` | 正文引文与参考文献能否对应，以及核查状态 |
 | `literature_agent_output/references_meta.json` | 文献的来源、DOI 和链接 |
-| `usage_report.json` | 各模型的调用次数、Token 和费用估算。续跑后从 0 重新计 |
+| `usage_report.json` | 各模型的调用次数、Token 和费用估算。源码版续跑会累计已记录的用量，并列出本次新增量。v1.8.0 安装包从 0 重新计 |
 | `pipeline_state.json` | 每个阶段的进度、失败原因和续跑状态 |
 
 </details>

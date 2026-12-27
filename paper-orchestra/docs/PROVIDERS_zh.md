@@ -405,7 +405,7 @@ python tools/check_providers.py --ping --scholar --json        # 输出一行 JS
 
 | 文件 | 何时写入 | 内容 |
 |---|---|---|
-| `usage_report.json` | 运行开始时清零，每次模型调用后更新，结束时（包括失败）再写一次 | LLM 调用次数、token 用量和按标价估算的费用（加元） |
+| `usage_report.json` | 新运行清零，显式续跑沿用同一目录里的记录。每次模型调用和结束时（包括失败）更新 | LLM 调用次数、token 用量和按标价估算的费用（加元） |
 | `literature_agent_output/references_meta.json` | 和 `references.bib` 同时写入 | 每条参考文献的标题、年份、DOI、链接、来源 |
 | `citation_audit.json`、`citation_audit.md` | 最终 PDF 生成后（只在运行成功时） | 离线引用核查结果（`.md` 为中文报告） |
 
@@ -425,6 +425,10 @@ python tools/check_providers.py --ping --scholar --json        # 输出一行 JS
 ```
 
 `calls` 包含失败的请求，`errors` 是其中失败的次数。接口没返回用量时，调用照常计数，token 记为 0。
+
+使用 `--resume` 时，`totals` 和 `by_model` 是运行目录内的累计值，即使输入改变、某些阶段需要重做也会保留之前的消耗。可单独读取 `resume.previous_totals`（续跑前）和 `resume.current_totals`（本次新增）。两者之和就是 `totals`。只复用旧成果的续跑新增调用为 0。沿用已有的原币估价，加元金额按本次汇率换算。旧记录没有估价时，按合并后的计数和可用标价估算。
+
+如果历史报告缺失或损坏，`resume.history_incomplete` 为 `true`，之后再次续跑也会保留提示。无法解析或计数不一致的原件会保存在同目录的 `usage_report.invalid-<id>.json` 中。原件无法读取或备份时，程序保留原件，本次统计仅在内存中更新。不带 `--resume` 启动会重新计数。
 
 **费用估算**（2026-11-19 起）：报告里另有这些字段（旧版本的报告没有，桌面应用照常显示）：
 

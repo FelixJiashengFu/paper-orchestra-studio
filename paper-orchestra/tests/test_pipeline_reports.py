@@ -132,7 +132,7 @@ class PipelineReportsTests(unittest.TestCase):
             for p in reversed(patches):
                 p.stop()
 
-    def check_run(self):
+    def check_run(self, attempts=1):
         rd = self.run_dir
         # The original outputs, where they always were.
         for rel in ("final_paper.pdf", "outline.json", "latex_writeup/references.bib",
@@ -145,7 +145,10 @@ class PipelineReportsTests(unittest.TestCase):
         with open(os.path.join(rd, "usage_report.json"), encoding="utf-8") as f:
             usage = json.load(f)
         # outline + relevance screen + literature write-up + refinement
-        self.assertEqual(usage["totals"], {"calls": 4, "errors": 0, "input_tokens": 124, "output_tokens": 61})
+        per_attempt = {"calls": 4, "errors": 0, "input_tokens": 124, "output_tokens": 61}
+        self.assertEqual(usage["totals"], {k: v * attempts for k, v in per_attempt.items()})
+        if attempts > 1:
+            self.assertEqual(usage["resume"]["current_totals"], per_attempt)
 
         with open(os.path.join(rd, "literature_agent_output", "references_meta.json"), encoding="utf-8") as f:
             meta = json.load(f)
@@ -196,7 +199,9 @@ class PipelineReportsTests(unittest.TestCase):
                 self.assertTrue(self.run_writer(module, resume=True))
                 self.assertTrue(os.path.isfile(published))
                 with open(os.path.join(self.run_dir, "usage_report.json"), encoding="utf-8") as f:
-                    self.assertEqual(json.load(f)["totals"]["calls"], 0)
+                    usage = json.load(f)
+                self.assertEqual(usage["totals"]["calls"], 4)
+                self.assertEqual(usage["resume"]["current_totals"]["calls"], 0)
 
     def test_resume_rebuilds_invalid_checkpoint_and_its_dependents(self):
         from methods import paper_writer
@@ -212,7 +217,9 @@ class PipelineReportsTests(unittest.TestCase):
         with open(provenance, encoding="utf-8") as f:
             self.assertIn("section_plan", json.load(f))
         with open(os.path.join(self.run_dir, "usage_report.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["totals"]["calls"], 3)
+            usage = json.load(f)
+        self.assertEqual(usage["totals"]["calls"], 7)
+        self.assertEqual(usage["resume"]["current_totals"]["calls"], 3)
 
     def test_plot_retry_keeps_completed_literature_and_redacts_failure(self):
         from methods import paper_writer_with_plotting
@@ -317,7 +324,7 @@ class PipelineReportsTests(unittest.TestCase):
         with open(os.path.join(self.run_dir, "raw_materials", "idea_sparse.md"), "a", encoding="utf-8") as f:
             f.write("\nNew experiment.")
         self.assertTrue(self.run_writer(paper_writer, resume=True))
-        self.check_run()
+        self.check_run(attempts=2)
 
     def test_empty_bibliography_is_a_valid_checkpoint(self):
         from methods import paper_writer
@@ -325,9 +332,14 @@ class PipelineReportsTests(unittest.TestCase):
         self.assertTrue(self.run_writer(paper_writer, candidates=[]))
         bibliography = os.path.join(self.run_dir, "literature_agent_output", "references.bib")
         self.assertEqual(os.path.getsize(bibliography), 0)
+        report_path = os.path.join(self.run_dir, "usage_report.json")
+        with open(report_path, encoding="utf-8") as f:
+            previous = json.load(f)["totals"]
         self.assertTrue(self.run_writer(paper_writer, resume=True))
-        with open(os.path.join(self.run_dir, "usage_report.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["totals"]["calls"], 0)
+        with open(report_path, encoding="utf-8") as f:
+            usage = json.load(f)
+        self.assertEqual(usage["totals"], previous)
+        self.assertEqual(usage["resume"]["current_totals"]["calls"], 0)
 
 
 if __name__ == "__main__":

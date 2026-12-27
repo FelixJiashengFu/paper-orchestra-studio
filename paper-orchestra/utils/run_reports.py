@@ -37,11 +37,13 @@ def _warn(what: str, err: BaseException) -> None:
         pass
 
 
-def _base_dir(sig: inspect.Signature, args, kwargs):
+def _run_options(sig: inspect.Signature, args, kwargs):
     try:
-        return sig.bind_partial(*args, **kwargs).arguments.get("base_dir")
+        bound = sig.bind_partial(*args, **kwargs)
+        bound.apply_defaults()
+        return bound.arguments.get("base_dir"), bool(bound.arguments.get("resume"))
     except Exception:
-        return None
+        return None, False
 
 
 def _remove_stale_audit(base_dir: str) -> None:
@@ -87,13 +89,13 @@ def with_run_reports(func):
 
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
-        base_dir = _base_dir(sig, args, kwargs)
+        base_dir, resume = _run_options(sig, args, kwargs)
         try:
             if base_dir and os.path.isdir(base_dir):
                 _remove_stale_audit(base_dir)
         except Exception as e:
             _warn("removing an old citation audit", e)
-        usage_tracker.begin_run(base_dir)  # the report is only written once the folder exists
+        usage_tracker.begin_run(base_dir, resume=resume)
 
         result = None
         try:

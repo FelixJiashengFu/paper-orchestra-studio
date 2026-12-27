@@ -928,6 +928,42 @@ function costBasis(cost: NonNullable<UsageReport["cost"]>): string {
   return `${prices}；${fx}。`;
 }
 
+function ResumeBreakdown({ resume }: { resume: NonNullable<UsageReport["resume"]> }) {
+  return (
+    <div className="av-resume">
+      {resume.history_incomplete && (
+        <p className="callout callout-warn" role="note">
+          早期用量记录缺失或损坏。这里只统计能恢复的记录和本次新增用量，实际用量可能更高。
+        </p>
+      )}
+      <div className="data-table-wrap">
+        <table className="data-table" aria-label="续跑用量明细">
+          <thead><tr>
+            <th scope="col">阶段</th>
+            <th scope="col" className="is-num">调用</th>
+            <th scope="col" className="is-num">失败</th>
+            <th scope="col" className="is-num">输入 tokens</th>
+            <th scope="col" className="is-num">输出 tokens</th>
+            <th scope="col" className="is-num">合计</th>
+          </tr></thead>
+          <tbody>
+            {[resume.previous_totals, resume.current_totals].map((part, i) => (
+              <tr key={i}>
+                <th scope="row">{i === 0 ? (resume.history_incomplete ? "已恢复记录" : "续跑前") : "本次新增"}</th>
+                <td className="is-num">{formatInt(part.calls)}</td>
+                <td className={part.errors ? "is-num is-warn" : "is-num"}>{formatInt(part.errors)}</td>
+                <td className="is-num">{formatInt(part.input_tokens)}</td>
+                <td className="is-num">{formatInt(part.output_tokens)}</td>
+                <td className="is-num is-strong">{formatInt(totalTokens(part))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function UsagePanel({ report, running = false }: { report: UsageReport; running?: boolean }) {
   const t = report.totals;
   const grand = totalTokens(t);
@@ -943,6 +979,12 @@ function UsagePanel({ report, running = false }: { report: UsageReport; running?
   return (
     <div className="av-sections">
       <section aria-label="用量合计">
+        {report.resume && (
+          <div className="av-sub-head">
+            <h4 className="av-sub-title">累计用量</h4>
+            <span className="av-sub-file">包含本次续跑</span>
+          </div>
+        )}
         <dl className="stat-grid">
           <Stat label="LLM 调用" value={t.calls} unit="次" />
           <Stat
@@ -963,6 +1005,7 @@ function UsagePanel({ report, running = false }: { report: UsageReport; running?
             />
           )}
         </dl>
+        {report.resume && <ResumeBreakdown resume={report.resume} />}
         <p className="av-note">
           {running && <>运行中，数字随每次调用更新，结束后为最终统计。</>}
           {report.generated_at && <>统计于 {formatIsoShort(report.generated_at)}。</>}

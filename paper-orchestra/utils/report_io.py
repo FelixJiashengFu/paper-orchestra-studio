@@ -29,21 +29,25 @@ def now_iso() -> str:
 def atomic_write_text(path: str, text: str) -> None:
     """Writes via a temp file + os.replace, so a reader never sees half a file.
 
-    Falls back to a direct write when the replace is refused (e.g. on Windows
-    while another process holds the target open).
+    Only fall back to a direct write for a refused replace (e.g. on Windows
+    while a reader holds the target open). If the temporary write itself
+    fails, e.g. on a full disk, never truncate the last good checkpoint.
     """
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-        os.replace(tmp, path)
-    except OSError:
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+    finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
 
 
 def atomic_write_json(path: str, obj: Any) -> None:

@@ -387,6 +387,12 @@ export interface UsageReport {
   generated_at: string;
   totals: UsageCounts;
   by_model: UsageModelRow[];
+  /** On a resumed run, totals and by_model include both parts of this split. */
+  resume?: {
+    previous_totals: UsageCounts;
+    current_totals: UsageCounts;
+    history_incomplete: boolean;
+  };
   /** Absent in reports written before the cost estimate existed. */
   cost?: UsageCost;
 }
