@@ -26,7 +26,7 @@ type TabId =
   | "skills"
   | "tools";
 
-const bridge = new ServerBridge("PaperOrchestra Workbench", "1.8.0");
+const bridge = new ServerBridge("PaperOrchestra Workbench", "1.9.0");
 
 const STAGE_ORDER = [
   "outline",
@@ -1421,7 +1421,7 @@ function render(): void {
       <aside class="po-sidebar">
         <div class="po-brand">
           <div class="po-brand-mark">${icon("network",22)}</div>
-          <div><strong>PaperOrchestra</strong><span>STUDIO · 1.8</span></div>
+          <div><strong>PaperOrchestra</strong><span>STUDIO · 1.9</span></div>
         </div>
         <nav class="po-nav">
           ${NAV_ITEMS.map((item) => {

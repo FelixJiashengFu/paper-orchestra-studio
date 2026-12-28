@@ -521,7 +521,7 @@ test("client.js registers sidebar slots, resolves dsh-app/web route URLs, and ha
         ok: true,
         status: 200,
         headers: { get: () => "application/json; charset=utf-8" },
-        json: async () => ({ ok: true, version: "1.8.0" }),
+        json: async () => ({ ok: true, version: "1.9.0" }),
       };
     }
     return {

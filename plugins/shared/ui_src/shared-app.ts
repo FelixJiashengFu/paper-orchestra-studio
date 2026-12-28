@@ -83,7 +83,7 @@ export class ServerBridge {
   private readonly queue: Array<() => void> = [];
   private readonly maxConcurrent = 2;
 
-  constructor(name: string, version = "1.8.0") {
+  constructor(name: string, version = "1.9.0") {
     this.app = new App({ name, version }, {});
   }
 
