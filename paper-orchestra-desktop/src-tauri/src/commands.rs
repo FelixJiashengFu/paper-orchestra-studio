@@ -444,9 +444,12 @@ pub async fn live_edit_save(
     file: String,
     content: String,
     expected_mtime_ms: Option<u64>,
+    expected_revision: Option<String>,
 ) -> Result<LiveEditFile, String> {
     let runs = live_edit::registered_runs(&state)?;
-    live_edit::save(&compile_state, run_dir, file, content, expected_mtime_ms, runs).await
+    live_edit::save(
+        &compile_state, run_dir, file, content, expected_mtime_ms, expected_revision, runs,
+    ).await
 }
 
 /// Puts the original (the backup from the first save) back.
@@ -456,9 +459,10 @@ pub async fn live_edit_restore(
     compile_state: State<'_, LiveCompileState>,
     run_dir: String,
     file: String,
+    expected_revision: Option<String>,
 ) -> Result<LiveEditFile, String> {
     let runs = live_edit::registered_runs(&state)?;
-    live_edit::restore(&compile_state, run_dir, file, runs).await
+    live_edit::restore(&compile_state, run_dir, file, expected_revision, runs).await
 }
 
 /// latexmk into `<run>/.live_preview/<sourceRel>/`; one compile at a time.

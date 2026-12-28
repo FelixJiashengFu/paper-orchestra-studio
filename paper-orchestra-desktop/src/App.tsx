@@ -37,6 +37,7 @@ import { WorkspaceView } from "./components/WorkspaceView";
 import { confirmAction } from "./confirmAction";
 import { LOG_FLUSH_MS, LOG_WINDOW, mergeLogPage } from "./runLogs";
 import { useProjectDraft } from "./useProjectDraft";
+import { hasEditorChanges } from "./windowClose";
 import type {
   EnvironmentStatus,
   NavTab,
@@ -153,7 +154,7 @@ export function App() {
   /** Runs seen running in any project; the project list only knows each one's newest run. */
   const runningRuns = useRef(new Set<string>());
   const hasRun = useRef<() => boolean>(() => false);
-  hasRun.current = () => runningRuns.current.size > 0 ||
+  hasRun.current = () => runPendingRef.current || runningRuns.current.size > 0 ||
     runs.some((r) => r.status === "running") || projects.some((p) => p.lastRunStatus === "running");
 
   const {
@@ -251,7 +252,7 @@ export function App() {
       if (request !== projectsRequest.current) return;
       const current = selectedProjectIdRef.current;
       if (list.some((p) => p.id === current)) return;
-      if (current && status.current !== "saved") return;
+      if (current && (status.current !== "saved" || hasEditorChanges())) return;
       const last = prefer("last-project");
       selectProject(list.find((item) => item.id === last)?.id ?? list[0]?.id ?? null);
       if (list.length === 0) { setProjectLoading(false); setProjectError(""); }
@@ -283,6 +284,10 @@ export function App() {
   useEffect(() => {
     const view = listen<NavTab>("paper-orchestra-show-view", ({ payload }) => {
       if (Object.prototype.hasOwnProperty.call(STUDIO_VIEWS, payload)) {
+        if (hasEditorChanges()) {
+          showToast("LaTeX 编辑器仍有未保存的修改，请保存后再切换面板。", true);
+          return;
+        }
         setActiveTab(payload);
         refreshProjectList();
       }
@@ -508,9 +513,7 @@ export function App() {
       await enqueue(async () => {
         await flush();
         const created = input === "example" ? await api.importExample() : await api.createWritingProject(input);
-        projectsRequest.current++;
-        selectProject(created.id, created);
-        setProjects((old) => [{ ...created, runCount: 0, lastRunStatus: null }, ...old]);
+        await openCreatedProject(created);
         setActiveTab("workspace");
         if (input !== "example") {
           remember("last-template", created.templateName);
@@ -523,6 +526,20 @@ export function App() {
       creatingRef.current = false;
       setCreating(false);
     }
+  }
+
+  /** The current draft can change while a project is being created on disk. */
+  async function openCreatedProject(created: Project) {
+    projectsRequest.current++;
+    setProjects((old) => [
+      { ...created, runCount: 0, lastRunStatus: null }, ...old.filter((item) => item.id !== created.id),
+    ]);
+    try {
+      await flush();
+    } catch (error) {
+      throw new Error(`新项目已创建，当前稿件未能保存，已留在原项目。${error}`);
+    }
+    selectProject(created.id, created);
   }
 
   async function handleExportMaterials() {
@@ -688,8 +705,7 @@ export function App() {
           ideaMarkdown: handoff.ideaMarkdown || "",
           experimentalLogMarkdown: handoff.experimentalLogMarkdown || "",
         });
-        projectsRequest.current++;
-        selectProject(created.id, created);
+        await openCreatedProject(created);
       } else {
         const append = mode === "append";
         const combine = (prior: string, update: string) => {

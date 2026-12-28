@@ -2,6 +2,7 @@ import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { confirmAction } from "../src/confirmAction.ts";
+import { readForSwitch } from "../src/editorTransition.ts";
 import { closeHandler, registerEditorGuard } from "../src/windowClose.ts";
 import { dropDraft, keepDraft } from "../src/libraryDrafts.ts";
 
@@ -109,14 +110,37 @@ test("closing asks about library notes, and saves an edit made while the questio
   await clean.handler(clean.event);
   assert.equal(clean.event.prevented, false);
 
-  // The LaTeX editor closes the window after its own save.
+  // The LaTeX editor requests the final close check after its own save.
   let editorClosed = 0;
-  const off = registerEditorGuard({ hasUnsaved: () => true, closeWindowAfterSave: async () => { editorClosed++; } });
+  const off = registerEditorGuard({ hasUnsaved: () => true, closeWindowAfterSave: async (finish) => {
+    if (await finish()) editorClosed++;
+  } });
   const editor = closing();
   await editor.handler(editor.event);
   off();
   assert.equal(editorClosed, 1);
-  assert.deepEqual(editor.log, []);
+  assert.deepEqual(editor.log, ["destroy"]);
+});
+
+test("a run started while saving LaTeX is never stopped by an earlier close decision", async () => {
+  let running = false;
+  const off = registerEditorGuard({
+    hasUnsaved: () => true,
+    closeWindowAfterSave: async (finish) => { running = true; assert.equal(await finish(), false); },
+  });
+  const close = closing({ hasRun: () => running });
+  try {
+    await close.handler(close.event);
+    assert.equal(close.event.prevented, true);
+    assert.equal(close.log.length, 1);
+    assert.match(close.log[0], /已保留窗口/);
+    dialog(async () => false);
+    await close.handler(close.event);
+    assert.match(asked[0], /生成/);
+    assert.ok(!close.log.includes("destroy"));
+  } finally {
+    off();
+  }
 });
 
 test("no source file uses the dialog without awaiting it", () => {
@@ -132,4 +156,18 @@ test("no source file uses the dialog without awaiting it", () => {
     });
   }
   assert.deepEqual(bad, []);
+});
+
+test("switching files keeps edits typed during an outstanding read, even if autosave has finished", async () => {
+  let edit = 0;
+  const read = Promise.withResolvers();
+  const switched = readForSwitch(async () => true, () => read.promise, () => edit);
+  await new Promise((done) => setImmediate(done));
+  edit++;
+  read.resolve("second file");
+  assert.deepEqual(await switched, { status: "edited" });
+  const blocked = await readForSwitch(async () => false, () => assert.fail("must not read"), () => edit);
+  assert.deepEqual(blocked, { status: "blocked" });
+  const saved = await readForSwitch(async () => true, async () => "second file", () => edit);
+  assert.deepEqual(saved, { status: "ready", file: "second file" });
 });

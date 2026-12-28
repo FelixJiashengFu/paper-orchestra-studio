@@ -146,16 +146,17 @@ export const api = {
    * The reply's content is ""; its mtimeMs is the new one. Errors other than
    * LIVE_EDIT_ERR_CONFLICT / LIVE_EDIT_ERR_RUN_ACTIVE may pass: try again.
    */
-  liveEditSave: (runDir: string, file: string, content: string, expectedMtimeMs?: number | null) =>
+  liveEditSave: (runDir: string, file: string, content: string, expectedMtimeMs?: number, expectedRevision?: string) =>
     invoke<LiveEditFile>("live_edit_save", {
       runDir,
       file,
       content,
       expectedMtimeMs: expectedMtimeMs ?? null,
+      expectedRevision: expectedRevision ?? null,
     }),
   /** Copies the backup back over the file; resolves to its full content and new mtime. */
-  liveEditRestore: (runDir: string, file: string) =>
-    invoke<LiveEditFile>("live_edit_restore", { runDir, file }),
+  liveEditRestore: (runDir: string, file: string, expectedRevision?: string) =>
+    invoke<LiveEditFile>("live_edit_restore", { runDir, file, expectedRevision: expectedRevision ?? null }),
   /** latexmk into <run>/.live_preview/; one compile at a time app-wide (a second call waits). */
   liveEditCompile: (runDir: string, mainFile: string) =>
     invoke<LiveCompileResult>("live_edit_compile", { runDir, mainFile }),

@@ -600,6 +600,8 @@ export interface LiveEditFile {
   /** "" in the reply to live_edit_save (keeps the IPC small). */
   content: string;
   mtimeMs: number;
+  /** Content fingerprint. Some external volumes have coarse modification times. */
+  revision?: string;
   /** <run>/.edit_backup/<sourceRel>/<file> exists after the call: 恢复原稿 works for it. */
   hasBackup: boolean;
 }

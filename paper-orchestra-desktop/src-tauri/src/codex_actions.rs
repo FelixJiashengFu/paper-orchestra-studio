@@ -86,9 +86,13 @@ pub async fn dispatch(app: &AppHandle, command: &str, args: Value) -> Result<Val
             if args["expectedMtimeMs"].as_u64().is_none() {
                 return Err("Read the file first and supply its expectedMtimeMs.".into());
             }
-            action!(args, asynchronous, live_edit_save, [state(), compile()], {run_dir: String, file: String, content: String, expected_mtime_ms: Option<u64>})
+            action!(args, asynchronous, live_edit_save, [state(), compile()], {
+                run_dir: String, file: String, content: String, expected_mtime_ms: Option<u64>, expected_revision: Option<String>
+            })
         }
-        "live_edit_restore" => action!(args, asynchronous, live_edit_restore, [state(), compile()], {run_dir: String, file: String}),
+        "live_edit_restore" => action!(args, asynchronous, live_edit_restore, [state(), compile()], {
+            run_dir: String, file: String, expected_revision: Option<String>
+        }),
         "live_edit_compile" => action!(args, asynchronous, live_edit_compile, [state(), compile()], {run_dir: String, main_file: String}),
         "live_edit_sync_view" => action!(args, asynchronous, live_edit_sync_view, [state()], {run_dir: String, main_file: String, file: String, line: u32, column: u32}),
         "live_edit_sync_edit" => action!(args, asynchronous, live_edit_sync_edit, [state()], {run_dir: String, main_file: String, page: u32, x: f64, y: f64}),

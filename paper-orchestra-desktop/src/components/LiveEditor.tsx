@@ -9,8 +9,8 @@
  * is never dropped. A save that fails for a passing reason is retried (the
  * editor stays editable); only a conflict or a running pipeline locks it.
  */
+import { readForSwitch } from "../editorTransition";
 import { registerEditorGuard } from "../windowClose";
-import { getCurrentWindow, type Window as TauriWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
   BookMarked,
@@ -156,7 +156,8 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   const mountedRef = useRef(false);
   const sessionRef = useRef<LiveEditSession | null>(null);
   const fileRef = useRef("");
-  const mtimes = useRef(new Map<string, number>());
+  const versions = useRef(new Map<string, { mtimeMs: number; revision?: string }>());
+  const restoring = useRef(false);
   /** The text each file has on disk as far as this editor knows (read, saved or restored). */
   const diskText = useRef(new Map<string, string>());
   /** Editor state (undo history) and scroll position of files switched away from. */
@@ -195,7 +196,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   /* ---- small helpers ---------------------------------------------------- */
 
   function locked(): boolean {
-    return runActiveRef.current || autosaveOff.current;
+    return runActiveRef.current || autosaveOff.current || restoring.current;
   }
 
   function showNotice(text: string, tone: Tone = "muted") {
@@ -297,8 +298,9 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
     const wrote = content !== diskText.current.get(target);
     setSaveState("saving");
     try {
-      const res = await api.liveEditSave(runDir, target, content, mtimes.current.get(target) ?? null);
-      mtimes.current.set(target, res.mtimeMs);
+      const expected = versions.current.get(target);
+      const res = await api.liveEditSave(runDir, target, content, expected?.mtimeMs, expected?.revision);
+      versions.current.set(target, { mtimeMs: res.mtimeMs, revision: res.revision });
       diskText.current.set(target, content);
       saveFailures.current = 0;
       if (!mountedRef.current) return wrote ? "wrote" : "clean";
@@ -449,19 +451,20 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
     const view = viewRef.current;
     if (!s || !view) return false;
     if (next === fileRef.current) return true;
-    if (busyRef.current) return false;
+    if (busyRef.current || closingRef.current || windowClosing.current) return false;
     busyRef.current = true;
     setBusy("switch");
     try {
-      // A save here starts its compile like any other (the switch must not swallow it).
-      if (!(await flushSave())) {
-        showNotice("当前文件还没保存好，先不切换。", "error");
+      const result = await readForSwitch(flushSave, () => api.liveEditRead(runDir, next), () => editGen.current);
+      if (!mountedRef.current || viewRef.current !== view) return false;
+      if (result.status !== "ready" || hasUnsaved()) {
+        if (result.status === "blocked") showNotice("当前文件还没保存好，先不切换。", "error");
+        else showNotice("读取期间有新的编辑。已保留当前文件，请再次选择要打开的文件。", "warn");
         return false;
       }
-      const res = await api.liveEditRead(runDir, next);
-      if (!mountedRef.current || viewRef.current !== view) return false;
+      const res = result.file;
       stateCache.current.set(fileRef.current, { state: view.state, scroll: view.scrollSnapshot() });
-      mtimes.current.set(next, res.mtimeMs);
+      versions.current.set(next, { mtimeMs: res.mtimeMs, revision: res.revision });
       diskText.current.set(next, res.content);
       setBackup(next, res.hasBackup);
       const cached = stateCache.current.get(next);
@@ -474,6 +477,9 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
       dirtyRef.current = false;
       setSaveState("clean");
       setFile(next);
+      setTraces([]);
+      setAiResult(null);
+      setCopilotTab("");
       return true;
     } catch (e) {
       showNotice(`打不开 ${next}：${errText(e)}`, "error");
@@ -592,7 +598,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
     const view = viewRef.current;
     const absFile = currentAbsFile();
     const instr = (instructionOverride ?? aiPrompt).trim();
-    if (!view || !absFile || !instr) return;
+    if (!view || !absFile || !instr || locked() || busyRef.current) return;
     setAiBusy(true);
     setAiResult(null);
     try {
@@ -601,6 +607,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
         showNotice("当前文件还没保存好，先不生成修订。", "error");
         return;
       }
+      if (file !== fileRef.current || view !== viewRef.current) return;
       const base = view.state.doc;
       const sel = view.state.selection.main;
       let selStart: number | undefined;
@@ -617,7 +624,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
         selectionEnd: selEnd,
         errorLog: errLog,
       });
-      setAiResult({ file, base, edit: res });
+      if (file === fileRef.current && view === viewRef.current) setAiResult({ file, base, edit: res });
     } catch (e) {
       showNotice(`AI 驻场编辑失败：${errText(e)}`, "error");
     } finally {
@@ -627,7 +634,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
 
   async function applyCopilotEdit() {
     const view = viewRef.current;
-    if (!view || !aiResult) return;
+    if (!view || !aiResult || locked() || busyRef.current) return;
     if (aiResult.file !== fileRef.current || !view.state.doc.eq(aiResult.base)) {
       showNotice("生成修订之后正文又改过，直接套用会盖掉新改动。请重新生成。", "warn");
       return;
@@ -645,7 +652,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
     try {
       const absFile = currentAbsFile();
       const res = await api.runLatexCopilotTrace(runDir, absFile.endsWith(".tex") ? absFile : undefined);
-      setTraces(res.traces || []);
+      if (file === fileRef.current) setTraces(res.traces || []);
     } catch (e) {
       showNotice(`提取引文溯源失败：${errText(e)}`, "error");
     } finally {
@@ -658,17 +665,21 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   async function restoreOriginal() {
     const view = viewRef.current;
     const target = fileRef.current;
-    if (!view || !target || busyRef.current || runActiveRef.current) return;
+    if (!view || !target || busyRef.current || closingRef.current || windowClosing.current || locked()) return;
+    const before = editGen.current;
     // Held while asking, so a second click cannot open a second question.
     busyRef.current = true;
     const yes = await ask(
       `把「${target}」恢复成流水线写出的原稿吗？\n在这里对它做过的修改会全部丢掉，不能撤销。`,
       { title: "恢复原稿", kind: "warning", okLabel: "恢复原稿", cancelLabel: "取消" }
     ).catch(() => false);
-    if (!yes || !mountedRef.current || fileRef.current !== target) {
+    if (!yes || !mountedRef.current || fileRef.current !== target || locked() || editGen.current !== before) {
       busyRef.current = false;
+      if (yes && mountedRef.current && editGen.current !== before) showNotice("确认期间有新的编辑，已取消恢复。", "warn");
       return;
     }
+    restoring.current = true;
+    syncCompartments(view);
     setBusy("restore");
     try {
       // The unsaved edits are dropped on purpose; the compile below covers the restored text.
@@ -676,15 +687,17 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
       // Let a save that is already on its way land first, then overwrite it.
       while (saveInFlight.current) await saveInFlight.current;
       clearSaveTimers();
-      const res = await api.liveEditRestore(runDir, target);
+      if (!mountedRef.current || autosaveOff.current || editGen.current !== before) return;
+      const res = await api.liveEditRestore(runDir, target, versions.current.get(target)?.revision);
       if (!mountedRef.current || viewRef.current !== view || fileRef.current !== target) return;
       clearSaveTimers();
-      mtimes.current.set(target, res.mtimeMs);
+      versions.current.set(target, { mtimeMs: res.mtimeMs, revision: res.revision });
       diskText.current.set(target, res.content);
       setBackup(target, res.hasBackup);
       stateCache.current.delete(target);
       view.setState(makeState(res.content, target));
-      syncCompartments(view);
+      setTraces([]);
+      setAiResult(null);
       dirtyRef.current = false;
       saveFailures.current = 0;
       setSaveTrouble(null);
@@ -692,12 +705,21 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
       showNotice("已恢复原稿。", "ok");
       void requestCompile();
     } catch (e) {
-      showNotice(`恢复失败：${errText(e)}`, "error");
-      // Nothing was restored: the edits whose autosave was cancelled above still need saving.
-      if (mountedRef.current && dirtyRef.current) void saveNow();
+      const message = errText(e);
+      if (message === LIVE_EDIT_ERR_CONFLICT || message === LIVE_EDIT_ERR_RUN_ACTIVE) {
+        autosaveOff.current = true;
+        setSaveLock(message);
+      }
+      showNotice(`恢复失败：${message}`, "error");
     } finally {
+      restoring.current = false;
       busyRef.current = false;
-      if (mountedRef.current) setBusy("");
+      if (mountedRef.current && viewRef.current === view) {
+        syncCompartments(view);
+        setBusy("");
+        // A failed restore must not swallow the pending autosave.
+        if (dirtyRef.current && !locked()) void saveNow();
+      }
     }
   }
 
@@ -711,7 +733,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   }
 
   async function requestClose() {
-    if (closingRef.current) return;
+    if (busyRef.current || closingRef.current || windowClosing.current) return;
     closingRef.current = true;
     setBusy("close");
     try {
@@ -719,7 +741,8 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
         if (hasUnsaved()) {
           const saved = !locked() && (await flushSave());
           if (!saved) {
-            if (!(await askDropUnsaved("关闭编辑页"))) return;
+            const before = editGen.current;
+            if (!(await askDropUnsaved("关闭编辑页")) || before !== editGen.current) return;
             dirtyRef.current = false;
             clearSaveTimers();
           }
@@ -734,16 +757,16 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   }
 
   /** The window (app) is being closed while edits are unsaved: save first, close only if that worked or the user agrees. */
-  async function closeWindowAfterSave() {
-    if (windowClosing.current) return;
+  async function closeWindowAfterSave(finish: () => Promise<boolean>) {
+    if (busyRef.current || windowClosing.current || closingRef.current) return;
     windowClosing.current = true;
     try {
       await withCompileHeld(async (closed) => {
         const saved = !locked() && (await flushSave());
-        if (!saved && !(await askDropUnsaved("关闭窗口"))) return;
+        const before = editGen.current;
+        if (!saved && (!(await askDropUnsaved("关闭窗口")) || before !== editGen.current)) return;
         try {
-          await currentWindow()?.destroy();
-          closed();
+          if (await finish()) closed();
         } catch (e) {
           if (mountedRef.current) showNotice(`关不掉窗口：${errText(e)}`, "error");
         }
@@ -789,7 +812,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
         sessionRef.current = s;
         runActiveRef.current = s.runActive;
         fileRef.current = s.mainFile;
-        mtimes.current.set(s.mainFile, first.mtimeMs);
+        versions.current.set(s.mainFile, { mtimeMs: first.mtimeMs, revision: first.revision });
         diskText.current.set(s.mainFile, first.content);
         const view = new EditorView({ state: makeState(first.content, s.mainFile), parent: editorHostRef.current });
         viewRef.current = view;
@@ -816,8 +839,9 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
       const view = viewRef.current;
       // Closed some other way (not through requestClose): still write the last edit.
       if (view && dirtyRef.current && !locked() && !saveInFlight.current) {
+        const expected = versions.current.get(fileRef.current);
         void api
-          .liveEditSave(runDir, fileRef.current, view.state.doc.toString(), mtimes.current.get(fileRef.current) ?? null)
+          .liveEditSave(runDir, fileRef.current, view.state.doc.toString(), expected?.mtimeMs, expected?.revision)
           .catch(() => undefined);
       }
       view?.destroy();
@@ -825,14 +849,15 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
       sessionRef.current = null;
       stateCache.current.clear();
       diskText.current.clear();
+      versions.current.clear();
     };
   }, [runDir]);
 
   // Share one native close decision with the manuscript autosave queue.
   useEffect(() => {
     const unregister = registerEditorGuard({
-      hasUnsaved: () => actions.current.hasUnsaved(),
-      closeWindowAfterSave: () => actions.current.closeWindowAfterSave(),
+      hasUnsaved: () => busyRef.current || closingRef.current || actions.current.hasUnsaved(),
+      closeWindowAfterSave: (finish) => actions.current.closeWindowAfterSave(finish),
     });
     function onBeforeUnload(e: BeforeUnloadEvent) {
       if (!actions.current.hasUnsaved()) return;
@@ -976,7 +1001,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
   const issues = compile?.kind === "done" ? compile.result.issues : [];
   const status = statusLine({ saveState, compiling, compile, notice, saveLock, saveTrouble, ready: !!session });
   const hasBackup = backups.has(file);
-  const canRestore = !!session && !runActive && hasBackup && !busy;
+  const canRestore = !!session && !runActive && !saveLock && hasBackup && !busy;
   const title = session ? `${session.sourceRel}/${file}` : "";
 
   const overlay = (
@@ -1007,7 +1032,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
             type="button"
             className="btn btn-ghost btn-sm le-close"
             onClick={() => void requestClose()}
-            disabled={busy === "close"}
+            disabled={!!busy}
             title="关闭（Esc）"
           >
             {busy === "close" ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <X size={14} aria-hidden="true" />}
@@ -1077,7 +1102,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
         <button
           type="button"
           className={`btn btn-sm ${copilotTab === "ai" ? "btn-primary" : ""}`}
-          disabled={!session || runActive}
+          disabled={!session || runActive || !!saveLock || !!busy}
           onClick={() => setCopilotTab((prev) => (prev === "ai" ? "" : "ai"))}
           title="在工作台直接用自然语言改表格排版、分页或修复 LaTeX 编译错误"
         >
@@ -1200,7 +1225,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={aiBusy || !aiPrompt.trim()}
+                  disabled={aiBusy || !aiPrompt.trim() || !!busy || !!saveLock}
                   onClick={() => void runCopilotEdit()}
                 >
                   {aiBusy ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} />} 生成修订对比
@@ -1212,7 +1237,7 @@ export function LiveEditor({ runDir, onClose }: LiveEditorProps) {
                     <span className="hint">
                       {aiResult.edit.summary}（涉及 {aiResult.edit.changedLines} 行变动）
                     </span>
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => void applyCopilotEdit()}>
+                    <button type="button" className="btn btn-primary btn-sm" disabled={!!busy || !!saveLock} onClick={() => void applyCopilotEdit()}>
                       <Check size={12} /> 应用修订并重编
                     </button>
                   </div>
@@ -1683,15 +1708,6 @@ function languageFor(file: string): Extension {
 /* --------------------------------------------------------------------------
    Utilities
    -------------------------------------------------------------------------- */
-
-/** The app window; null outside Tauri (e.g. a plain browser during tests). */
-function currentWindow(): TauriWindow | null {
-  try {
-    return getCurrentWindow();
-  } catch {
-    return null;
-  }
-}
 
 function prefersDark(): boolean {
   try {
