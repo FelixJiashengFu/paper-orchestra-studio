@@ -471,6 +471,9 @@ def run_pipeline(label: str, scenario: Scenario, repo: Path, code_under_test: st
         "PO_E2E_FAKE_SCHOLAR": "1", "PO_E2E_SCHOLAR_LOG": str(scholar_log),
         "TMPDIR": str(run_root / "tmp"), "TEMP": str(run_root / "tmp"), "TMP": str(run_root / "tmp"),
         "MPLCONFIGDIR": str(run_root / "mplconfig"), "MPLBACKEND": "Agg",
+        # The synthetic plots use bundled fonts. A cold macOS font scan can
+        # block every worker for minutes or return an incomplete font list.
+        "MPL_IGNORE_SYSTEM_FONTS": "1",
         "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost",
         "PO_AGENT_STATE_DIR": str(run_root / "agent_state"),  # the agent panel's files, not in HOME
     })

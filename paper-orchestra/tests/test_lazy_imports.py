@@ -30,7 +30,13 @@ class LazyImportTests(unittest.TestCase):
         self.check("utils.llm_backend_utils", "openai", "anthropic", "google.genai", "cv2", "pymupdf")
 
     def test_the_pipeline_needs_no_sdk(self):
-        self.check("methods.paper_writer_with_plotting", "openai", "anthropic", "google.genai", "pymupdf4llm")
+        self.check("methods.paper_writer_with_plotting", "openai", "anthropic", "google.genai",
+                   "pymupdf4llm", "matplotlib")
+
+    def test_loading_plot_prompts_does_not_scan_system_fonts(self):
+        # New macOS systems can spend minutes in SPFontsDataType, even fail
+        # to enumerate fonts. Only the isolated drawing worker needs pyplot.
+        self.check("utils.paper_banana_utils", "matplotlib")
 
 
 if __name__ == "__main__":
