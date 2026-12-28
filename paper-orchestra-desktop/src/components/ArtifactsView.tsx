@@ -27,8 +27,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Suspense, lazy, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { api, base64ToBlobUrl, formatIsoShort, guessImageMime } from "../api";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { api, formatIsoShort } from "../api";
+import { artifactPaths } from "../artifactReads";
+import { ArtifactStatus, useArtifactText } from "./ArtifactText";
 import { providerLabel, scholarSourceLabel } from "../providerCatalog";
 import {
   entryLink,
@@ -121,189 +123,64 @@ const PREVIEW_TITLES: Record<ArtifactSubTab, string> = {
   diff: "改动对比 PDF",
 };
 
-/** Raw text of a report file plus its parsed form (null when it is not valid JSON). */
-interface LoadedReport<T> {
-  text: string;
-  data: T | null;
-}
-
 export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projectTitle }: ArtifactsViewProps) {
   const [subTab, setSubTab] = useState<ArtifactSubTab>("pdf");
   const [summary, setSummary] = useState<RunArtifactsSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [copyingPdf, setCopyingPdf] = useState(false);
-  const [pdfRevision, setPdfRevision] = useState(0);
-  const [outlineJson, setOutlineJson] = useState<string>("");
-  const [citationJson, setCitationJson] = useState<string>("");
-  const [worklogJson, setWorklogJson] = useState<string>("");
-  const [formatWorklogJson, setFormatWorklogJson] = useState<string>("");
-  const [plottingJson, setPlottingJson] = useState<string>("");
-  const [figureUrls, setFigureUrls] = useState<Array<{ path: string; url: string }>>([]);
-  const [selectedTex, setSelectedTex] = useState<string>("");
-  const [texContent, setTexContent] = useState<string>("");
-  const [errorMsg, setErrorMsg] = useState<string>("");
-  const [usage, setUsage] = useState<LoadedReport<UsageReport> | null>(null);
-  const [audit, setAudit] = useState<LoadedReport<CitationAudit> | null>(null);
+  const refreshId = useRef(0);
+  // This view is keyed by run. Keep the page across refreshes and report tabs.
+  const pdfPage = useRef(1);
+  const [revision, setRevision] = useState(0);
+  const [selectedTex, setSelectedTex] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportedPath, setExportedPath] = useState<string | null>(null);
   /** What the finished export did with the .bib (re-read after it, not the summary from load time). */
   const [exportedBib, setExportedBib] = useState<LatexExportBib | null>(null);
   /** 「编辑并实时预览」 overlay is open. */
   const [liveEditing, setLiveEditing] = useState(false);
-  /** Bumped after the editor closes so the source view re-reads the file. */
-  const [texReload, setTexReload] = useState(0);
-
-  useEffect(() => {
-    setExportedPath(null);
-    setLiveEditing(false);
-  }, [run?.id]);
+  const running = run?.status === "running";
 
   async function refreshArtifacts() {
+    const request = ++refreshId.current;
     if (!run) {
       setSummary(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
     setErrorMsg("");
     try {
-      const s = await api.getRunArtifactsSummary(run.runDir);
-      setSummary(s);
-      setPdfRevision((n) => n + 1);
-
-      if (s.hasOutline) {
-        setOutlineJson(await api.readRunTextArtifact(run.runDir, "outline.json"));
-      } else {
-        setOutlineJson("");
-      }
-
-      if (s.hasCitationMap) {
-        setCitationJson(
-          await api.readRunTextArtifact(run.runDir, "literature_agent_output/citation_map.json")
-        );
-      } else {
-        setCitationJson("");
-      }
-
-      if (s.hasContentWorklog) {
-        setWorklogJson(
-          await api.readRunTextArtifact(
-            run.runDir,
-            "content_refinement_workdir/content_refinement_worklog.json"
-          )
-        );
-      } else {
-        setWorklogJson("");
-      }
-
-      if (s.hasFormatWorklog) {
-        setFormatWorklogJson(
-          await api.readRunTextArtifact(
-            run.runDir,
-            "content_refinement_workdir/format_refinement_worklog.json"
-          )
-        );
-      } else {
-        setFormatWorklogJson("");
-      }
-
-      if (s.hasPlottingResults) {
-        setPlottingJson(await api.readRunTextArtifact(run.runDir, "plotting_results.json"));
-      } else {
-        setPlottingJson("");
-      }
-
-      // Newer report files: read on their own so an unreadable one never
-      // hides the artifacts above (older runs simply do not have them).
-      setUsage(
-        s.hasUsageReport
-          ? await loadReport(run.runDir, "usage_report.json", parseUsageReport)
-          : null
-      );
-      setAudit(
-        s.hasCitationAudit
-          ? await loadReport(run.runDir, "citation_audit.json", parseCitationAudit)
-          : null
-      );
-
-      if (s.latexFiles.length > 0 && (!selectedTex || !s.latexFiles.includes(selectedTex))) {
-        const preferred =
-          s.latexFiles.find((f) => f === "raw_draft_paper.tex") ||
-          s.latexFiles.find((f) => f === "template.tex") ||
-          s.latexFiles[0];
-        setSelectedTex(preferred);
-      }
+      const next = await api.getRunArtifactsSummary(run.runDir);
+      if (request !== refreshId.current) return;
+      setSummary(next);
+      setRevision(request);
+      const files = next.latexFiles;
+      setSelectedTex((file) => files.includes(file) ? file :
+        files.find((f) => f === "raw_draft_paper.tex") ?? files.find((f) => f === "template.tex") ?? files[0] ?? "");
     } catch (e) {
-      setErrorMsg(String(e));
+      if (request === refreshId.current) setErrorMsg(String(e));
     } finally {
-      setLoading(false);
+      if (request === refreshId.current) setLoading(false);
     }
   }
 
   useEffect(() => {
-    refreshArtifacts();
-  }, [run?.id, run?.status, run?.currentStage]);
+    void refreshArtifacts();
+    return () => { refreshId.current++; };
+  }, [run?.id, run?.runDir, run?.status, run?.currentStage]);
 
-  // usage_report.json changes after every model call: re-read it while the
-  // run is going and its tab is open (stage changes alone are minutes apart).
-  const isRunning = run?.status === "running";
-  useEffect(() => {
-    if (!run || !isRunning || subTab !== "usage") return;
-    const runDir = run.runDir;
-    let cancelled = false;
-    const timer = window.setInterval(async () => {
-      const next = await loadReport(runDir, "usage_report.json", parseUsageReport);
-      if (!cancelled && next) setUsage(next);
-    }, 10000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [run?.id, isRunning, subTab]);
-
-  useEffect(() => {
-    const urls: string[] = [];
-    let cancelled = false;
-    async function loadImgs() {
-      if (!summary?.generatedFigurePaths.length) {
-        setFigureUrls([]);
-        return;
-      }
-      const next: Array<{ path: string; url: string }> = [];
-      for (const p of summary.generatedFigurePaths) {
-        try {
-          const b64 = await api.readFileBase64(p);
-          if (cancelled) return;
-          const url = base64ToBlobUrl(b64, guessImageMime(p));
-          urls.push(url);
-          next.push({ path: p, url });
-        } catch {
-          // ignore
-        }
-      }
-      if (!cancelled) setFigureUrls(next);
-    }
-    loadImgs();
-    return () => {
-      cancelled = true;
-      urls.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, [summary?.generatedFigurePaths]);
-
-  useEffect(() => {
-    if (!run || !selectedTex) {
-      setTexContent("");
-      return;
-    }
-    let cancelled = false;
-    const show = (text: string) => { if (!cancelled) setTexContent(text); };
-    api
-      .readRunTextArtifact(run.runDir, `latex_writeup/${selectedTex}`)
-      .then(show)
-      .catch(() => show(""));
-    return () => {
-      cancelled = true;
-    };
-  }, [run?.runDir, selectedTex, texReload]);
+  const paths = artifactPaths(subTab, summary, selectedTex, running);
+  const source = useArtifactText(run?.runDir, paths.file, revision, running && subTab === "usage");
+  const formatLog = useArtifactText(run?.runDir, paths.second, revision);
+  // The usage file may not exist yet during startup. Keep polling in this tab.
+  const waitingForUsage = running && subTab === "usage" && !summary?.hasUsageReport &&
+    source.error?.includes("Artifact not found:");
+  const pending = (source.loading || !!source.error) && !waitingForUsage;
+  const text = source.text;
+  const audit = useMemo(() => subTab === "audit" && text !== undefined ? parseCitationAudit(text) : null, [subTab, text]);
+  const usage = useMemo(() => subTab === "usage" && text !== undefined ? parseUsageReport(text) : null, [subTab, text]);
 
   if (!run) {
     return (
@@ -318,7 +195,7 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
     );
   }
 
-  const running = run.status === "running";
+  const figureCount = summary?.generatedFigurePaths.length ?? 0;
   const latexFiles = summary?.latexFiles ?? [];
   const exportSource = summary?.latexExportSource ?? null;
   const exportBib = summary?.latexExportBib ?? null;
@@ -333,7 +210,6 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
 
   function handleLiveEditClosed() {
     setLiveEditing(false);
-    setTexReload((n) => n + 1);
     void refreshArtifacts();
   }
 
@@ -366,9 +242,10 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
       if (written) {
         // The export re-checks the files (an edit since the view loaded can
         // turn the cited-only .bib off), so describe it from a fresh summary.
+        const request = refreshId.current;
         const fresh = await api.getRunArtifactsSummary(run.runDir).catch(() => null);
         setExportedBib(fresh?.latexExportBib ?? null);
-        if (fresh) setSummary(fresh);
+        if (fresh && request === refreshId.current) setSummary(fresh);
         setExportedPath(written);
       }
     } finally {
@@ -393,8 +270,8 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
       id: "figures",
       label: "生成图表",
       icon: ImageIcon,
-      ready: figureUrls.length > 0,
-      count: figureUrls.length,
+      ready: figureCount > 0,
+      count: figureCount,
     },
     {
       id: "refinement",
@@ -406,7 +283,7 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
   const checkItems: NavItem[] = [
     { id: "audit", label: "引用核查", icon: ShieldCheck, ready: !!summary?.hasCitationAudit },
     { id: "citeOnline", label: "联网核查", icon: Globe, ready: !!summary?.hasCitationAudit },
-    { id: "usage", label: "用量", icon: Gauge, ready: !!summary?.hasUsageReport },
+    { id: "usage", label: "用量", icon: Gauge, ready: !!summary?.hasUsageReport || !!usage },
   ];
   const hasLatex = !!exportSource;
   const submitItems: NavItem[] = [
@@ -416,6 +293,12 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
     { id: "blind", label: "双盲检查", icon: EyeOff, ready: hasLatex },
     { id: "diagnose", label: "LaTeX 诊断", icon: Stethoscope, ready: hasLatex },
     { id: "diff", label: "改动对比", icon: FileDiff, ready: hasLatex },
+  ];
+  const groups = [
+    { label: "论文", items: paperItems },
+    { label: "过程记录", items: processItems },
+    { label: "核查与用量", items: checkItems },
+    { label: "投稿工具", items: submitItems },
   ];
 
   function renderNavItem(item: NavItem) {
@@ -484,14 +367,14 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
   };
 
   const previewMeta =
-    subTab === "figures" && figureUrls.length > 0
-      ? `${figureUrls.length} 张`
-      : subTab === "latex" && texContent
-        ? `${countLines(texContent)} 行`
-        : subTab === "audit" && audit?.data
-          ? `文献库 ${formatInt(audit.data.entries.length)} 条 · 引用 ${formatInt(audit.data.summary.in_bibliography)} 条`
-          : subTab === "usage" && usage?.data
-            ? `${formatInt(usage.data.totals.calls)} 次调用`
+    subTab === "figures" && figureCount > 0
+      ? `${figureCount} 张`
+      : subTab === "latex" && text
+        ? `${countLines(text)} 行`
+        : subTab === "audit" && audit
+          ? `文献库 ${formatInt(audit.entries.length)} 条 · 引用 ${formatInt(audit.summary.in_bibliography)} 条`
+          : subTab === "usage" && usage
+            ? `${formatInt(usage.totals.calls)} 次调用`
             : "";
 
   const showPdfFrame = subTab === "pdf" && Boolean(summary?.finalPdfPath);
@@ -623,21 +506,32 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
 
       <div className="av-body">
         <nav className="card av-nav" aria-label="产物导航">
-          <div>
-            <div className="av-nav-label">论文</div>
-            <ul className="av-nav-list">{paperItems.map(renderNavItem)}</ul>
-          </div>
-          <div>
-            <div className="av-nav-label">过程记录</div>
-            <ul className="av-nav-list">{processItems.map(renderNavItem)}</ul>
-          </div>
-          <div>
-            <div className="av-nav-label">核查与用量</div>
-            <ul className="av-nav-list">{checkItems.map(renderNavItem)}</ul>
-          </div>
-          <div>
-            <div className="av-nav-label">投稿工具</div>
-            <ul className="av-nav-list">{submitItems.map(renderNavItem)}</ul>
+          {groups.map(({ label, items }) => (
+            <div key={label} className="av-nav-group">
+              <div className="av-nav-label">{label}</div>
+              <ul className="av-nav-list">{items.map(renderNavItem)}</ul>
+            </div>
+          ))}
+          <div className="av-nav-compact">
+            <label htmlFor="av-pane">查看</label>
+            <select className="select" id="av-pane" value={subTab}
+              onChange={(e) => setSubTab(e.target.value as ArtifactSubTab)}>
+              {groups.map(({ label, items }) => (
+                <optgroup key={label} label={label}>
+                  {items.map(({ id, label, ready, count }) => (
+                    <option key={id} value={id}>
+                      {label}{count !== undefined ? ` (${count})` : !ready ? " · 暂无产物" : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            {subTab === "latex" && latexFiles.length > 0 && (
+              <select className="select" aria-label="LaTeX 文件" value={selectedTex}
+                onChange={(e) => setSelectedTex(e.target.value)}>
+                {latexFiles.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+            )}
           </div>
         </nav>
 
@@ -658,10 +552,11 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
           </header>
 
           <div className={`av-preview-body${showPdfFrame ? " is-pdf" : ""}`}>
-            {subTab === "pdf" &&
+            {!summary && loading && <div className="empty-state" role="status">正在读取产物目录…</div>}
+            {summary && subTab === "pdf" &&
               (summary?.finalPdfPath ? (
                 <Suspense fallback={<div role="status" className="empty-state">载入阅读器…</div>}>
-                  <FinalPaper key={pdfRevision} path={summary.finalPdfPath} />
+                  <FinalPaper key={revision} path={summary.finalPdfPath} page={pdfPage} />
                 </Suspense>
               ) : (
                 <EmptyPreview icon={<FileText size={20} strokeWidth={1.6} />} title="论文 PDF 尚未生成">
@@ -681,12 +576,13 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
                 </EmptyPreview>
               ))}
 
+            {pending && subTab !== "figures" && subTab !== "refinement" && <ArtifactStatus source={source} />}
             {subTab === "latex" && exportSource && exportSource !== "latex_writeup" && (
               <p className="le-av-source-note" role="note">
                 这里是初稿文件夹 <code>latex_writeup</code>。论文最终稿在 <code>{exportSource}</code>，用「编辑并实时预览」查看和修改。
               </p>
             )}
-            {subTab === "latex" &&
+            {subTab === "latex" && !pending &&
               (latexFiles.length === 0 ? (
                 <EmptyPreview icon={<FileCode2 size={20} strokeWidth={1.6} />} title="暂无 LaTeX 源码">
                   写作阶段开始后，<code>latex_writeup/</code> 下的 .tex 文件会列在左侧导航中。
@@ -696,24 +592,24 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
                   icon={<FileCode2 size={20} strokeWidth={1.6} />}
                   title="选择左侧 LaTeX 文件查看源码"
                 />
-              ) : texContent ? (
-                <CodeView text={texContent} lang="latex" />
+              ) : text ? (
+                <CodeView text={text} lang="latex" />
               ) : (
-                <EmptyPreview icon={<FileCode2 size={20} strokeWidth={1.6} />} title="文件为空或正在载入" />
+                <EmptyPreview icon={<FileCode2 size={20} strokeWidth={1.6} />} title="文件为空" />
               ))}
 
-            {subTab === "outline" &&
-              (outlineJson ? (
-                <CodeView text={outlineJson} lang="json" />
+            {subTab === "outline" && !pending &&
+              (text ? (
+                <CodeView text={text} lang="json" />
               ) : (
                 <EmptyPreview icon={<ListTree size={20} strokeWidth={1.6} />} title="大纲尚未生成">
                   大纲阶段完成后会写入 <code>outline.json</code>。
                 </EmptyPreview>
               ))}
 
-            {subTab === "citations" &&
-              (citationJson ? (
-                <CodeView text={citationJson} lang="json" />
+            {subTab === "citations" && !pending &&
+              (text ? (
+                <CodeView text={text} lang="json" />
               ) : (
                 <EmptyPreview icon={<BookMarked size={20} strokeWidth={1.6} />} title="引文映射尚未生成">
                   文献检索完成后会写入 <code>citation_map.json</code>。
@@ -728,31 +624,32 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
                   onToast={onToast}
                   onFigureUpdated={() => void refreshArtifacts()}
                 />
-                {plottingJson && (
-                  <details className="av-details" open={figureUrls.length === 0}>
+                <ArtifactStatus source={source} />
+                {text && (
+                  <details className="av-details" open={figureCount === 0}>
                     <summary>
                       <ChevronRight size={13} className="av-chev" aria-hidden="true" />
                       绘图结果明细
                       <span className="av-sub-file">plotting_results.json</span>
                     </summary>
-                    <CodeView text={plottingJson} lang="json" />
+                    <CodeView text={text} lang="json" />
                   </details>
                 )}
               </div>
             )}
 
-            {subTab === "audit" &&
-              (audit?.data ? (
+            {subTab === "audit" && !pending &&
+              (audit ? (
                 <AuditPanel
-                  audit={audit.data}
+                  audit={audit}
                   runDir={run.runDir}
                   mdPath={summary?.citationAuditMdPath ?? null}
                   citedBibPath={summary?.citedBibPath ?? null}
                   exportBib={summary?.latexExportBib ?? null}
                   onToast={onToast}
                 />
-              ) : audit ? (
-                <BrokenReport file="citation_audit.json" text={audit.text} />
+              ) : text !== undefined ? (
+                <BrokenReport file="citation_audit.json" text={text} />
               ) : (
                 <EmptyPreview icon={<ShieldCheck size={20} strokeWidth={1.6} />} title={
                   running ? "最终 PDF 生成后会自动核查引用" : "这次运行没有引用核查结果"
@@ -771,11 +668,11 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
                 </EmptyPreview>
               ))}
 
-            {subTab === "usage" &&
-              (usage?.data ? (
-                <UsagePanel report={usage.data} running={running} />
-              ) : usage ? (
-                <BrokenReport file="usage_report.json" text={usage.text} />
+            {subTab === "usage" && !pending &&
+              (usage ? (
+                <UsagePanel report={usage} running={running} />
+              ) : text !== undefined ? (
+                <BrokenReport file="usage_report.json" text={text} />
               ) : (
                 <EmptyPreview icon={<Gauge size={20} strokeWidth={1.6} />} title={
                   running ? "等待第一次模型调用" : "这次运行没有用量记录"
@@ -807,8 +704,8 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
                     <h4 className="av-sub-title">内容润色</h4>
                     <span className="av-sub-file">content_refinement_worklog.json</span>
                   </div>
-                  {worklogJson ? (
-                    <CodeView text={worklogJson} lang="json" />
+                  {pending ? <ArtifactStatus source={source} /> : text ? (
+                    <CodeView text={text} lang="json" />
                   ) : (
                     <div className="av-sub-empty">暂未生成内容润色日志。</div>
                   )}
@@ -818,8 +715,8 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
                     <h4 className="av-sub-title">版式微调</h4>
                     <span className="av-sub-file">format_refinement_worklog.json</span>
                   </div>
-                  {formatWorklogJson ? (
-                    <CodeView text={formatWorklogJson} lang="json" />
+                  {formatLog.loading || formatLog.error ? <ArtifactStatus source={formatLog} /> : formatLog.text ? (
+                    <CodeView text={formatLog.text} lang="json" />
                   ) : (
                     <div className="av-sub-empty">暂未生成版式微调日志。</div>
                   )}
@@ -848,19 +745,6 @@ export function ArtifactsView({ run, onExportLatex, onToast, onWorkspace, projec
 /* --------------------------------------------------------------------------
    Report panels (usage_report.json, citation_audit.json)
    -------------------------------------------------------------------------- */
-
-async function loadReport<T>(
-  runDir: string,
-  relativePath: string,
-  parse: (text: string) => T | null
-): Promise<LoadedReport<T> | null> {
-  try {
-    const text = await api.readRunTextArtifact(runDir, relativePath);
-    return { text, data: parse(text) };
-  } catch {
-    return null;
-  }
-}
 
 function BrokenReport({ file, text }: { file: string; text: string }) {
   return (
@@ -928,6 +812,42 @@ function costBasis(cost: NonNullable<UsageReport["cost"]>): string {
   return `${prices}；${fx}。`;
 }
 
+function ResumeBreakdown({ resume }: { resume: NonNullable<UsageReport["resume"]> }) {
+  return (
+    <div className="av-resume">
+      {resume.history_incomplete && (
+        <p className="callout callout-warn" role="note">
+          早期用量记录缺失或损坏。这里只统计能恢复的记录和本次新增用量，实际用量可能更高。
+        </p>
+      )}
+      <div className="data-table-wrap">
+        <table className="data-table" aria-label="续跑用量明细">
+          <thead><tr>
+            <th scope="col">阶段</th>
+            <th scope="col" className="is-num">调用</th>
+            <th scope="col" className="is-num">失败</th>
+            <th scope="col" className="is-num">输入 tokens</th>
+            <th scope="col" className="is-num">输出 tokens</th>
+            <th scope="col" className="is-num">合计</th>
+          </tr></thead>
+          <tbody>
+            {[resume.previous_totals, resume.current_totals].map((part, i) => (
+              <tr key={i}>
+                <th scope="row">{i === 0 ? (resume.history_incomplete ? "已恢复记录" : "续跑前") : "本次新增"}</th>
+                <td className="is-num">{formatInt(part.calls)}</td>
+                <td className={part.errors ? "is-num is-warn" : "is-num"}>{formatInt(part.errors)}</td>
+                <td className="is-num">{formatInt(part.input_tokens)}</td>
+                <td className="is-num">{formatInt(part.output_tokens)}</td>
+                <td className="is-num is-strong">{formatInt(totalTokens(part))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function UsagePanel({ report, running = false }: { report: UsageReport; running?: boolean }) {
   const t = report.totals;
   const grand = totalTokens(t);
@@ -942,8 +862,14 @@ function UsagePanel({ report, running = false }: { report: UsageReport; running?
 
   return (
     <div className="av-sections">
-      <section aria-label="用量合计">
-        <dl className="stat-grid">
+      <section className="av-usage" aria-label="用量合计">
+        {report.resume && (
+          <div className="av-sub-head">
+            <h4 className="av-sub-title">累计用量</h4>
+            <span className="av-sub-file">包含本次续跑</span>
+          </div>
+        )}
+        <dl className={cost ? "stat-grid with-cost" : "stat-grid"}>
           <Stat label="LLM 调用" value={t.calls} unit="次" />
           <Stat
             label="失败调用"
@@ -963,6 +889,7 @@ function UsagePanel({ report, running = false }: { report: UsageReport; running?
             />
           )}
         </dl>
+        {report.resume && <ResumeBreakdown resume={report.resume} />}
         <p className="av-note">
           {running && <>运行中，数字随每次调用更新，结束后为最终统计。</>}
           {report.generated_at && <>统计于 {formatIsoShort(report.generated_at)}。</>}

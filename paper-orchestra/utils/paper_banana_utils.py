@@ -25,10 +25,6 @@ import itertools
 import json
 import threading
 import types
-import matplotlib.pyplot as plt
-from matplotlib import _pylab_helpers
-from matplotlib.backend_bases import FigureCanvasBase
-from matplotlib.figure import Figure
 import json_repair
 from typing import Dict, Any, List, Optional, Tuple
 
@@ -367,6 +363,8 @@ def _figure_has_data(fig) -> bool:
 
 
 def _open_figures():
+    from matplotlib import _pylab_helpers
+
     return [m.canvas.figure for m in _pylab_helpers.Gcf.get_all_fig_managers()]
 
 
@@ -375,7 +373,9 @@ def _saved_paths(fname, kwargs):
     path = os.fsdecode(os.fspath(fname))
     paths = [path]
     if kwargs.get("format") is None and not os.path.splitext(path)[1][1:]:
-        paths.append(path.rstrip(".") + "." + str(plt.rcParams["savefig.format"]))
+        from matplotlib import rcParams
+
+        paths.append(path.rstrip(".") + "." + str(rcParams["savefig.format"]))
     return [os.path.abspath(p) for p in paths]
 
 
@@ -472,7 +472,13 @@ def execute_plot_code_worker(code_text: str) -> str:
     match = re.search(r"```python(.*?)```", code_text, re.DOTALL)
     code_clean = match.group(1).strip() if match else code_text.strip()
 
+    # Import in the drawing worker only. The parent also imports this module
+    # for prompts, SVGs and routing; none of those need a GUI or a font scan.
     with _PLOT_EXEC_LOCK:
+        import matplotlib.pyplot as plt
+        from matplotlib.backend_bases import FigureCanvasBase
+        from matplotlib.figure import Figure
+
         plt.switch_backend("Agg")
         plt.close("all")
         plt.rcdefaults()

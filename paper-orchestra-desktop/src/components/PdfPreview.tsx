@@ -12,7 +12,9 @@
  * (Map.prototype.getOrInsertComputed, Math.sumPrecise ...) that the system
  * WebView on older macOS versions does not have.
  */
-import { ChevronLeft, ChevronRight, Minus, Plus, ScanLine } from "lucide-react";
+import { Minus, Plus, ScanLine } from "lucide-react";
+import { loadPages, pageAtOffset } from "../pdfNavigation";
+import { PdfPageControls } from "./PdfPageControls";
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import {
   GlobalWorkerOptions,
@@ -66,6 +68,7 @@ export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, re
   const viewerRef = useRef<PdfViewer | null>(null);
   const dblRef = useRef(onPageDoubleClick);
   const start = useRef(initialPage);
+  const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<ViewerState>({
     pages: 0,
     currentPage: 0,
@@ -98,13 +101,13 @@ export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, re
     if (!viewer || !data) return;
     let cancelled = false;
     void viewer.load(data).then(() => {
-      if (!cancelled && start.current) {
+      if (!cancelled && viewer.hasDocument() && start.current) {
         viewer.goToPage(start.current);
         start.current = undefined;
       }
     });
     return () => { cancelled = true; };
-  }, [data]);
+  }, [data, attempt]);
 
   useEffect(() => {
     if (state.currentPage) onPageChange?.(state.currentPage);
@@ -125,18 +128,13 @@ export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, re
   return (
     <div className="le-pdf">
       <div className="le-pdf-bar">
-        <span className="le-pdf-pages" aria-live="polite">
-          {hasPages ? `第 ${state.currentPage || 1} / ${state.pages} 页` : state.loading ? "正在载入 PDF…" : "PDF 预览"}
-        </span>
-        {onPageDoubleClick ? <span className="le-pdf-hint">双击 PDF 可跳到对应源码</span> :
-          <div className="paper-page-controls" role="group" aria-label="翻页">
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="上一页"
-              disabled={!hasPages || state.currentPage <= 1}
-              onClick={() => viewerRef.current?.goToPage(state.currentPage - 1)}><ChevronLeft size={15} /></button>
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="下一页"
-              disabled={!hasPages || state.currentPage >= state.pages}
-              onClick={() => viewerRef.current?.goToPage(state.currentPage + 1)}><ChevronRight size={15} /></button>
-          </div>}
+        {hasPages ? (
+          <PdfPageControls page={state.currentPage || 1} pages={state.pages}
+            go={(page) => viewerRef.current?.goToPage(page)} />
+        ) : (
+          <span className="le-pdf-pages" role="status">{state.loading ? "正在载入 PDF…" : "PDF 预览"}</span>
+        )}
+        {onPageDoubleClick && <span className="le-pdf-hint">双击 PDF 可跳到对应源码</span>}
         <div className="le-pdf-zoom" role="group" aria-label="缩放">
           <button
             type="button"
@@ -172,17 +170,36 @@ export function PdfPreview({ data, staleNote, placeholder, onPageDoubleClick, re
         </div>
       </div>
       <div className="le-pdf-frame">
-        <div className="le-pdf-host" ref={hostRef} role="region" aria-label="PDF 页面" tabIndex={0}>
+        <div className="le-pdf-host" ref={hostRef} role="region" aria-label="PDF 页面" tabIndex={0}
+          aria-busy={state.loading} aria-keyshortcuts="ArrowLeft ArrowRight"
+          onKeyDown={(event) => {
+            if (!hasPages || event.target !== event.currentTarget || event.altKey || event.ctrlKey ||
+                event.metaKey || event.shiftKey || event.isDefaultPrevented()) return;
+            const host = event.currentTarget;
+            if (host.scrollWidth > host.clientWidth + 1) return; // keep horizontal panning when zoomed
+            const offset = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+            if (offset) {
+              event.preventDefault();
+              viewerRef.current?.goToPage(state.currentPage + offset);
+            }
+          }}>
           {/* Pages are managed by PdfViewer, not by React. */}
           <div className="le-pdf-stack" ref={stackRef} />
         </div>
         {!hasPages && (
           <div className="le-pdf-empty">
-            {state.error ? <span className="le-pdf-error">{state.error}</span> : placeholder}
+            {state.error ? (
+              <div role="alert" className="le-pdf-error">
+                <span>{state.error}</span>
+                <button className="btn btn-sm" type="button" onClick={() => setAttempt((n) => n + 1)}>重试</button>
+              </div>
+            ) : placeholder}
           </div>
         )}
         {hasPages && staleNote && <div className="le-pdf-stale">{staleNote}</div>}
-        {hasPages && state.error && <div className="le-pdf-stale is-error">{state.error}</div>}
+        {hasPages && state.error && (
+          <div className="le-pdf-stale is-error" role="alert" title={state.error}>仍显示上一次的 PDF。{state.error}</div>
+        )}
       </div>
     </div>
   );
@@ -242,6 +259,8 @@ class PdfViewer {
   private lastWidth = 0;
   private renderTimer = 0;
   private scrollFrame = 0;
+  private currentPage = 0;
+  private requested: { page: number; top: number } | null = null;
   private io: IntersectionObserver;
   private ro: ResizeObserver;
   private dprQuery: MediaQueryList | null = null;
@@ -264,40 +283,43 @@ class PdfViewer {
   }
 
   hasDocument(): boolean {
-    return this.pages.length > 0;
+    // An older PDF may still be visible while its replacement is loading or
+    // if the new file failed. Its pages no longer match the SyncTeX data.
+    return this.pages.length > 0 && this.docSeq === this.loadSeq;
   }
 
   async load(data: Uint8Array): Promise<void> {
     if (this.destroyed) return;
     const seq = ++this.loadSeq;
-    this.cb.onState({ loading: true });
-    if (!this.worker) this.worker = new PDFWorker();
-    // A newer compile finished before this one loaded: drop the older load.
-    if (this.pendingTask) void this.pendingTask.destroy();
-    // pdf.js takes ownership of the buffer it is given, so hand it a copy.
-    const task = getDocument({ data: data.slice(), worker: this.worker });
-    this.pendingTask = task;
+    this.cb.onState({ loading: true, error: "" });
+    const active = () => seq === this.loadSeq && !this.destroyed;
+    // A newer compile can finish before a previous PDF has loaded.
+    disposeTask(this.pendingTask);
+    this.pendingTask = null;
+    let task: PDFDocumentLoadingTask;
     let pages: PageInfo[];
     try {
+      if (!this.worker) this.worker = new PDFWorker();
+      // pdf.js takes ownership of the buffer. Keep the original for a retry.
+      task = getDocument({ data: data.slice(), worker: this.worker });
+      this.pendingTask = task;
       const doc = await task.promise;
-      pages = [];
-      for (let i = 1; i <= doc.numPages; i++) {
-        const proxy = await doc.getPage(i);
+      if (!active()) return;
+      pages = await loadPages(doc.numPages, async (number) => {
+        const proxy = await doc.getPage(number);
         const vp = proxy.getViewport({ scale: 1 });
-        pages.push({ proxy, w: vp.width, h: vp.height });
-      }
+        return { proxy, w: vp.width, h: vp.height };
+      }, active);
+      if (!pages.length) throw new Error("文档没有页面。");
     } catch (e) {
-      if (seq === this.loadSeq && !this.destroyed) {
+      if (active()) {
+        disposeTask(this.pendingTask);
         this.pendingTask = null;
-        void task.destroy();
         this.cb.onState({ loading: false, error: `PDF 打不开：${errorText(e)}` });
       }
       return;
     }
-    if (seq !== this.loadSeq || this.destroyed) {
-      void task.destroy();
-      return;
-    }
+    if (!active()) return;
     this.pendingTask = null;
 
     const anchor = this.captureAnchor();
@@ -305,18 +327,25 @@ class PdfViewer {
     this.cancelAll();
     const oldTask = this.docTask;
     this.docTask = task;
-    this.docSeq++;
+    this.docSeq = seq;
     this.pages = pages;
     this.syncSlots();
     this.layout(anchor, true);
-    if (oldTask) void oldTask.destroy();
+    disposeTask(oldTask);
     this.cb.onState({ pages: pages.length, loading: false, error: "" });
     this.updateCurrentPage();
   }
 
   goToPage(number: number) {
-    const page = this.slots[number - 1];
-    if (page) this.host.scrollTo({ top: Math.max(0, page.el.offsetTop - 12), left: 0 });
+    if (!this.slots.length) return;
+    const page = Math.max(1, Math.min(number, this.slots.length));
+    const el = this.slots[page - 1].el;
+    // A short page can fit entirely with its neighbours. Center it, and
+    // remember the explicit choice even when the scroll range is clamped.
+    const inset = Math.max(12, (this.host.clientHeight - el.offsetHeight) / 2);
+    this.host.scrollTo({ top: Math.max(0, el.offsetTop - inset), left: 0 });
+    this.requested = { page, top: this.host.scrollTop };
+    this.updateCurrentPage();
   }
 
   setZoom(zoom: number) {
@@ -329,6 +358,7 @@ class PdfViewer {
   }
 
   showBox(box: SyncBox): boolean {
+    if (!this.hasDocument()) return false;
     const index = Math.round(box.page) - 1;
     const slot = this.slots[index];
     const page = this.pages[index];
@@ -376,8 +406,8 @@ class PdfViewer {
     this.slots = [];
     this.stack.replaceChildren();
     this.pages = [];
-    if (this.pendingTask) void this.pendingTask.destroy();
-    if (this.docTask) void this.docTask.destroy();
+    disposeTask(this.pendingTask);
+    disposeTask(this.docTask);
     this.pendingTask = null;
     this.docTask = null;
     this.worker?.destroy();
@@ -410,7 +440,7 @@ class PdfViewer {
 
   private computeScale(): number {
     const avail = Math.max(120, this.host.clientWidth - STACK_PAD_X * 2);
-    const widest = Math.max(1, ...this.pages.map((p) => p.w));
+    const widest = this.pages.reduce((width, p) => Math.max(width, p.w), 1);
     return (avail / widest) * this.zoom;
   }
 
@@ -424,7 +454,13 @@ class PdfViewer {
       el.style.width = `${Math.floor(p.w * this.scale)}px`;
       el.style.height = `${Math.floor(p.h * this.scale)}px`;
     });
-    if (anchor) this.restoreAnchor(anchor);
+    const requested = this.requested;
+    if (requested && anchor && Math.abs(requested.top - this.host.scrollTop) <= 1) this.goToPage(requested.page);
+    else {
+      this.requested = null;
+      if (anchor) this.restoreAnchor(anchor);
+      this.updateCurrentPage();
+    }
     if (renderNow) {
       window.clearTimeout(this.renderTimer);
       this.enqueueNear();
@@ -435,19 +471,23 @@ class PdfViewer {
     }
   }
 
+  private indexAt(y: number) {
+    return pageAtOffset(this.slots.length, y, (index) => {
+      const el = this.slots[index].el;
+      return el.offsetTop + el.offsetHeight;
+    });
+  }
+
   private captureAnchor(): Anchor | null {
     const top = this.host.scrollTop;
-    for (let i = 0; i < this.slots.length; i++) {
-      const el = this.slots[i].el;
-      if (el.offsetTop + el.offsetHeight > top) {
-        return {
-          index: i,
-          ratio: el.offsetHeight > 0 ? (top - el.offsetTop) / el.offsetHeight : 0,
-          left: this.host.scrollWidth > 0 ? this.host.scrollLeft / this.host.scrollWidth : 0,
-        };
-      }
-    }
-    return null;
+    const index = this.indexAt(top);
+    if (index < 0) return null;
+    const el = this.slots[index].el;
+    return {
+      index,
+      ratio: el.offsetHeight > 0 ? (top - el.offsetTop) / el.offsetHeight : 0,
+      left: this.host.scrollWidth > 0 ? this.host.scrollLeft / this.host.scrollWidth : 0,
+    };
   }
 
   private restoreAnchor(a: Anchor) {
@@ -486,16 +526,15 @@ class PdfViewer {
 
   private updateCurrentPage() {
     if (!this.slots.length) return;
-    const mid = this.host.scrollTop + this.host.clientHeight / 2;
-    let current = this.slots.length;
-    for (let i = 0; i < this.slots.length; i++) {
-      const el = this.slots[i].el;
-      if (el.offsetTop + el.offsetHeight >= mid) {
-        current = i + 1;
-        break;
-      }
+    const top = this.host.scrollTop;
+    if (this.requested && Math.abs(this.requested.top - top) > 1) this.requested = null;
+    const current = this.requested?.page ?? (top <= 1 ? 1 :
+      top + this.host.clientHeight >= this.host.scrollHeight - 1 ? this.slots.length :
+        this.indexAt(top + this.host.clientHeight / 2) + 1);
+    if (current !== this.currentPage) {
+      this.currentPage = current;
+      this.cb.onState({ currentPage: current });
     }
-    this.cb.onState({ currentPage: current });
   }
 
   private onDblClick = (e: MouseEvent) => {
@@ -503,7 +542,7 @@ class PdfViewer {
     if (!el || !this.stack.contains(el)) return;
     const index = Number(el.dataset.index);
     const page = this.pages[index];
-    if (!page) return;
+    if (!page || !this.hasDocument() || !this.slots[index]?.key.startsWith(`${this.docSeq}:`)) return;
     e.preventDefault();
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -522,7 +561,7 @@ class PdfViewer {
     for (const entry of entries) {
       const index = Number((entry.target as HTMLElement).dataset.index);
       const slot = this.slots[index];
-      if (!slot) continue;
+      if (!slot || entry.target !== slot.el) continue;
       slot.near = entry.isIntersecting;
       if (slot.near) {
         if (slot.key !== this.renderKey()) this.queue.add(index);
@@ -583,12 +622,30 @@ class PdfViewer {
     });
   }
 
+  private renderFailed(index: number, slot: Slot) {
+    if (this.destroyed || !slot.near || this.slots[index] !== slot) return;
+    // An old version must never masquerade as a successfully drawn page.
+    releaseCanvas(slot.canvas);
+    slot.canvas = null;
+    slot.key = "";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn btn-sm le-page-retry";
+    retry.textContent = `第 ${index + 1} 页显示失败，点击重试`;
+    retry.onclick = () => {
+      this.queue.add(index);
+      this.pump();
+    };
+    slot.el.appendChild(retry);
+  }
+
   private async renderSlot(index: number) {
     const slot = this.slots[index];
     const page = this.pages[index];
     if (!slot || !page) return;
     const key = this.renderKey();
     if (slot.key === key) return;
+    slot.el.querySelector(".le-page-retry")?.remove();
     const cssW = page.w * this.scale;
     const cssH = page.h * this.scale;
     let out = window.devicePixelRatio || 1;
@@ -604,13 +661,15 @@ class PdfViewer {
       task = page.proxy.render({ canvas, viewport });
     } catch {
       releaseCanvas(canvas);
+      this.renderFailed(index, slot);
       return;
     }
     slot.task = task;
     try {
       await task.promise;
     } catch {
-      // Cancelled (scrolled away, reloaded) or a broken page: keep what is shown.
+      // cancelAll and onIntersect clear slot.task before cancellation settles.
+      if (slot.task === task) this.renderFailed(index, slot);
       releaseCanvas(canvas);
       return;
     } finally {
@@ -632,6 +691,10 @@ class PdfViewer {
     // The scale may have changed while drawing: draw again at the new one.
     if (key !== this.renderKey()) this.queue.add(index);
   }
+}
+
+function disposeTask(task: PDFDocumentLoadingTask | null) {
+  if (task) void task.destroy().catch(() => undefined);
 }
 
 function releaseCanvas(canvas: HTMLCanvasElement | null) {

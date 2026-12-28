@@ -1,6 +1,6 @@
 # PaperOrchestra Studio
 
-**English** · [简体中文](README.md) · [Download v1.8.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.8.0) · [Installation guide](docs/INSTALL.md#english-quick-guide)
+**English** · [简体中文](README.md) · [Download v1.9.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.9.0) · [Installation guide](docs/INSTALL.md#english-quick-guide)
 
 Turn research ideas, experimental notes and figures into a LaTeX paper you can keep editing. Write and follow progress in the desktop app, or run the same pipeline from Claude Code, Codex and other agents, or from the command line. The project builds on Google Research’s open-source [PaperOrchestra](https://github.com/google-research/paper-orchestra).
 
@@ -29,14 +29,14 @@ It ships 19 templates: CVPR, ICLR, NeurIPS, ICML, AAAI, ACL, IEEE, ACM, the Natu
 
 The result is a draft. Check every number, citation and conclusion yourself before submitting.
 
-## New in 1.8.0
+## New in 1.9.0
 
-- **Confirmations wait for your answer.** Desktop 0.4.0 and earlier deleted a project or stopped a run before you had answered. Please update.
-- **Stop means everything stops.** Stopping a run or quitting Studio ends every process it started. Quitting during a run asks first, and the run can be resumed.
-- **One bad draft no longer sinks a run.** A draft that fails to compile is rewritten. Plotting code runs in its own time-limited process.
-- **Long logs and large PDFs stay responsive.** Receiving 1,500 log lines takes 1.0 s of CPU instead of 11.5 s.
+- **Keep edits during a file switch.** If you type while another file loads, Studio keeps the current source open. Saves and restores check the file contents, even when two edits have the same timestamp.
+- **Resume with usage intact.** See previous and new calls, failures and tokens separately. Concurrent papers keep separate totals.
+- **Jump to a page.** Type a page number and press Enter. Return from a report to the same page. Figures, logs and source files load on demand.
+- **Revise the right figure.** Preview or restore past versions. Studio checks the active version before applying an edit.
 
-[Full release notes](docs/releases/v1.8.0.md#english) · [Earlier versions](docs/releases/)
+[Full release notes](docs/releases/v1.9.0.md#english) · [Earlier versions](docs/releases/)
 
 <a id="quick-start"></a>
 
@@ -46,12 +46,12 @@ The desktop app is enough for local writing, preview and version history. To gen
 
 | Entry point | Requirements | Download |
 | --- | --- | --- |
-| Windows desktop 0.5.0 | Windows 10/11 x64 | [Installer](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/PaperOrchestra-Studio_0.5.0_x64-setup.exe) |
-| macOS desktop 0.5.0 | macOS 11+, Apple silicon and Intel | [Universal DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/PaperOrchestra-Studio_0.5.0_universal.dmg) |
-| Python backend | Python 3.11+, TeX to compile PDFs | [Backend and setup scripts](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/PaperOrchestra-Backend-v1.8.0.zip) |
-| Browser workbench | Node.js 22+ | [Live Workbench ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/PaperOrchestra-LiveWorkbench-v1.8.0.zip) |
-| Writing practice | Fictional spectra, no model needed | [Intake form and two Markdown files](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/PaperOrchestra-Writing-Examples-v1.8.0.zip) |
-| Checksums | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/SHA256SUMS.txt) |
+| Windows desktop 0.6.0 | Windows 10/11 x64 | [Installer](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/PaperOrchestra-Studio_0.6.0_x64-setup.exe) |
+| macOS desktop 0.6.0 | macOS 11+, Apple silicon and Intel | [Universal DMG](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/PaperOrchestra-Studio_0.6.0_universal.dmg) |
+| Python backend | Python 3.11+, TeX to compile PDFs | [Backend and setup scripts](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/PaperOrchestra-Backend-v1.9.0.zip) |
+| Browser workbench | Node.js 22+ | [Live Workbench ZIP](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/PaperOrchestra-LiveWorkbench-v1.9.0.zip) |
+| Writing practice | Fictional spectra, no model needed | [Intake form and two Markdown files](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/PaperOrchestra-Writing-Examples-v1.9.0.zip) |
+| Checksums | SHA-256 | [SHA256SUMS.txt](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/SHA256SUMS.txt) |
 
 Agent plugins are listed [below](#agent-plugins).
 
@@ -79,7 +79,7 @@ To practice first, use the [fluorescence example](docs/examples/README.md), whic
 | `content_refinement_workdir/final_refined_paper.tex` | The final LaTeX source |
 | `citation_audit.md`, `citation_audit.json` | Whether citations match the bibliography, with verification status |
 | `literature_agent_output/references_meta.json` | Sources, DOIs and links |
-| `usage_report.json` | Calls, tokens and estimated cost by model. Counts restart at 0 after a resume |
+| `usage_report.json` | Cumulative calls, tokens and estimated cost by model, plus usage added in the latest resume |
 | `pipeline_state.json` | Progress, failures and resume state of each stage |
 
 </details>
@@ -120,9 +120,9 @@ In clients that support MCP Apps, `po_open_workbench` opens an embedded workbenc
 
 ![Project map in the embedded workbench](docs/assets/studio-workspace-1.6.png)
 
-**Offline packages** [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0-muse.zip) · [DeepSeek Harness](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0-dsh.zip)
+**Offline packages** [Claude Code](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0-claude-code.zip) · [Antigravity](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0-antigravity.zip) · [Codex](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0-codex.zip) · [Qoder](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0-qoder.zip) · [WorkBuddy / CodeBuddy](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0-workbuddy.zip) · [Muse](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0-muse.zip) · [DeepSeek Harness](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0-dsh.zip)
 
-**Claude Desktop** [MCPB extension](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0.mcpb) · [Cowork plugin](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-studio-1.8.0.plugin) · [Claude Code sidebar](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.8.0/paper-orchestra-pane-1.8.0.zip) (requires the main plugin)
+**Claude Desktop** [MCPB extension](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0.mcpb) · [Cowork plugin](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-studio-1.9.0.plugin) · [Claude Code sidebar](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/download/v1.9.0/paper-orchestra-pane-1.9.0.zip) (requires the main plugin)
 
 [Setup and tools for every platform](plugins/README.md) · [Analysis guide (Chinese)](docs/STUDIO_PLUGINS_1.6.md) · [Coder workspaces](plugins/coder/README.md)
 

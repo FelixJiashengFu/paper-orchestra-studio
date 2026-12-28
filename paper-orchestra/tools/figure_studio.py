@@ -18,8 +18,8 @@
 Outputs ONE JSON object on stdout (the last line) following tools/submission_tools.py:
   python tools/figure_studio.py list          --dir DIR
   python tools/figure_studio.py ensure-bundle --dir DIR --image PATH [--title TITLE]
-  python tools/figure_studio.py revise        --bundle DIR --instruction TEXT [--bbox x,y,w,h] [--model auto] [--base-dir DIR]
-  python tools/figure_studio.py restore       --bundle DIR --version vN [--base-dir DIR]
+  python tools/figure_studio.py revise        --bundle DIR --instruction TEXT [--expected-active vN] [--bbox x,y,w,h] [--model auto] [--base-dir DIR]
+  python tools/figure_studio.py restore       --bundle DIR --version vN [--expected-active vN] [--base-dir DIR]
   python tools/figure_studio.py create        --out-dir DIR --mode data_code|schematic_svg|concept_image --prompt TEXT [...]
 """
 
@@ -34,6 +34,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import traceback
 import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
@@ -46,6 +47,7 @@ if REPO_ROOT not in sys.path:
 
 from utils import usage_tracker  # noqa: E402
 from utils.providers import install_output_redaction  # noqa: E402
+from utils.report_io import atomic_write_json  # noqa: E402
 
 
 _REAL_STDOUT = sys.stdout
@@ -185,37 +187,111 @@ def _annotate_bbox_png(img_path: str, bbox: Dict[str, float]) -> Tuple[bytes, st
         return buf.getvalue(), desc
 
 
-def _sync_target_image(src_img: str, manifest: Dict[str, Any], bundle_dir: str, base_dir: Optional[str]) -> List[str]:
-    """Copies the active version image to target_rel_path and matching pipeline figure folders."""
-    target_rel = manifest.get("target_rel_path") or ""
-    if not base_dir:
-        base_dir = os.path.abspath(os.path.join(bundle_dir, "..", "..", ".."))
-    synced: List[str] = []
-    if not os.path.isfile(src_img) or not target_rel:
-        return synced
-    target_abs = os.path.join(base_dir, target_rel)
-    basename = os.path.basename(target_abs)
-    candidates = [target_abs]
-    for sub in ("latex_writeup/figures", "content_refinement_workdir/figures", "raw_materials/figures"):
-        sub_dir = os.path.join(base_dir, sub)
-        if os.path.isdir(sub_dir):
-            candidates.append(os.path.join(sub_dir, basename))
+@contextlib.contextmanager
+def _edit_bundle(args: argparse.Namespace):
+    """Serialize restore/revise across CLI processes. The OS releases the lock on exit."""
+    folder = os.path.abspath(args.bundle)
+    path = os.path.join(folder, "manifest.json")
+    if not os.path.isfile(path):
+        raise StudioError(f"找不到图表版本清单：{path}")
+    # Lock a stable file: the manifest itself is atomically replaced. Do not
+    # unlink this file after use, which would allow two different lock inodes.
+    with open(os.path.join(folder, ".edit.lock"), "a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
 
-    for dst in candidates:
-        if os.path.abspath(dst) == os.path.abspath(src_img):
-            continue
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        src_ext = os.path.splitext(src_img)[1].lower()
-        dst_ext = os.path.splitext(dst)[1].lower()
-        if src_ext == dst_ext or dst_ext == "":
-            shutil.copy2(src_img, dst)
-        else:
-            with Image.open(src_img) as im:
-                if dst_ext in (".jpg", ".jpeg"):
-                    im.convert("RGB").save(dst, format="JPEG", quality=95)
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError) as exc:
+            raise StudioError("另一个任务正在修改这张图，请等它完成后刷新。") from exc
+        with open(path, encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        active = manifest.get("active_version") or "v1"
+        expected = getattr(args, "expected_active", None)
+        if expected and expected != active:
+            raise StudioError(f"图表版本已变化（{expected} → {active}）。请刷新后重新选择。")
+        yield folder, manifest
+
+
+def _publish_version(src_img: str, manifest: Dict[str, Any], bundle_dir: str, base_dir: str) -> List[str]:
+    """Stage every image and the manifest before replacing any visible output."""
+    if not os.path.isfile(src_img):
+        raise StudioError(f"找不到待同步的图表：{src_img}")
+    active = next((v for v in manifest["versions"] if v["version"] == manifest["active_version"]), None)
+    svg_rel = active.get("svg_rel") if active else None
+    svg = os.path.join(bundle_dir, svg_rel) if svg_rel else None
+    target = manifest.get("target_rel_path")
+    candidates = []
+    if target:
+        # An imported SVG can have a PNG preview. Write the vector source
+        # back to SVG destinations rather than converting a raster with PIL.
+        source = svg if svg and target.lower().endswith(".svg") else src_img
+        candidates.append((source, os.path.join(base_dir, target)))
+        for sub in ("latex_writeup/figures", "content_refinement_workdir/figures", "raw_materials/figures"):
+            folder = os.path.join(base_dir, sub)
+            if os.path.isdir(folder):
+                candidates.append((source, os.path.join(folder, os.path.basename(target))))
+    if svg and manifest.get("target_svg_rel_path"):
+        candidates.append((svg, os.path.join(base_dir, manifest["target_svg_rel_path"])))
+
+    seen = {os.path.normcase(os.path.abspath(src_img))}
+    synced = []
+    with contextlib.ExitStack() as temp:
+        staged = []
+
+        def stage(dst):
+            parent = os.path.dirname(dst)
+            os.makedirs(parent, exist_ok=True)
+            folder = temp.enter_context(tempfile.TemporaryDirectory(dir=parent, prefix=".po-figure-"))
+            draft = os.path.join(folder, os.path.basename(dst))
+            previous = None
+            if os.path.isfile(dst):
+                previous = os.path.join(folder, "previous")
+                try:
+                    os.link(dst, previous)
+                except OSError:  # exFAT and other volumes without hard links
+                    shutil.copy2(dst, previous)
+            staged.append((draft, dst, previous))
+            return draft
+
+        for source, dst in candidates:
+            key = os.path.normcase(os.path.abspath(dst))
+            if key in seen:
+                continue
+            seen.add(key)
+            draft = stage(dst)
+            src_ext = os.path.splitext(source)[1].lower()
+            dst_ext = os.path.splitext(dst)[1].lower()
+            if src_ext == dst_ext or not dst_ext:
+                shutil.copy2(source, draft)
+            else:
+                with Image.open(source) as im:
+                    if dst_ext in (".jpg", ".jpeg"):
+                        im.convert("RGB").save(draft, format="JPEG", quality=95)
+                    else:
+                        im.save(draft)
+            synced.append(dst)
+        manifest_draft = stage(os.path.join(bundle_dir, "manifest.json"))
+        with open(manifest_draft, "w", encoding="utf-8") as fh:
+            json.dump(manifest, fh, ensure_ascii=False, indent=2)
+
+        committed = []
+        try:
+            for draft, dst, previous in staged:
+                os.replace(draft, dst)
+                committed.append((dst, previous))
+        except OSError:
+            for dst, previous in reversed(committed):
+                if previous:
+                    os.replace(previous, dst)
                 else:
-                    im.save(dst)
-        synced.append(dst)
+                    os.remove(dst)
+            raise
     return synced
 
 
@@ -267,6 +343,7 @@ def _enrich_bundle(bundle_dir: str, base_dir: str) -> Dict[str, Any]:
         "caption": manifest.get("caption") or "",
         "aspectRatio": manifest.get("aspect_ratio") or "16:9",
         "activeVersion": active,
+        "supportsVersionCheck": True,
         "targetRelPath": target_rel,
         "targetImagePath": target_abs,
         "activeImagePath": active_image,
@@ -486,33 +563,30 @@ def cmd_ensure_bundle(args: argparse.Namespace) -> Dict[str, Any]:
         "target_rel_path": target_rel.replace(os.sep, "/"),
         "versions": [meta],
     }
-    with open(os.path.join(bundle_dir, "manifest.json"), "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, ensure_ascii=False, indent=2)
+    atomic_write_json(os.path.join(bundle_dir, "manifest.json"), manifest)
     return {"ok": True, "bundle": _enrich_bundle(bundle_dir, base_dir)}
 
 
 def cmd_restore(args: argparse.Namespace) -> Dict[str, Any]:
-    bundle_dir = os.path.abspath(args.bundle)
-    manifest_path = os.path.join(bundle_dir, "manifest.json")
-    if not os.path.isfile(manifest_path):
-        raise StudioError(f"找不到图表版本清单：{manifest_path}")
-    with open(manifest_path, "r", encoding="utf-8") as fh:
-        manifest = json.load(fh)
-    target_ver = next((v for v in manifest.get("versions", []) if v.get("version") == args.version), None)
-    if not target_ver:
-        raise StudioError(f"找不到版本 {args.version}")
-    src_img = os.path.join(bundle_dir, target_ver["image_rel"])
-    if not os.path.isfile(src_img):
-        raise StudioError(f"版本图片文件缺失：{src_img}")
-    manifest["active_version"] = args.version
-    with open(manifest_path, "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, ensure_ascii=False, indent=2)
-    base_dir = os.path.abspath(args.base_dir) if args.base_dir else os.path.abspath(os.path.join(bundle_dir, "..", "..", ".."))
-    synced = _sync_target_image(src_img, manifest, bundle_dir, base_dir)
-    return {"ok": True, "synced": synced, "bundle": _enrich_bundle(bundle_dir, base_dir)}
+    with _edit_bundle(args) as (bundle_dir, manifest):
+        target_ver = next((v for v in manifest.get("versions", []) if v.get("version") == args.version), None)
+        if not target_ver:
+            raise StudioError(f"找不到版本 {args.version}")
+        src_img = os.path.join(bundle_dir, target_ver["image_rel"])
+        if not os.path.isfile(src_img):
+            raise StudioError(f"版本图片文件缺失：{src_img}")
+        manifest["active_version"] = args.version
+        base_dir = os.path.abspath(args.base_dir or os.path.join(bundle_dir, "..", "..", ".."))
+        synced = _publish_version(src_img, manifest, bundle_dir, base_dir)
+        return {"ok": True, "synced": synced, "bundle": _enrich_bundle(bundle_dir, base_dir)}
 
 
 def cmd_revise(args: argparse.Namespace) -> Dict[str, Any]:
+    with _edit_bundle(args) as (bundle_dir, manifest):
+        return _revise(args, bundle_dir, manifest)
+
+
+def _revise(args: argparse.Namespace, bundle_dir: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
     from utils.llm_backend_utils import (
         call_llm_with_multimodal_parts,
         call_llm_with_text_prompt,
@@ -526,13 +600,6 @@ def cmd_revise(args: argparse.Namespace) -> Dict[str, Any]:
         identity_parse,
     )
 
-    bundle_dir = os.path.abspath(args.bundle)
-    manifest_path = os.path.join(bundle_dir, "manifest.json")
-    if not os.path.isfile(manifest_path):
-        raise StudioError(f"找不到图表版本清单：{manifest_path}")
-    with open(manifest_path, "r", encoding="utf-8") as fh:
-        manifest = json.load(fh)
-
     instruction = (args.instruction or "").strip()
     if not instruction:
         raise StudioError("请输入修改说明。")
@@ -541,9 +608,9 @@ def cmd_revise(args: argparse.Namespace) -> Dict[str, Any]:
 
     active_id = manifest.get("active_version") or "v1"
     versions = manifest.get("versions") or []
-    active_ver = next((v for v in versions if v.get("version") == active_id), versions[-1] if versions else None)
+    active_ver = next((v for v in versions if v.get("version") == active_id), None)
     if not active_ver:
-        raise StudioError("图表版本清单为空。")
+        raise StudioError(f"版本清单中找不到当前正文使用的版本 {active_id}。请刷新并核对图表。")
 
     active_img_path = os.path.join(bundle_dir, active_ver["image_rel"])
     if not os.path.isfile(active_img_path):
@@ -587,7 +654,8 @@ def cmd_revise(args: argparse.Namespace) -> Dict[str, Any]:
             with open(active_img_path, "rb") as fh:
                 bbox_bytes = fh.read()
 
-        next_ver = _next_version_name(versions)
+        # Never reuse a partially written folder left by an interrupted revision.
+        next_ver = _next_version_name(versions + [{"version": name} for name in os.listdir(bundle_dir)])
         next_dir = os.path.join(bundle_dir, next_ver)
         active_dir = os.path.join(bundle_dir, active_id)
 
@@ -739,7 +807,7 @@ def cmd_revise(args: argparse.Namespace) -> Dict[str, Any]:
             _emit_progress("render", "completed", "新版本图表生成完成")
 
         _emit_progress("sync", "running", f"正在归档 {next_ver} 版本快照并同步至论文图表目录…")
-        os.makedirs(next_dir, exist_ok=True)
+        os.mkdir(next_dir)
         # Preserve any data_snapshot.* from active version so future revisions can reload data
         if os.path.isdir(active_dir):
             for fn in os.listdir(active_dir):
@@ -783,10 +851,7 @@ def cmd_revise(args: argparse.Namespace) -> Dict[str, Any]:
 
         manifest["versions"].append(meta)
         manifest["active_version"] = next_ver
-        with open(manifest_path, "w", encoding="utf-8") as fh:
-            json.dump(manifest, fh, ensure_ascii=False, indent=2)
-
-        synced = _sync_target_image(os.path.join(bundle_dir, img_rel), manifest, bundle_dir, base_dir)
+        synced = _publish_version(os.path.join(bundle_dir, img_rel), manifest, bundle_dir, base_dir)
         _emit_progress("sync", "completed", f"已激活 {next_ver} 并同步 {len(synced)} 个目标路径")
 
     return {"ok": True, "synced": synced, "bundle": _enrich_bundle(bundle_dir, base_dir), "usageReport": usage_holder["final"]}
@@ -1038,12 +1103,9 @@ def cmd_create(args: argparse.Namespace) -> Dict[str, Any]:
             "target_rel_path": f"figures/{target_name}",
             "versions": [meta],
         }
-        with open(os.path.join(bundle_dir, "manifest.json"), "w", encoding="utf-8") as fh:
-            json.dump(manifest, fh, ensure_ascii=False, indent=2)
-
-        _sync_target_image(os.path.join(bundle_dir, img_rel), manifest, bundle_dir, out_dir)
         if new_svg:
-            shutil.copy2(os.path.join(bundle_dir, svg_rel), os.path.join(out_dir, "figures", f"{slug}.svg"))
+            manifest["target_svg_rel_path"] = f"figures/{slug}.svg"
+        _publish_version(os.path.join(bundle_dir, img_rel), manifest, bundle_dir, out_dir)
         _emit_progress("sync", "completed", "已创建 v1 版本档案")
 
     return {"ok": True, "bundle": _enrich_bundle(bundle_dir, out_dir), "usageReport": usage_holder["final"]}
@@ -1070,6 +1132,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--bundle", required=True)
     p.add_argument("--instruction", required=True)
     p.add_argument("--bbox", default="")
+    p.add_argument("--expected-active", default="")
     p.add_argument("--model", default="auto")
     p.add_argument("--image-model", default="auto")
     p.add_argument("--base-dir", default="")
@@ -1078,6 +1141,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("restore")
     p.add_argument("--bundle", required=True)
     p.add_argument("--version", required=True)
+    p.add_argument("--expected-active", default="")
     p.add_argument("--base-dir", default="")
     p.set_defaults(fn=cmd_restore)
 

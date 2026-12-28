@@ -533,6 +533,7 @@ body.le-resizing * {
 /* ---- PDF preview ---------------------------------------------------------- */
 
 .le-pdf {
+  container: pdf / inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -543,6 +544,7 @@ body.le-resizing * {
 .le-pdf-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   min-height: 34px;
   padding: 2px 8px 2px 12px;
@@ -552,9 +554,53 @@ body.le-resizing * {
 }
 
 .le-pdf-pages {
+  position: relative;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.le-pdf-pages input {
+  box-sizing: content-box;
+  width: auto;
+  min-width: 2ch;
+  padding: 3px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  text-align: center;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.le-pdf-pages input:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.le-pdf-pages input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.le-page-error {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: -28px;
+  z-index: 4;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger-border);
+  background: var(--bg-card);
+  color: var(--danger);
+  box-shadow: var(--shadow-sm);
+}
+
+.le-page-retry {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  transform: translate(-50%, -50%);
 }
 
 .le-pdf-hint {
@@ -580,6 +626,13 @@ body.le-resizing * {
 
 .le-pdf-fit[aria-pressed="true"] {
   color: var(--accent);
+}
+
+@container pdf (max-width: 494px) {
+  .le-pdf-hint { display: none; }
+  .le-pdf-bar { gap: 4px; padding-inline: 4px; }
+  .le-pdf-fit { min-width: 64px; padding-inline: 4px; }
+  .le-pdf-fit svg { display: none; }
 }
 
 .le-pdf-frame {
@@ -668,6 +721,11 @@ body.le-resizing * {
 .le-pdf-msg.is-error,
 .le-pdf-error {
   color: var(--danger);
+}
+
+.le-pdf-error {
+  pointer-events: auto;
+  overflow-wrap: anywhere;
 }
 
 .le-pdf-stale {

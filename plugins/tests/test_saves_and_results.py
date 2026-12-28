@@ -3,6 +3,7 @@
     python3 -m unittest discover -s plugins/tests -v
 """
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -47,6 +48,44 @@ class SavesAndResultsTest(unittest.TestCase):
         return job.name
 
     # ---------- saving
+
+    def test_workbench_save_and_restore_detect_a_same_timestamp_edit(self):
+        run = self.root / "latex"
+        run.mkdir()
+        target = run / "main.tex"
+        target.write_bytes("原稿\r\n".encode())
+
+        def call(action, **options):
+            return self.mod.tool_latex_workbench(
+                self.ctx, {"action": action, "run_dir": str(run), "tex_file": "main.tex", **options})
+
+        first = call("read")
+        self.assertEqual(first["revision"], hashlib.sha256(target.read_bytes()).hexdigest())
+        saved = call("save", content="mine", expected_mtime_ms=first["mtimeMs"], expected_revision=first["revision"])
+        self.assertEqual(saved["revision"], hashlib.sha256(b"mine").hexdigest())
+        stat_before = target.stat()
+        target.write_bytes(b"else")
+        os.utime(target, ns=(stat_before.st_atime_ns, stat_before.st_mtime_ns))
+        self.assertEqual(call("read")["mtimeMs"], saved["mtimeMs"])
+        for operation in ("save", "restore"):
+            with self.assertRaisesRegex(RuntimeError, "Conflict"):
+                call(operation, content="new", expected_mtime_ms=saved["mtimeMs"], expected_revision=saved["revision"])
+            self.assertEqual(target.read_bytes(), b"else")
+        latest = call("read")
+        self.assertTrue(call("save", content="else", expected_mtime_ms=latest["mtimeMs"])["unchanged"])
+        restored = call("restore", expected_revision=latest["revision"])
+        self.assertEqual(restored["revision"], first["revision"])
+        self.assertEqual(target.read_bytes(), "原稿\r\n".encode())
+
+    def test_figure_versions_can_be_checked_by_both_modify_operations(self):
+        for action in ("revise", "restore"):
+            with mock.patch.object(self.ctx, "run_json_tool", return_value={}) as run:
+                self.mod.tool_figure_studio(self.ctx, {
+                    "action": action, "bundle": str(self.root), "instruction": "move label",
+                    "version": "v1", "expected_active": "v2",
+                })
+            argv = run.call_args.args[1]
+            self.assertEqual(argv[argv.index("--expected-active") + 1], "v2")
 
     def test_saving_some_fields_of_a_paper_keeps_the_others(self):
         def save(item):

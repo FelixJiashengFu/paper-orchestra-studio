@@ -127,6 +127,16 @@ function modelRow(r: Obj): UsageModelRow {
   return row;
 }
 
+function resumeCounts(raw: unknown): UsageCounts | undefined {
+  if (!isObj(raw)) return;
+  const result = counts(raw);
+  if (result.errors > result.calls) return;
+  for (const [key, count] of Object.entries(result)) {
+    if (!Number.isSafeInteger(count) || raw[key] !== count) return;
+  }
+  return result;
+}
+
 export function parseUsageReport(text: string): UsageReport | null {
   const raw = parseObject(text);
   if (!raw) return null;
@@ -145,6 +155,19 @@ export function parseUsageReport(text: string): UsageReport | null {
         { calls: 0, errors: 0, input_tokens: 0, output_tokens: 0 }
       );
   const report: UsageReport = { generated_at: str(raw.generated_at), totals, by_model: byModel };
+  if (isObj(raw.resume)) {
+    const previous = resumeCounts(raw.resume.previous_totals);
+    const current = resumeCounts(raw.resume.current_totals);
+    // A partial or newer report must not present contradictory numbers.
+    const keys = Object.keys(totals) as (keyof UsageCounts)[];
+    if (previous && current && keys.every((k) => previous[k] + current[k] === totals[k])) {
+      report.resume = {
+        previous_totals: previous,
+        current_totals: current,
+        history_incomplete: raw.resume.history_incomplete === true,
+      };
+    }
+  }
   const cost = reportCost(raw.cost);
   if (cost) report.cost = cost;
   return report;

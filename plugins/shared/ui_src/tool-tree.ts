@@ -11,7 +11,7 @@ import { operationKey, TOOL_GROUPS, TOOL_NODES } from "./tool-catalog";
 const favorites=new Set(recall("favorites").split(",").filter(Boolean));
 let favoritesOnly=false;
 let category="";
-const bridge = new ServerBridge("PaperOrchestra Tool Tree", "1.8.0");
+const bridge = new ServerBridge("PaperOrchestra Tool Tree", "1.9.0");
 
 interface TreeState {
   search: string;

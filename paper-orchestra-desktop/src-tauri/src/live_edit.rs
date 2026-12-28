@@ -143,6 +143,8 @@ pub struct LiveEditFile {
     pub file: String,
     pub content: String,
     pub mtime_ms: u64,
+    /// Opaque fingerprint for comparisons within the current editor session.
+    pub revision: String,
     /// The file's original is kept in the backup folder (after the call).
     pub has_backup: bool,
 }
@@ -238,6 +240,7 @@ pub async fn save(
     file: String,
     content: String,
     expected_mtime_ms: Option<u64>,
+    expected_revision: Option<String>,
     runs: Vec<RunRow>,
 ) -> Result<LiveEditFile, String> {
     let _compile_done = wait_for_compile(state).await;
@@ -247,6 +250,7 @@ pub async fn save(
             &file,
             &content,
             expected_mtime_ms,
+            expected_revision.as_deref(),
         )
     })
     .await
@@ -256,10 +260,14 @@ pub async fn restore(
     state: &LiveCompileState,
     run_dir: String,
     file: String,
+    expected_revision: Option<String>,
     runs: Vec<RunRow>,
 ) -> Result<LiveEditFile, String> {
     let _compile_done = wait_for_compile(state).await;
-    blocking(move || restore_file(&resolve_context(&run_dir, &runs)?, &file)).await
+    blocking(move || {
+        restore_file(&resolve_context(&run_dir, &runs)?, &file, expected_revision.as_deref())
+    })
+    .await
 }
 
 /// Windows: pdflatex keeps the `.tex` files open without delete sharing
@@ -585,6 +593,13 @@ fn file_mtime_ms(p: &Path) -> Result<u64, String> {
         .map_err(|e| format!("读取文件信息失败：{e}"))
 }
 
+// mtime alone misses two edits in the same tick (especially on external
+// drives). Use the same bytes and encoding as the Python workbench.
+fn revision(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 pub fn read_file(ctx: &EditContext, file: &str) -> Result<LiveEditFile, String> {
     let (rel, target) = ctx.resolve_editable(file)?;
     // The time is taken before the content: a change in between makes the
@@ -598,6 +613,7 @@ pub fn read_file(ctx: &EditContext, file: &str) -> Result<LiveEditFile, String> 
     Ok(LiveEditFile {
         has_backup: ctx.has_backup(&rel),
         file: rel,
+        revision: revision(content.as_bytes()),
         content,
         mtime_ms: mtime_ms(&meta),
     })
@@ -608,6 +624,7 @@ pub fn save_file(
     file: &str,
     content: &str,
     expected_mtime_ms: Option<u64>,
+    expected_revision: Option<&str>,
 ) -> Result<LiveEditFile, String> {
     if ctx.run_active {
         return Err(ERR_RUN_ACTIVE.to_string());
@@ -630,7 +647,13 @@ pub fn save_file(
     if meta.permissions().readonly() {
         return Err("这个文件是只读的，不能保存。".to_string());
     }
+    if meta.len() > MAX_EDIT_BYTES {
+        return Err(ERR_TOO_BIG.to_string());
+    }
     let old = fs::read(&target).map_err(|e| format!("读取文件失败：{e}"))?;
+    if expected_revision.is_some_and(|expected| expected != revision(&old)) {
+        return Err(ERR_CONFLICT.to_string());
+    }
     if old == content.as_bytes() {
         // Nothing to write, and no backup either.
         return Ok(LiveEditFile {
@@ -638,6 +661,7 @@ pub fn save_file(
             file: rel,
             content: String::new(),
             mtime_ms: current,
+            revision: revision(&old),
         });
     }
     ensure_backup(ctx, &rel, &old)?;
@@ -647,6 +671,7 @@ pub fn save_file(
         mtime_ms: file_mtime_ms(&target)?,
         file: rel,
         content: String::new(),
+        revision: revision(content.as_bytes()),
     })
 }
 
@@ -695,13 +720,21 @@ fn ensure_backup(ctx: &EditContext, rel: &str, original: &[u8]) -> Result<(), St
     segs.extend(parents);
     let dir = real_dir_under(&ctx.run_dir, &segs, "备份文件夹")?;
     let backup = dir.join(name);
-    if fs::symlink_metadata(&backup).is_ok() {
-        return Ok(());
+    if let Ok(meta) = fs::symlink_metadata(&backup) {
+        return if meta.file_type().is_file() {
+            Ok(())
+        } else {
+            Err("原稿备份不是普通文件，已停止保存。".to_string())
+        };
     }
     atomic_write(&backup, original).map_err(|e| format!("备份原稿失败：{e}"))
 }
 
-pub fn restore_file(ctx: &EditContext, file: &str) -> Result<LiveEditFile, String> {
+pub fn restore_file(
+    ctx: &EditContext,
+    file: &str,
+    expected_revision: Option<&str>,
+) -> Result<LiveEditFile, String> {
     if ctx.run_active {
         return Err(ERR_RUN_ACTIVE.to_string());
     }
@@ -722,6 +755,19 @@ pub fn restore_file(ctx: &EditContext, file: &str) -> Result<LiveEditFile, Strin
     if !inside {
         return Err(ERR_NO_BACKUP.to_string());
     }
+    let meta = fs::metadata(&target).map_err(|e| format!("读取文件信息失败：{e}"))?;
+    if meta.permissions().readonly() {
+        return Err("这个文件是只读的，不能恢复。".to_string());
+    }
+    if let Some(expected) = expected_revision {
+        if meta.len() > MAX_EDIT_BYTES {
+            return Err(ERR_CONFLICT.to_string());
+        }
+        let current = fs::read(&target).map_err(|e| format!("读取文件失败：{e}"))?;
+        if expected != revision(&current) {
+            return Err(ERR_CONFLICT.to_string());
+        }
+    }
     let bytes = fs::read(&backup).map_err(|e| format!("读取原稿失败：{e}"))?;
     let content = String::from_utf8(bytes).map_err(|_| ERR_NOT_UTF8.to_string())?;
     replace_file(&target, content.as_bytes()).map_err(|e| format!("恢复原稿失败：{e}"))?;
@@ -729,6 +775,7 @@ pub fn restore_file(ctx: &EditContext, file: &str) -> Result<LiveEditFile, Strin
         has_backup: ctx.has_backup(&rel),
         mtime_ms: file_mtime_ms(&target)?,
         file: rel,
+        revision: revision(content.as_bytes()),
         content,
     })
 }
@@ -1747,7 +1794,7 @@ mod tests {
             assert!(json.get(key).is_some(), "{key}");
         }
 
-        save_file(&ctx, "sec/intro.tex", "Changed.\n", None).unwrap();
+        save_file(&ctx, "sec/intro.tex", "Changed.\n", None, None).unwrap();
         let s = open_session(&run.s(), &ctx).unwrap();
         assert_eq!(s.backed_up, vec!["sec/intro.tex"]);
         assert_eq!(s.main_file, "paper.tex");
@@ -1771,8 +1818,8 @@ mod tests {
 
         assert_eq!(ctx.resolve_editable("achemso.cls").unwrap_err(), ERR_NOT_EDITABLE);
         assert_eq!(ctx.resolve_editable("notes.txt").unwrap_err(), ERR_NOT_EDITABLE);
-        assert!(save_file(&ctx, "notes.txt", "x", None).is_err());
-        assert!(save_file(&ctx, "missing.tex", "x", None).unwrap_err().contains("找不到"));
+        assert!(save_file(&ctx, "notes.txt", "x", None, None).is_err());
+        assert!(save_file(&ctx, "missing.tex", "x", None, None).unwrap_err().contains("找不到"));
         assert!(ctx.resolve_editable("").is_err());
 
         // Normalised names.
@@ -1781,7 +1828,7 @@ mod tests {
 
         // Another whole document is readable but not writable.
         assert!(read_file(&ctx, "old_draft.tex").is_ok());
-        assert_eq!(save_file(&ctx, "old_draft.tex", "x", None).unwrap_err(), ERR_NOT_PAPER_FILE);
+        assert_eq!(save_file(&ctx, "old_draft.tex", "x", None, None).unwrap_err(), ERR_NOT_PAPER_FILE);
         assert_eq!(fs::read_to_string(run.0.join("content_refinement_workdir/old_draft.tex")).unwrap(), DOC);
     }
 
@@ -1794,14 +1841,14 @@ mod tests {
         std::os::unix::fs::symlink(&outside, src.join("link.tex")).unwrap();
         let ctx = ctx_of(&run, "succeeded");
         assert_eq!(ctx.resolve_editable("link.tex").unwrap_err(), ERR_OUTSIDE);
-        assert!(save_file(&ctx, "link.tex", "pwned", None).is_err());
+        assert!(save_file(&ctx, "link.tex", "pwned", None, None).is_err());
         assert_eq!(fs::read_to_string(&outside).unwrap(), "secret");
         assert_eq!(rel_inside_source(&src.join("link.tex").to_string_lossy(), &ctx.source_dir), None);
 
         // A planted .edit_backup symlink pointing out of the run is refused.
         let elsewhere = TempDir::new("symlink_target");
         std::os::unix::fs::symlink(&elsewhere.0, run.0.join(BACKUP_DIR)).unwrap();
-        let err = save_file(&ctx, "paper.tex", "changed", None).unwrap_err();
+        let err = save_file(&ctx, "paper.tex", "changed", None, None).unwrap_err();
         assert!(err.contains("备份"), "{err}");
         assert_eq!(fs::read_to_string(src.join("paper.tex")).unwrap(), DOC);
         assert!(fs::read_dir(&elsewhere.0).unwrap().next().is_none());
@@ -1820,9 +1867,9 @@ mod tests {
         assert_eq!(opened.content, DOC);
         assert!(!opened.has_backup);
         assert!(!backup.exists());
-        assert_eq!(restore_file(&ctx, "paper.tex").unwrap_err(), ERR_NO_BACKUP);
+        assert_eq!(restore_file(&ctx, "paper.tex", None).unwrap_err(), ERR_NO_BACKUP);
 
-        let saved = save_file(&ctx, "paper.tex", "v1", Some(opened.mtime_ms)).unwrap();
+        let saved = save_file(&ctx, "paper.tex", "v1", Some(opened.mtime_ms), None).unwrap();
         assert_eq!(saved.file, "paper.tex");
         assert_eq!(saved.content, "");
         assert!(saved.has_backup);
@@ -1832,11 +1879,11 @@ mod tests {
         assert_eq!(fs::read_to_string(&backup).unwrap(), DOC);
 
         // Later saves never touch the backup.
-        let saved2 = save_file(&ctx, "paper.tex", "v2", Some(saved.mtime_ms)).unwrap();
+        let saved2 = save_file(&ctx, "paper.tex", "v2", Some(saved.mtime_ms), None).unwrap();
         assert_eq!(fs::read_to_string(src.join("paper.tex")).unwrap(), "v2");
         assert_eq!(fs::read_to_string(&backup).unwrap(), DOC);
         // Saving the same text again changes nothing.
-        let same = save_file(&ctx, "paper.tex", "v2", Some(saved2.mtime_ms)).unwrap();
+        let same = save_file(&ctx, "paper.tex", "v2", Some(saved2.mtime_ms), None).unwrap();
         assert_eq!(same.mtime_ms, saved2.mtime_ms);
         assert!(same.has_backup);
 
@@ -1849,7 +1896,7 @@ mod tests {
             .collect();
         assert!(names.is_empty(), "{names:?}");
 
-        let restored = restore_file(&ctx, "paper.tex").unwrap();
+        let restored = restore_file(&ctx, "paper.tex", None).unwrap();
         assert_eq!(restored.content, DOC);
         assert!(restored.has_backup);
         assert_eq!(restored.mtime_ms, file_mtime_ms(&src.join("paper.tex")).unwrap());
@@ -1872,14 +1919,50 @@ mod tests {
         f.set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
         drop(f);
 
-        let err = save_file(&ctx, "references.bib", "mine", Some(opened.mtime_ms)).unwrap_err();
+        let err = save_file(&ctx, "references.bib", "mine", Some(opened.mtime_ms), None).unwrap_err();
         assert_eq!(err, ERR_CONFLICT);
         assert_eq!(fs::read_to_string(&path).unwrap(), "@article{other, title={B}}\n");
         assert!(!run.0.join(".edit_backup").exists());
 
         // Without an expected time the save goes through.
-        assert!(save_file(&ctx, "references.bib", "mine", None).is_ok());
+        assert!(save_file(&ctx, "references.bib", "mine", None, None).is_ok());
         assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+    }
+
+    #[test]
+    fn save_and_restore_refuse_external_changes_even_with_the_same_mtime() {
+        let run = sample_run("same-time");
+        let ctx = ctx_of(&run, "succeeded");
+        let path = ctx.source_dir.join("paper.tex");
+        let opened = read_file(&ctx, "paper.tex").unwrap();
+        let saved = save_file(
+            &ctx, "paper.tex", "mine", Some(opened.mtime_ms), Some(&opened.revision),
+        ).unwrap();
+        assert_ne!(saved.revision, opened.revision);
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::write(&path, "else").unwrap();
+        fs::File::options().write(true).open(&path).unwrap().set_modified(modified).unwrap();
+        assert_eq!(file_mtime_ms(&path).unwrap(), saved.mtime_ms);
+        let err = save_file(
+            &ctx, "paper.tex", "new", Some(saved.mtime_ms), Some(&saved.revision),
+        ).unwrap_err();
+        assert_eq!(err, ERR_CONFLICT);
+        assert_eq!(restore_file(&ctx, "paper.tex", Some(&saved.revision)).unwrap_err(), ERR_CONFLICT);
+        assert_eq!(fs::read_to_string(path).unwrap(), "else");
+        let latest = read_file(&ctx, "paper.tex").unwrap();
+        let restored = restore_file(&ctx, "paper.tex", Some(&latest.revision)).unwrap();
+        assert_eq!(restored.content, opened.content);
+        assert_eq!(restored.revision, opened.revision);
+    }
+
+    #[test]
+    fn a_directory_at_the_backup_location_cannot_count_as_an_original() {
+        let run = sample_run("backup-dir");
+        let ctx = ctx_of(&run, "succeeded");
+        let before = read_file(&ctx, "paper.tex").unwrap();
+        fs::create_dir_all(ctx.backup_path("paper.tex")).unwrap();
+        assert!(save_file(&ctx, "paper.tex", "new", None, None).is_err());
+        assert_eq!(read_file(&ctx, "paper.tex").unwrap().content, before.content);
     }
 
     #[test]
@@ -1887,8 +1970,8 @@ mod tests {
         let run = sample_run("active");
         let ctx = ctx_of(&run, "running");
         assert!(read_file(&ctx, "paper.tex").is_ok());
-        assert_eq!(save_file(&ctx, "paper.tex", "x", None).unwrap_err(), ERR_RUN_ACTIVE);
-        assert_eq!(restore_file(&ctx, "paper.tex").unwrap_err(), ERR_RUN_ACTIVE);
+        assert_eq!(save_file(&ctx, "paper.tex", "x", None, None).unwrap_err(), ERR_RUN_ACTIVE);
+        assert_eq!(restore_file(&ctx, "paper.tex", None).unwrap_err(), ERR_RUN_ACTIVE);
         assert_eq!(fs::read_to_string(run.0.join("content_refinement_workdir/paper.tex")).unwrap(), DOC);
         let s = open_session(&run.s(), &ctx).unwrap();
         assert!(s.run_active);
@@ -1900,12 +1983,12 @@ mod tests {
         let ctx = ctx_of(&run, "succeeded");
         let opened = read_file(&ctx, "sec/intro.tex").unwrap();
         assert!(!opened.has_backup);
-        let same = save_file(&ctx, "sec/intro.tex", &opened.content, Some(opened.mtime_ms)).unwrap();
+        let same = save_file(&ctx, "sec/intro.tex", &opened.content, Some(opened.mtime_ms), None).unwrap();
         assert!(!same.has_backup);
         assert_eq!(same.mtime_ms, opened.mtime_ms);
         assert!(!run.0.join(BACKUP_DIR).exists());
         assert!(!read_file(&ctx, "sec/intro.tex").unwrap().has_backup);
-        assert_eq!(restore_file(&ctx, "sec/intro.tex").unwrap_err(), ERR_NO_BACKUP);
+        assert_eq!(restore_file(&ctx, "sec/intro.tex", None).unwrap_err(), ERR_NO_BACKUP);
     }
 
     #[test]
@@ -1935,7 +2018,7 @@ mod tests {
             let compiling = state.lock.lock().await;
             let (st, dir, runs) = (state.clone(), run.s(), rows(&run, "succeeded"));
             let mut task = tokio::spawn(async move {
-                save(&st, dir, "paper.tex".into(), "v1".into(), None, runs).await
+                save(&st, dir, "paper.tex".into(), "v1".into(), None, None, runs).await
             });
             if cfg!(windows) {
                 assert!(tokio::time::timeout(Duration::from_millis(300), &mut task).await.is_err());
@@ -2334,10 +2417,12 @@ SyncTeX result end
             file: "a.tex".into(),
             content: String::new(),
             mtime_ms: 1,
+            revision: revision(b""),
             has_backup: true,
         })
         .unwrap();
         assert!(f.get("mtimeMs").is_some());
+        assert_eq!(f["revision"], revision(b""));
         assert_eq!(f["hasBackup"], true);
         let s = serde_json::to_value(SyncSource { file: "a.tex".into(), line: 3 }).unwrap();
         assert_eq!(s["line"], 3);

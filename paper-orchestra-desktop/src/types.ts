@@ -387,6 +387,12 @@ export interface UsageReport {
   generated_at: string;
   totals: UsageCounts;
   by_model: UsageModelRow[];
+  /** On a resumed run, totals and by_model include both parts of this split. */
+  resume?: {
+    previous_totals: UsageCounts;
+    current_totals: UsageCounts;
+    history_incomplete: boolean;
+  };
   /** Absent in reports written before the cost estimate existed. */
   cost?: UsageCost;
 }
@@ -594,6 +600,8 @@ export interface LiveEditFile {
   /** "" in the reply to live_edit_save (keeps the IPC small). */
   content: string;
   mtimeMs: number;
+  /** Content fingerprint. Some external volumes have coarse modification times. */
+  revision?: string;
   /** <run>/.edit_backup/<sourceRel>/<file> exists after the call: 恢复原稿 works for it. */
   hasBackup: boolean;
 }
@@ -680,6 +688,8 @@ export interface FigureBundle {
   caption: string;
   aspectRatio: string;
   activeVersion: string;
+  /** Older backends do not accept --expected-active. */
+  supportsVersionCheck?: boolean;
   targetRelPath: string;
   targetImagePath: string;
   activeImagePath: string;

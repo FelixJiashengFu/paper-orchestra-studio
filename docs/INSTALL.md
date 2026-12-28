@@ -1,6 +1,6 @@
 # 下载与安装 PaperOrchestra Studio
 
-桌面端 0.5.0 可以独立新建、编辑、预览和恢复本地材料。安装 1.8.0 Python 后端可运行完整的模型预检、填写单解析和论文生成。编译 PDF 还需要 TeX。
+桌面端 0.6.0 可以独立新建、编辑、预览和恢复本地材料。安装 1.9.0 Python 后端可运行完整的模型预检、填写单解析和论文生成。编译 PDF 还需要 TeX。
 
 [已发布的安装包](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest) · [1.7 写作指南](WRITING_1.7.md) · [English guide](WRITING_1.7.en.md)
 
@@ -19,9 +19,9 @@
 | `PaperOrchestra-Writing-Examples-<版本>.zip` | 可离线使用的荧光光谱虚构示例 |
 | `SHA256SUMS.txt` | 文件校验值 |
 
-v1.8.0 发布中的桌面应用版本为 `0.5.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.8.0 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.8.0)
+v1.9.0 发布中的桌面应用版本为 `0.6.0`。安装程序名以桌面版本为准，后端、浏览器工作台和插件包随仓库版本更新。[v1.9.0 下载](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.9.0)
 
-升级到 v1.8.0 时请更新整个插件目录或重新安装对应插件包，保留同目录的所有 Python 模块。PDF 定位复用后端环境中的 PyMuPDF 或 pypdf。Vale、bibtex-tidy、latexindent 和 arxiv-latex-cleaner 按需安装。[开源工具与技能说明](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/v1.8.0/docs/OPEN_SOURCE_TOOLS.md)
+升级到 v1.9.0 时请更新整个插件目录或重新安装对应插件包，保留同目录的所有 Python 模块。PDF 定位复用后端环境中的 PyMuPDF 或 pypdf。Vale、bibtex-tidy、latexindent 和 arxiv-latex-cleaner 按需安装。[开源工具与技能说明](https://github.com/FelixJiashengFu/paper-orchestra-studio/blob/v1.9.0/docs/OPEN_SOURCE_TOOLS.md)
 
 ## 准备工作
 

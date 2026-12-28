@@ -55,7 +55,9 @@ Start the run:
   --use_plotting true
 ```
 
-If it stops, run the same command again with `--resume` and the same `--output_dir`. It keeps the results that are still valid and continues from the stage that failed. `usage_report.json` then counts from 0 again.
+If it stops, run the same command again with `--resume` and the same `--output_dir`. It keeps valid results and continues from the stage that failed. Since v1.9.0, `usage_report.json` carries forward recorded calls, token counts and estimated costs for that folder. `resume.current_totals` counts only the latest attempt. A run without `--resume` starts fresh.
+
+If the earlier report is missing or corrupt, `resume.history_incomplete` flags the gap. A malformed report is kept as `usage_report.invalid-<id>.json` before writing a new snapshot. If the old file cannot be read or preserved, it is left untouched. The v1.8.0 release resets counters on resume, so usage already lost in an earlier run cannot be recovered.
 
 | Option | Meaning |
 | --- | --- |

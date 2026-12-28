@@ -12,6 +12,8 @@ const relativeFile = string("File path relative to the Studio run or its editabl
 const id = string("The ID returned by Studio.");
 const model = string("Studio model name or provider:model. Omit for Studio's auto routing.");
 const runDir = string("Absolute runDir returned by Studio.");
+const expectedRevision = string("Pass revision from live_edit_read or the latest successful save to detect same-timestamp edits.");
+const expectedActive = string("Pass activeVersion when list_figures reports supportsVersionCheck.");
 const format = choice("docx", "pdf", "html");
 const jobId = { ...id, pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" };
 const tool = (name, description, properties = {}, required = [], options = {}) => ({
@@ -138,10 +140,10 @@ export const tools = [
     } }),
 
   tool("live_edit_open", "Discover a registered run's editable LaTeX/BibTeX paths, main file, write state and PDF paths.", { runDir }, ["runDir"], read),
-  tool("live_edit_read", "Read an editable TeX/BibTeX file and its mtimeMs for safe editing.", { runDir, file: relativeFile }, ["runDir", "file"], read),
+  tool("live_edit_read", "Read an editable TeX/BibTeX file and its mtimeMs and revision for safe editing.", { runDir, file: relativeFile }, ["runDir", "file"], read),
   tool("live_edit_save", "Save a LaTeX/BibTeX replacement with conflict detection and the Studio backup.",
-    { runDir, file: relativeFile, content: string(), expectedMtimeMs: integer() }, ["runDir", "file", "content", "expectedMtimeMs"]),
-  tool("live_edit_restore", "Restore the original from Studio's edit backup.", { runDir, file: relativeFile }, ["runDir", "file"], { destructive: true }),
+    { runDir, file: relativeFile, content: string(), expectedMtimeMs: integer(), expectedRevision }, ["runDir", "file", "content", "expectedMtimeMs"]),
+  tool("live_edit_restore", "Restore the original from Studio's edit backup.", { runDir, file: relativeFile, expectedRevision }, ["runDir", "file"], { destructive: true }),
   tool("live_edit_compile", "Compile the editable source into Studio's scratch preview, including a SyncTeX map and diagnostic issues.",
     { runDir, mainFile: relativeFile }, ["runDir", "mainFile"], background),
   tool("live_edit_sync_view", "Map a one-based TeX line and column to the last compiled preview's PDF box.",
@@ -184,19 +186,21 @@ export const tools = [
       ...optional("--title", a.title), ...optional("--data-file", a.dataFile), ...optional("--ref-image", a.refImage),
       ...optional("--model", a.model), ...optional("--image-model", a.imageModel)], online)),
   tool("revise_figure", "Create a new Figure Bench version. Supply a normalized top-left rectangle for a localized edit.",
-    { bundleDir: path, instruction: string(), bbox, baseDir: path, model, imageModel: model }, ["bundleDir", "instruction"],
+    { bundleDir: path, instruction: string(), bbox, baseDir: path, model, imageModel: model, expectedActive }, ["bundleDir", "instruction"],
     figure((a) => {
       const box = a.bbox;
       if (box && (box.w <= 0 || box.h <= 0 || box.x + box.w > 1 || box.y + box.h > 1)) {
         throw new Error("The rectangle must lie within the figure and have positive dimensions.");
       }
       return ["revise", "--bundle", localPath(a.bundleDir, "bundleDir"), "--instruction", a.instruction,
+        ...optional("--expected-active", a.expectedActive),
         ...optional("--bbox", box && [box.x, box.y, box.w, box.h].join(",")), ...optional("--base-dir", a.baseDir),
         ...optional("--model", a.model), ...optional("--image-model", a.imageModel)];
     }, online)),
   tool("restore_figure", "Set a previous Figure Bench version as active and synchronize its configured output.",
-    { bundleDir: path, version: string(), baseDir: path }, ["bundleDir", "version"],
-    figure((a) => ["restore", "--bundle", localPath(a.bundleDir, "bundleDir"), "--version", a.version, ...optional("--base-dir", a.baseDir)], { destructive: true })),
+    { bundleDir: path, version: string(), baseDir: path, expectedActive }, ["bundleDir", "version"],
+    figure((a) => ["restore", "--bundle", localPath(a.bundleDir, "bundleDir"), "--version", a.version,
+      ...optional("--expected-active", a.expectedActive), ...optional("--base-dir", a.baseDir)], { destructive: true })),
 
   tool("list_library_items", "List saved Studio literature with optional folder filter and pagination.",
     { folder: string(), offset: integer(0), limit: integer(1, 100) }, [], read),

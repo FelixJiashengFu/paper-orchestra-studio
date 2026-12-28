@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { insertMath, maskMath } from "../src/reportMath.ts";
-import { parsePipelineState } from "../src/runReports.ts";
+import { parsePipelineState, parseUsageReport } from "../src/runReports.ts";
+import { artifactPaths, watchArtifact } from "../src/artifactReads.ts";
+import { loadPages, pageAtOffset, parsePageNumber } from "../src/pdfNavigation.ts";
 import { dropDraft, hasDraft, hasLibraryDrafts, keepDraft, readDraft } from "../src/libraryDrafts.ts";
 
 const math = (md) => {
@@ -52,6 +54,53 @@ test("a pipeline state from another version is read as far as it goes", () => {
   assert.equal(state.nodes[0].label, "writing");
 });
 
+test("a resume separates earlier calls from this attempt without double counting", () => {
+  const totals = { calls: 3, errors: 1, input_tokens: 445, output_tokens: 74 };
+  const previous_totals = { calls: 1, errors: 0, input_tokens: 420, output_tokens: 70 };
+  const current_totals = { calls: 2, errors: 1, input_tokens: 25, output_tokens: 4 };
+  const resume = { previous_totals, current_totals, history_incomplete: true };
+  const read = (part) => parseUsageReport(JSON.stringify({ totals, resume: part }));
+  assert.deepEqual(read(resume).totals, totals);
+  assert.deepEqual(read(resume).resume, resume);
+  assert.equal(read(undefined).resume, undefined);
+  assert.equal(read({ ...resume, current_totals: null }).resume, undefined);
+  assert.equal(read({ ...resume, previous_totals: totals }).resume, undefined);
+  assert.equal(read({ ...resume, current_totals: { ...current_totals, errors: -1 } }).resume, undefined);
+});
+
+test("only the open artifact pane requests files, even for runs with many figures", () => {
+  const summary = {
+    hasUsageReport: true, hasOutline: true, hasCitationMap: true, hasPlottingResults: true, hasCitationAudit: true,
+    hasContentWorklog: true, hasFormatWorklog: true, generatedFigurePaths: Array(24).fill("image.png"),
+    latexFiles: ["main.tex", "chapter/results.tex"],
+  };
+  assert.deepEqual(artifactPaths("pdf", summary, "main.tex", true), {});
+  assert.deepEqual(artifactPaths("usage", summary, "main.tex", false), { file: "usage_report.json" });
+  assert.deepEqual(artifactPaths("refinement", summary, "", false), {
+    file: "content_refinement_workdir/content_refinement_worklog.json",
+    second: "content_refinement_workdir/format_refinement_worklog.json",
+  });
+  assert.equal(artifactPaths("latex", summary, "chapter/results.tex", false).file, "latex_writeup/chapter/results.tex");
+  assert.equal(artifactPaths("latex", summary, "removed.tex", false).file, undefined);
+  assert.equal(artifactPaths("usage", {}, "", true).file, "usage_report.json");
+  assert.equal(artifactPaths("usage", {}, "", false).file, undefined);
+});
+
+test("late reads and errors do not replace a newer file after navigation", async () => {
+  const seen = [];
+  for (const fail of [false, true]) {
+    const late = Promise.withResolvers();
+    const cancel = watchArtifact(() => late.promise, (r) => seen.push(r), 10);
+    cancel();
+    if (fail) late.reject(new Error("old"));
+    else late.resolve("old");
+  }
+  watchArtifact(async () => "", (r) => seen.push(r));
+  watchArtifact(async () => { throw new Error("busy"); }, (r) => seen.push(r));
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(seen, [{ text: "" }, { error: "Error: busy" }]);
+});
+
 test("library notes stay with their item until they are saved", () => {
   const one = { id: "1", aiNotes: "old", folder: "A" };
   const two = { id: "2", aiNotes: "", folder: "" };
@@ -66,4 +115,40 @@ test("library notes stay with their item until they are saved", () => {
   assert.equal(readDraft(one).notes, "typed during the save");
   keepDraft(one, { notes: "old", folder: "A" }); // back to the saved text
   assert.equal(hasLibraryDrafts(), false);
+});
+
+test("page entry accepts Chinese full-width digits and rejects ambiguous or out-of-range numbers", () => {
+  assert.equal(parsePageNumber(" ０１２ ", 18), 12);
+  for (const value of ["0", "-1", "19", "", "3.5", "1e1", "0x10", "12页", "1 2", "1.0"]) {
+    assert.equal(parsePageNumber(value, 18), null, value);
+  }
+});
+
+test("a long document takes logarithmic page measurements and handles a gap or bottom margin", () => {
+  let measurements = 0;
+  const bottom = (i) => { measurements++; return (i + 1) * 100; };
+  assert.equal(pageAtOffset(10_000, 911_201, bottom), 9112);
+  assert.ok(measurements <= 14);
+  assert.equal(pageAtOffset(2, 100, bottom), 0);
+  assert.equal(pageAtOffset(2, 230, bottom), 1);
+  assert.equal(pageAtOffset(0, 0, bottom), -1);
+});
+
+test("PDF page discovery stays bounded and a superseded compile stops enqueuing pages", async () => {
+  let active = 0, peak = 0, started = 0;
+  const read = async (page) => {
+    started++;
+    peak = Math.max(peak, ++active);
+    await new Promise((done) => setImmediate(done));
+    active--;
+    return page;
+  };
+  assert.deepEqual(await loadPages(17, read, () => true), Array.from({length: 17}, (_, i) => i + 1));
+  assert.equal(peak, 4);
+  started = 0;
+  let live = true;
+  const pending = loadPages(1000, read, () => live);
+  live = false;
+  await pending;
+  assert.equal(started, 4);
 });

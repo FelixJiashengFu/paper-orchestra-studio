@@ -7,9 +7,13 @@ import { hasLibraryDrafts } from "./libraryDrafts.ts";
 // listeners could each close the window while the other's save is pending.
 interface EditorGuard {
   hasUnsaved: () => boolean;
-  closeWindowAfterSave: () => Promise<void>;
+  closeWindowAfterSave: (finish: () => Promise<boolean>) => Promise<void>;
 }
 let editor: EditorGuard | undefined;
+
+export function hasEditorChanges() {
+  return editor?.hasUnsaved() ?? false;
+}
 
 export function registerEditorGuard(guard: EditorGuard) {
   editor = guard;
@@ -39,16 +43,32 @@ export function closeHandler({ dirty, save, report, hasSettings, hasRun, dispose
     try {
       if (dirty()) await save();
       if (disposed() || dirty()) return;
-      if (hasSettings() && !(await confirmAction("退出会放弃未保存的设置。确定退出吗？"))) return;
-      if (hasLibraryDrafts() && !(await confirmAction("退出会放弃文献库里未保存的笔记。确定退出吗？"))) return;
-      if (hasRun() && !(await confirmAction(
+      const settings = hasSettings();
+      if (settings && !(await confirmAction("退出会放弃未保存的设置。确定退出吗？"))) return;
+      const library = hasLibraryDrafts();
+      if (library && !(await confirmAction("退出会放弃文献库里未保存的笔记。确定退出吗？"))) return;
+      const running = hasRun();
+      if (running && !(await confirmAction(
         "还有论文正在生成。退出会停止从本应用启动的生成，已写入的文件会保留，下次可以在「运行与日志」里从断点继续。确定退出吗？"
       ))) return;
       // The page stays live behind a question: an edit made meanwhile is saved too.
       if (dirty()) await save();
       if (disposed() || dirty()) return;
-      if (editor?.hasUnsaved()) await editor.closeWindowAfterSave();
-      else await destroy();
+      // One final check immediately before destroying the window, including
+      // after a slow source-file save. New work was never confirmed.
+      const activeEditor = editor;
+      const finish = async () => {
+        if (disposed()) return false;
+        if (dirty() || (!settings && hasSettings()) || (!library && hasLibraryDrafts()) ||
+            (!running && hasRun()) || (editor !== activeEditor && hasEditorChanges())) {
+          report("退出期间出现了新的编辑或任务，已保留窗口。请核对后再次退出。", false);
+          return false;
+        }
+        await destroy();
+        return true;
+      };
+      if (activeEditor?.hasUnsaved()) await activeEditor.closeWindowAfterSave(finish);
+      else await finish();
     } catch (error) {
       report("已保留窗口，请检查未保存的内容。" + String(error), true);
     } finally {
