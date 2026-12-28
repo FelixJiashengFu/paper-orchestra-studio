@@ -86,7 +86,7 @@
 .paper-controls { justify-content: flex-end; padding: 4px 8px; background: var(--bg-card); }
 .paper-reader .le-pdf-host:focus-visible { outline-offset: -3px; }
 .paper-reader .le-pdf-page { cursor: default; }
-@container reader (min-width: 575px) {
+@container reader (min-width: 610px) {
   .paper-controls { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
   .paper-reader .le-pdf-bar { min-height: 38px; }
 }

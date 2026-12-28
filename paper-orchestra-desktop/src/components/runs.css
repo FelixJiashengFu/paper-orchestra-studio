@@ -969,6 +969,10 @@
   overflow-y: auto;
 }
 
+.av-nav-compact {
+  display: none;
+}
+
 .av-nav-label {
   padding: 0 10px 6px;
   font-size: 11px;
@@ -1437,6 +1441,20 @@
 }
 
 /* Report panels: usage & citation audit */
+.av-usage {
+  container: usage / inline-size;
+}
+
+.av-usage .stat-grid {
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+
+@container usage (min-width: 356px) and (max-width: 711px) {
+  .av-usage .stat-grid.with-cost {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .av-resume {
   display: grid;
   gap: var(--space-2);
@@ -1895,8 +1913,7 @@
 }
 
 @media (max-width: 900px) {
-  .rv-layout,
-  .av-layout {
+  .rv-layout {
     height: auto;
   }
 
@@ -1926,16 +1943,51 @@
     display: none;
   }
 
+  .av-layout {
+    min-height: 460px;
+    gap: 10px;
+  }
+
+  .av-head {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
   .av-body {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px;
   }
 
   .av-nav {
-    max-height: 300px;
+    padding: 6px 10px;
   }
 
-  .av-preview {
-    min-height: 560px;
+  .av-nav-group {
+    display: none;
+  }
+
+  .av-nav-compact {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+  }
+
+  .av-nav-compact .select {
+    min-width: 0;
+    flex: 1;
+    padding-block: 5px;
+  }
+
+  .av-preview-head {
+    align-items: center;
+    padding: 8px 12px;
+  }
+
+  .av-preview-body:not(.is-pdf) {
+    padding: 12px;
   }
 }
 

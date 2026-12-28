@@ -1,18 +1,17 @@
 import { Expand, FileText, Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
 import { Dialog } from "../writing/Dialog";
 import { PdfPreview } from "./PdfPreview";
 
 // Share the virtualized, fit-to-width reader with the editor. The WebView's
 // native PDF viewer remains available for text selection and search.
-export function FinalPaper({ path }: { path: string }) {
+export function FinalPaper({ path, page }: { path: string; page: RefObject<number> }) {
   const [paper, setPaper] = useState<Uint8Array<ArrayBuffer>>();
   const [native, setNative] = useState(false);
   const [wide, setWide] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const page = useRef(1);
   const nativeFrame = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
@@ -29,7 +28,7 @@ export function FinalPaper({ path }: { path: string }) {
     const url = URL.createObjectURL(new Blob([paper], { type: "application/pdf" }));
     nativeFrame.current.src = `${url}#page=${page.current}&view=FitH`;
     return () => URL.revokeObjectURL(url);
-  }, [native, paper, wide]);
+  }, [native, paper, wide, page]);
 
   if (error) return <div className="empty-state" role="alert">
     <p>未能读取 PDF，请检查运行目录或用系统阅读器打开。</p>
