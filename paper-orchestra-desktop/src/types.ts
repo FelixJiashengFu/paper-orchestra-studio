@@ -688,6 +688,8 @@ export interface FigureBundle {
   caption: string;
   aspectRatio: string;
   activeVersion: string;
+  /** Older backends do not accept --expected-active. */
+  supportsVersionCheck?: boolean;
   targetRelPath: string;
   targetImagePath: string;
   activeImagePath: string;

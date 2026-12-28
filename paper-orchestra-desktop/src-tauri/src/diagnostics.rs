@@ -314,7 +314,8 @@ pub fn validate_figure_studio_args(args: &[String]) -> Result<(), String> {
         &["list", "ensure-bundle", "revise", "restore", "create"],
         &[],
         &["--dir", "--bundle", "--base-dir", "--out-dir", "--image", "--code-file", "--data-file", "--ref-image"],
-        &["--title", "--description", "--instruction", "--bbox", "--model", "--image-model", "--version", "--mode", "--prompt"],
+        &["--title", "--description", "--instruction", "--bbox", "--model", "--image-model", "--version",
+            "--expected-active", "--mode", "--prompt"],
     )
 }
 
@@ -967,6 +968,8 @@ mod tests {
 
         let str_vec = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(validate_figure_studio_args(&str_vec(&["revise", "--bundle", run, "--instruction", "move legend", "--bbox", "0.1,0.2,0.3,0.4"])).is_ok());
+        assert!(validate_figure_studio_args(&str_vec(&["restore", "--bundle", run, "--version", "v1", "--expected-active", "v2"])).is_ok());
+        assert!(validate_figure_studio_args(&str_vec(&["revise", "--bundle", run, "--expected-active"])).is_err());
         assert!(validate_figure_studio_args(&str_vec(&["revise", "--bundle", "rel/path", "--instruction", "x"])).is_err());
         assert!(validate_research_studio_args(&str_vec(&["data-profile", "--file", run])).is_ok());
         assert!(validate_library_tool_args(&str_vec(&["search-online", "--query", "attention", "--expand"])).is_ok());

@@ -1,6 +1,7 @@
-import { FileImage, ImagePlus, Settings2, Trash2, TriangleAlert } from "lucide-react";
+import { ImagePlus, Settings2, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, base64ToBlobUrl, guessImageMime } from "../api";
+import { api } from "../api";
+import { FigureThumbnail } from "./FigureThumbnail";
 import { confirmAction } from "../confirmAction";
 import {
   OFFICIAL_PROVIDERS,
@@ -50,7 +51,6 @@ export function WorkspaceView({
   onToast,
   ...desk
 }: WorkspaceViewProps) {
-  const [previews, setPreviews] = useState<Record<string, string>>({});
   const [newCaption, setNewCaption] = useState("");
   const [addingFig, setAddingFig] = useState(false);
   const settings = useRef<HTMLDetailsElement>(null);
@@ -68,40 +68,6 @@ export function WorkspaceView({
     });
     return () => cancelAnimationFrame(frame);
   }, [desk.jump]);
-
-  // Caption edits do not change image bytes.
-  const sources = JSON.stringify(project.figures.map(({ id, fileName, sourcePath }) => ({ id, fileName, sourcePath })));
-
-  useEffect(() => {
-    let cancelled = false;
-    const createdUrls: string[] = [];
-
-    async function loadThumbs() {
-      const next: Record<string, string> = {};
-      for (const fig of JSON.parse(sources) as Project["figures"]) {
-        const lowerName = fig.fileName.toLowerCase();
-        if (lowerName.endsWith(".pdf")) continue;
-        try {
-          const b64 = await api.readFileBase64(fig.sourcePath);
-          if (cancelled) return;
-          const url = base64ToBlobUrl(b64, guessImageMime(fig.fileName));
-          createdUrls.push(url);
-          next[fig.id] = url;
-        } catch {
-          // ignore missing local file preview
-        }
-      }
-      if (!cancelled) {
-        setPreviews(next);
-      }
-    }
-
-    loadThumbs();
-    return () => {
-      cancelled = true;
-      createdUrls.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, [sources]);
 
   async function handlePickFigure() {
     try {
@@ -447,16 +413,7 @@ export function WorkspaceView({
           <div className="figures-grid">
             {project.figures.map((fig) => (
               <div key={fig.id} className="figure-card">
-                <div className="figure-preview">
-                  {previews[fig.id] ? (
-                    <img src={previews[fig.id]} alt={fig.caption || fig.fileName} />
-                  ) : (
-                    <div className="ws-fig-placeholder">
-                      <FileImage size={24} strokeWidth={1.5} />
-                      <span>{fig.fileName}</span>
-                    </div>
-                  )}
-                </div>
+                <FigureThumbnail figure={fig} />
                 <div className="ws-fig-head">
                   <span className="ws-fig-name" title={fig.sourcePath}>
                     {fig.fileName}

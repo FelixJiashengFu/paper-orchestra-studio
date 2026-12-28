@@ -194,12 +194,14 @@ export const api = {
   runFigureStudioRevise: (opts: {
     bundleDir: string;
     instruction: string;
+    expectedActive?: string;
     bbox?: { x: number; y: number; w: number; h: number } | null;
     model?: string;
     baseDir?: string;
     jobId?: string;
   }) => {
     const args = ["revise", "--bundle", opts.bundleDir, "--instruction", opts.instruction];
+    if (opts.expectedActive) args.push("--expected-active", opts.expectedActive);
     if (opts.bbox) {
       args.push("--bbox", `${opts.bbox.x},${opts.bbox.y},${opts.bbox.w},${opts.bbox.h}`);
     }
@@ -210,9 +212,10 @@ export const api = {
       { args, jobId: opts.jobId ?? null }
     );
   },
-  runFigureStudioRestore: (bundleDir: string, version: string, baseDir = "") =>
+  runFigureStudioRestore: (bundleDir: string, version: string, baseDir = "", expectedActive?: string) =>
     invoke<{ ok: boolean; synced: string[]; bundle: FigureBundle }>("run_figure_studio", {
-      args: ["restore", "--bundle", bundleDir, "--version", version, ...(baseDir ? ["--base-dir", baseDir] : [])],
+      args: ["restore", "--bundle", bundleDir, "--version", version, ...(baseDir ? ["--base-dir", baseDir] : []),
+        ...(expectedActive ? ["--expected-active", expectedActive] : [])],
       jobId: null,
     }),
   runFigureStudioCreate: (opts: {
@@ -414,23 +417,10 @@ export const api = {
     listen<StudioEventPayload>("studio-event", (e) => handler(e.payload)),
 };
 
-function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-export function base64ToBlobUrl(base64: string, mimeType: string): string {
-  const blob = new Blob([base64ToBytes(base64)], { type: mimeType });
-  return URL.createObjectURL(blob);
-}
-
 export function guessImageMime(path: string): string {
   const lower = path.toLowerCase();
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".gif")) return "image/gif";
   return "image/png";

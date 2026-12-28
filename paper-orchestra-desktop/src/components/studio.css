@@ -121,8 +121,22 @@
   background: #ffffff;
   overflow: hidden;
   user-select: none;
-  cursor: crosshair;
   align-self: center;
+}
+
+.fb-canvas-box.can-select {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.fb-image-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 20px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
 }
 
 .fb-canvas-box img {

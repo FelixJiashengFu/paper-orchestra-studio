@@ -5,6 +5,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Upload,
@@ -12,7 +13,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, base64ToBlobUrl, formatIsoShort, guessImageMime } from "../api";
+import { api, formatIsoShort } from "../api";
+import { useImagePreview } from "./useImagePreview";
 import type { FigureBbox, FigureBundle } from "../types";
 import { StudioMonitorPanel, useStudioTelemetry } from "./StudioMonitorPanel";
 import "./studio.css";
@@ -44,10 +46,9 @@ export function FigureReviewBench({
   const [loading, setLoading] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [viewVersion, setViewVersion] = useState<string>("");
-  const [imgUrl, setImgUrl] = useState<string | null>(null);
   const [bbox, setBbox] = useState<FigureBbox | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
-  const [instruction, setInstruction] = useState("");
+  const [instructions, setInstructions] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<"" | "revise" | "restore" | "create" | "promote">("");
   const [showCode, setShowCode] = useState(false);
 
@@ -59,73 +60,66 @@ export function FigureReviewBench({
   const [createDataFile, setCreateDataFile] = useState("");
   const [createRefImage, setCreateRefImage] = useState("");
 
-  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLImageElement | null>(null);
+  const listRequest = useRef(0);
   const figTelemetry = useStudioTelemetry();
 
   async function loadList(preferBundleDir?: string) {
+    const request = ++listRequest.current;
     setLoading(true);
     try {
       const res = await api.runFigureStudioList(baseDir);
+      if (request !== listRequest.current) return;
       setBundles(res.bundles || []);
       setStandalone(res.standalone || []);
       if (preferBundleDir) {
         const idx = (res.bundles || []).findIndex((b) => b.bundleDir === preferBundleDir);
-        if (idx >= 0) setSelectedIdx(idx);
+        setSelectedIdx(Math.max(0, idx));
       } else {
         setSelectedIdx((prev) => Math.min(prev, Math.max(0, (res.bundles?.length ?? 1) - 1)));
       }
     } catch (e) {
-      onToast?.(`读取图表工作台失败：${e}`, true);
+      if (request === listRequest.current) onToast?.(`读取图表工作台失败：${e}`, true);
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }
 
   useEffect(() => {
     void loadList();
+    return () => { listRequest.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseDir]);
 
   const activeBundle = bundles[selectedIdx] ?? null;
+  const bundleDir = activeBundle?.bundleDir ?? "";
+  const instruction = instructions[bundleDir] ?? "";
+  function setInstruction(text: string) {
+    setInstructions((previous) => ({ ...previous, [bundleDir]: text }));
+  }
 
   useEffect(() => {
     setViewVersion(activeBundle?.activeVersion || "");
-    setBbox(null);
   }, [activeBundle?.bundleDir, activeBundle?.activeVersion]);
 
   const viewedVersionObj = useMemo(() => {
     if (!activeBundle) return null;
     return (
       activeBundle.versions.find((v) => v.version === viewVersion) ??
-      activeBundle.versions[activeBundle.versions.length - 1] ??
+      activeBundle.versions.find((v) => v.version === activeBundle.activeVersion) ??
       null
     );
   }, [activeBundle, viewVersion]);
 
+  const preview = useImagePreview(viewedVersionObj?.abs_image_path, viewedVersionObj?.version);
+  const historical = viewedVersionObj?.version !== activeBundle?.activeVersion;
+  const editable = !readOnly && !historical && !busy && !loading && !!preview.url;
+  const expected = activeBundle?.supportsVersionCheck ? activeBundle.activeVersion : undefined;
+
   useEffect(() => {
-    let revokeUrl: string | null = null;
-    let cancelled = false;
-    async function loadPreview() {
-      const p = viewedVersionObj?.abs_image_path;
-      if (!p) {
-        setImgUrl(null);
-        return;
-      }
-      try {
-        const b64 = await api.readFileBase64(p);
-        if (cancelled) return;
-        revokeUrl = base64ToBlobUrl(b64, guessImageMime(p));
-        setImgUrl(revokeUrl);
-      } catch {
-        if (!cancelled) setImgUrl(null);
-      }
-    }
-    void loadPreview();
-    return () => {
-      cancelled = true;
-      if (revokeUrl) URL.revokeObjectURL(revokeUrl);
-    };
-  }, [viewedVersionObj?.abs_image_path, viewedVersionObj?.version]);
+    setBbox(null);
+    setDragStart(null);
+  }, [bundleDir, viewedVersionObj?.version]);
 
   function clientToNorm(clientX: number, clientY: number): { x: number; y: number } | null {
     const el = canvasRef.current;
@@ -139,7 +133,7 @@ export function FigureReviewBench({
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (readOnly || !imgUrl) return;
+    if (!editable || !canvasRef.current?.naturalWidth || e.button !== 0) return;
     const pt = clientToNorm(e.clientX, e.clientY);
     if (!pt) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -148,7 +142,7 @@ export function FigureReviewBench({
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (!dragStart) return;
+    if (!editable || !dragStart) return;
     const pt = clientToNorm(e.clientX, e.clientY);
     if (!pt) return;
     const x = Math.min(dragStart.x, pt.x);
@@ -186,13 +180,14 @@ export function FigureReviewBench({
   }
 
   async function handleRevise() {
-    if (!activeBundle || !instruction.trim()) return;
+    if (!activeBundle || !editable || !instruction.trim()) return;
     const jobId = figTelemetry.beginJob(`局部改图：${activeBundle.title || activeBundle.figureId}`);
     setBusy("revise");
     try {
       const res = await api.runFigureStudioRevise({
         bundleDir: activeBundle.bundleDir,
         instruction: instruction.trim(),
+        expectedActive: expected,
         bbox,
         baseDir,
         jobId,
@@ -216,7 +211,7 @@ export function FigureReviewBench({
     if (!activeBundle) return;
     setBusy("restore");
     try {
-      const res = await api.runFigureStudioRestore(activeBundle.bundleDir, ver, baseDir);
+      const res = await api.runFigureStudioRestore(activeBundle.bundleDir, ver, baseDir, expected);
       setBundles((prev) => prev.map((b) => (b.bundleDir === res.bundle.bundleDir ? res.bundle : b)));
       setViewVersion(ver);
       onToast?.(`已将当前激活图表回滚至 ${ver}`);
@@ -267,9 +262,12 @@ export function FigureReviewBench({
       <div className="fb-toolbar">
         <div className="row">
           <span className="hint">
-            拖拽图片可直接<strong>圈选局部区域</strong>，输入一句要求让 AI 仅改局部；所有历史版本（含脚本/数据）自动存档可随时找回。
+            {readOnly ? "生成期间可以查看图表和历史版本。" :
+              "在正文使用的版本上拖动框选局部。未框选时，修改会作用于整张图。"}
           </span>
         </div>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={loading || !!busy}
+          onClick={() => void loadList(bundleDir)}><RefreshCw size={13} aria-hidden="true" />刷新图表</button>
         {!readOnly && (
           <div className="row">
             <button
@@ -423,6 +421,8 @@ export function FigureReviewBench({
                 key={b.bundleDir}
                 type="button"
                 className={`fb-item ${i === selectedIdx ? "active" : ""}`}
+                disabled={!!busy || loading}
+                aria-pressed={i === selectedIdx}
                 onClick={() => setSelectedIdx(i)}
               >
                 <span className="fb-item-title">{b.title || b.figureId}</span>
@@ -472,6 +472,8 @@ export function FigureReviewBench({
                         type="button"
                         className={`fb-ver-pill ${isViewing ? "viewing" : ""}`}
                         title={`${v.instruction} (${formatIsoShort(v.created_at)})`}
+                        aria-pressed={isViewing}
+                        disabled={!!busy || loading}
                         onClick={() => setViewVersion(v.version)}
                       >
                         {isActive && <span className="fb-ver-active-dot" title="当前论文引用版本" />}
@@ -484,7 +486,7 @@ export function FigureReviewBench({
                     <button
                       type="button"
                       className="btn btn-sm"
-                      disabled={busy !== ""}
+                      disabled={!!busy || loading}
                       onClick={() => void handleRestore(viewedVersionObj.version)}
                     >
                       {busy === "restore" ? <Loader2 size={12} className="spin" /> : <RotateCcw size={12} />}
@@ -519,15 +521,24 @@ export function FigureReviewBench({
                 )}
 
                 <div
-                  ref={canvasRef}
-                  className="fb-canvas-box"
+                  className={`fb-canvas-box${editable ? " can-select" : ""}`}
                   onPointerDown={onPointerDown}
                   onPointerMove={onPointerMove}
                   onPointerUp={onPointerUp}
-                  title={readOnly ? "" : "在图上拖拽框选要修改的局部区域"}
+                  onPointerCancel={() => { setDragStart(null); setBbox(null); }}
+                  title={editable ? "在图上拖拽框选要修改的局部区域" : undefined}
                 >
-                  {imgUrl ? <img src={imgUrl} alt={activeBundle.title} draggable={false} /> : <div className="hint" style={{ padding: 24 }}>图片载入中…</div>}
-                  {bbox && (
+                  {preview.url ? (
+                    <img ref={canvasRef} src={preview.url} alt={activeBundle.title} draggable={false}
+                      onError={preview.decodeFailed} />
+                  ) : preview.error || !viewedVersionObj?.abs_image_path ? (
+                    <div className="fb-image-state" role="alert">
+                      <span title={preview.error}>无法载入图片，请检查版本文件。</span>
+                      <button type="button" className="btn btn-sm" onClick={preview.error ? preview.retry :
+                        () => void loadList(bundleDir)}>重试</button>
+                    </div>
+                  ) : <div className="fb-image-state" role="status">图片载入中…</div>}
+                  {preview.url && !historical && bbox && (
                     <div
                       className="fb-bbox"
                       style={{
@@ -548,7 +559,16 @@ export function FigureReviewBench({
                   </pre>
                 )}
 
-                {!readOnly && (
+                {!readOnly && historical && (
+                  <div className="callout callout-info" role="note">
+                    正在预览历史版本 {viewedVersionObj?.version}。正文使用 {activeBundle.activeVersion}。
+                    要修改历史版本，请先将它恢复为正文图。
+                    <button type="button" className="btn btn-sm" disabled={!!busy || loading}
+                      onClick={() => setViewVersion(activeBundle.activeVersion)}>返回正文图</button>
+                  </div>
+                )}
+
+                {!readOnly && !historical && (
                   <div className="fb-controls">
                     <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
                       <div className="row">
@@ -572,7 +592,7 @@ export function FigureReviewBench({
 
                     <div className="fb-chips">
                       {EDIT_CHIPS.map((c) => (
-                        <button key={c} type="button" className="fb-chip" onClick={() => setInstruction(c)}>
+                        <button key={c} type="button" className="fb-chip" disabled={!!busy} onClick={() => setInstruction(c)}>
                           {c}
                         </button>
                       ))}
@@ -583,6 +603,8 @@ export function FigureReviewBench({
                         className="textarea"
                         rows={2}
                         style={{ flex: 1 }}
+                        aria-label="图表修改要求"
+                        disabled={!!busy}
                         value={instruction}
                         onChange={(e) => setInstruction(e.target.value)}
                         placeholder="写一句具体的调整要求，例如：把图例移到左下角空白处、仅保留前三条曲线、将此处柱状图改为独立纵轴标度…"
@@ -590,11 +612,11 @@ export function FigureReviewBench({
                       <button
                         type="button"
                         className="btn btn-primary"
-                        disabled={busy !== "" || !instruction.trim()}
+                        disabled={!editable || !instruction.trim()}
                         onClick={() => void handleRevise()}
                       >
                         {busy === "revise" ? <Loader2 size={14} className="spin" /> : <Wand2 size={14} />}
-                        {busy === "revise" ? "生成修订中…" : "仅改此处并存档"}
+                        {busy === "revise" ? "生成修订中…" : bbox ? "修改选区并存档" : "修改整图并存档"}
                       </button>
                     </div>
                   </div>
