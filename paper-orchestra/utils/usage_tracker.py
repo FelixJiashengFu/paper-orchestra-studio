@@ -36,8 +36,9 @@ cumulative; resume.previous_totals and resume.current_totals separate attempts.
 
 Each bound run folder has its own counters, so a second run started in the
 same process (e.g. two Streamlit sessions) neither resets nor takes over the
-first one's report. Calls cannot be told apart by run, though: while two runs
-overlap, every call is counted in both.
+first one's report. Paper writers pass their accounting scope to worker
+threads. Direct begin_run callers outside such a scope retain the original
+process-wide accounting behaviour for unscoped calls.
 """
 
 import json
@@ -46,6 +47,9 @@ import os
 import sys
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -57,6 +61,24 @@ _lock = threading.Lock()  # guards _stats, _runs, _ended
 _write_lock = threading.Lock()  # serialises report writes (taken before _lock)
 _Stats = Dict[Tuple[str, str], Dict[str, Any]]
 _COUNTERS = ("calls", "errors", "input_tokens", "output_tokens")
+_scope: ContextVar[Optional[object]] = ContextVar("paper_usage", default=None)
+
+
+@contextmanager
+def isolated_usage():
+    """Attribute model calls to this paper, including nested pool submissions."""
+    token = _scope.set(object())
+    try:
+        yield
+    finally:
+        _scope.reset(token)
+
+
+class RunThreadPool(ThreadPoolExecutor):
+    """A new context for each task, including when the executor reuses a thread."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        return super().submit(copy_context().run, fn, *args, **kwargs)
 
 
 @dataclass
@@ -65,6 +87,7 @@ class _Run:
     previous: Optional[Dict[str, int]] = None
     incomplete: bool = False
     writable: bool = True
+    scope: Optional[object] = field(default_factory=_scope.get)
 
 
 _stats: _Stats = {}  # everything since the last reset()
@@ -80,8 +103,9 @@ def add_listener(fn: Any) -> None:
     """Register a live usage snapshot callback invoked on every record(). Never raises."""
     try:
         with _lock:
-            if fn not in _listeners:
-                _listeners.append(fn)
+            item = (_scope.get(), fn)
+            if item not in _listeners:
+                _listeners.append(item)
     except Exception:
         pass
 
@@ -90,8 +114,9 @@ def remove_listener(fn: Any) -> None:
     """Unregister a previously registered usage listener. Never raises."""
     try:
         with _lock:
-            if fn in _listeners:
-                _listeners.remove(fn)
+            item = (_scope.get(), fn)
+            if item in _listeners:
+                _listeners.remove(item)
     except Exception:
         pass
 
@@ -228,7 +253,9 @@ def record(provider: Optional[str], model: Optional[str], input_tokens: int = 0,
                 call.update(extra)
             priced = _price_call(found, call)
         with _lock:
-            for stats in [_stats, *(run.stats for run in _runs.values())]:
+            scope = _scope.get()
+            bound = [folder for folder, run in _runs.items() if run.scope is scope]
+            for stats in [_stats, *(_runs[folder].stats for folder in bound)]:
                 st = stats.get(key)
                 if st is None:
                     st = stats[key] = {"calls": 0, "errors": 0, "input_tokens": 0, "output_tokens": 0}
@@ -241,7 +268,7 @@ def record(provider: Optional[str], model: Optional[str], input_tokens: int = 0,
                     st[k] = st.get(k, 0) + v
                 if billable:
                     _add_cost(st, priced)
-        _flush()
+        _flush(bound)
     except Exception as e:  # pragma: no cover - defensive
         _warn("record", e)
 
@@ -447,10 +474,9 @@ def write_report(run_dir: str) -> Optional[str]:
         return None
 
 
-def _flush() -> None:
+def _flush(bound: List[str]) -> None:
     with _lock:
-        bound = list(_runs)
-        listeners = list(_listeners)
+        listeners = [fn for scope, fn in _listeners if scope is _scope.get()]
     for run_dir in bound:
         write_report(run_dir)
     if listeners:

@@ -16,7 +16,7 @@ import os
 import json
 import re
 import base64
-import concurrent.futures
+from utils.usage_tracker import RunThreadPool
 from datetime import datetime, timezone
 
 from utils.common_utils import load_md_file
@@ -311,7 +311,7 @@ class PlottingAgent:
         plotting_plan = outline_data.get("plotting_plan", [])
 
         results = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+        with RunThreadPool(max_workers=5) as executor:
             futures = {
                 executor.submit(
                     process_single_figure,

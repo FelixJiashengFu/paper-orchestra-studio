@@ -3,7 +3,9 @@
 import json
 import os
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -64,6 +66,51 @@ class ResumeUsageTests(unittest.TestCase):
         no_calls(self.run)
         self.assertNotIn("resume", self.read())
         self.assertEqual(self.read()["totals"]["calls"], 0)
+
+    def test_overlapping_papers_keep_threaded_work_and_resumed_totals_separate(self):
+        barrier = threading.Barrier(2, timeout=15)
+        folders = [self.run / name for name in ("writer", "reviewer")]
+        for folder in folders:
+            folder.mkdir()
+        usage.begin_run(folders[0])
+        usage.record("p", "first-attempt", 23, 3)
+        usage.end_run(folders[0])
+
+        @with_run_reports
+        def writer(base_dir, resume=False):
+            model = base_dir.name
+            barrier.wait()
+            usage.record("p", model, 7, 1)
+            with usage.RunThreadPool(max_workers=2) as pool:
+                list(pool.map(lambda _: usage.record("p", model, 2, 1), range(4)))
+            barrier.wait()
+            return False
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(writer, d, resume=(i == 0)) for i, d in enumerate(folders)]
+            for job in jobs:
+                job.result()
+
+        for i, folder in enumerate(folders):
+            result = json.loads((folder / "usage_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(result["totals"]["calls"], 6 if i == 0 else 5)
+            self.assertEqual(result["totals"]["input_tokens"], 38 if i == 0 else 15)
+            self.assertNotIn(folders[1 - i].name, [r["model"] for r in result["by_model"]])
+            if i == 0:
+                self.assertEqual(result["resume"]["current_totals"]["calls"], 5)
+
+    def test_unbound_writer_never_ends_another_session(self):
+        @with_run_reports
+        def no_directory(base_dir=None):
+            usage.record("p", "unrelated", 3, 1)
+
+        usage.begin_run(self.run)
+        usage.record("p", "our-paper", 1, 2)
+        no_directory()
+        usage.record("p", "our-paper", 2, 2)
+        usage.end_run(self.run)
+        self.assertEqual(self.read()["totals"]["input_tokens"], 3)
+        self.assertEqual([r["model"] for r in self.read()["by_model"]], ["our-paper"])
 
     def test_restores_from_disk_preserving_original_price_and_detail_counters(self):
         counts = dict(calls=1, errors=0, input_tokens=200, output_tokens=45)

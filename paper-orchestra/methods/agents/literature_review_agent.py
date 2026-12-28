@@ -17,7 +17,7 @@ import os
 import re
 import datetime
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from utils.usage_tracker import RunThreadPool
 from typing import Any, List, Optional, Dict
 from pydantic import BaseModel, Field
 
@@ -405,7 +405,7 @@ class HybridLiteratureAgent:
         self._safe_print(f"   🔎 Phase 1a: Google Candidates Discovery (MaxPool=10)...")
         all_candidates_with_tasks = []
 
-        with ThreadPoolExecutor(max_workers=10) as executor:  # Fast for Google Search!
+        with RunThreadPool(max_workers=10) as executor:  # Fast for Google Search!
             future_to_task = {
                 executor.submit(
                     self._process_search_task_google, task, outline, cutoff_date
@@ -444,7 +444,7 @@ class HybridLiteratureAgent:
         # Each source has its own throttle in utils/scholar_utils.py (Semantic
         # Scholar: <=1 req/s shared across threads and processes), so more
         # workers only stop a slow answer from holding up the next request.
-        with ThreadPoolExecutor(max_workers=max(1, self.max_workers)) as executor:
+        with RunThreadPool(max_workers=max(1, self.max_workers)) as executor:
             lookups = [
                 (item, executor.submit(self._lookup_candidate, item["cand"], cutoff_date))
                 for item in first_items.values()

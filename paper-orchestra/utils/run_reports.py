@@ -88,8 +88,12 @@ def with_run_reports(func):
     sig = inspect.signature(func)
 
     @functools.wraps(func)
+    @usage_tracker.isolated_usage()
     def wrapper(*args, **kwargs):
         base_dir, resume = _run_options(sig, args, kwargs)
+        if not base_dir:
+            # end_run(None) would close every other session in this process.
+            return func(*args, **kwargs)
         try:
             if base_dir and os.path.isdir(base_dir):
                 _remove_stale_audit(base_dir)

@@ -21,7 +21,7 @@ import time
 import tqdm
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
-from concurrent.futures import ThreadPoolExecutor
+from utils.usage_tracker import RunThreadPool
 from methods.agents.outline_agent import OutlineAgent
 from methods.agents.literature_review_agent import HybridLiteratureAgent
 from methods.agents.section_writing_agent import SectionWritingAgent
@@ -220,7 +220,7 @@ def write_single_paper(
                 return res
 
             _t1 = time.time()
-            with ThreadPoolExecutor(max_workers=2) as executor:
+            with RunThreadPool(max_workers=2) as executor:
                 futures = {
                     "literature": executor.submit(run_literature_agent),
                     "plotting": executor.submit(run_plotting_agent),

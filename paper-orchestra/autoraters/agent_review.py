@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from concurrent.futures import ThreadPoolExecutor
+from utils.usage_tracker import RunThreadPool
 
 import numpy as np
 
@@ -160,7 +160,7 @@ Here is the paper you are asked to review:
         # The initializer keeps the calls labelled with this step in the agent
         # panel (the label belongs to the thread).
         local = resolve_model(model_name)[0].key_optional
-        with ThreadPoolExecutor(
+        with RunThreadPool(
             max_workers=1 if local else num_review_ensemble,
             initializer=set_current_task,
             initargs=(current_task(),),
