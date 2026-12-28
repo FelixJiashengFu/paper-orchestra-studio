@@ -29,6 +29,7 @@ import base64
 from collections import deque
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
+import hashlib
 import html as html_lib
 import importlib.util
 import json
@@ -3105,6 +3106,8 @@ def _figure_studio(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
             cli.extend(["--bbox", _normalize_bbox_arg(args["bbox"])])
         if args.get("base_dir"):
             cli.extend(["--base-dir", os.path.abspath(os.path.expanduser(str(args["base_dir"])))])
+        if args.get("expected_active"):
+            cli.extend(["--expected-active", str(args["expected_active"])])
         return ctx.run_json_tool("tools/figure_studio.py", cli, timeout=timeout)
 
     if action == "restore":
@@ -3112,6 +3115,8 @@ def _figure_studio(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
         cli = ["restore", "--bundle", bundle, "--version", str(args.get("version") or "")]
         if args.get("base_dir"):
             cli.extend(["--base-dir", os.path.abspath(os.path.expanduser(str(args["base_dir"])))])
+        if args.get("expected_active"):
+            cli.extend(["--expected-active", str(args["expected_active"])])
         return ctx.run_json_tool("tools/figure_studio.py", cli, timeout=30)
 
     raise RuntimeError(f"Unsupported figure_studio action: {action}")
@@ -3608,6 +3613,17 @@ def _parse_tex_issues(log_text: str, blg_text: str = "") -> Tuple[List[Dict[str,
     return combined, len(warnings)
 
 
+def _checked_source(target: Path, args: Dict[str, Any]) -> bytes:
+    """Compare the actual bytes as well as mtime, which can have coarse resolution."""
+    if target.stat().st_size > _MAX_EDIT_BYTES:
+        raise RuntimeError("TeX/Bib file exceeds 16 MiB edit limit.")
+    raw = target.read_bytes()
+    expected = args.get("expected_revision")
+    if expected is not None and expected != hashlib.sha256(raw).hexdigest():
+        raise RuntimeError(f"Conflict: '{target.name}' changed on disk. Re-read before saving or restoring.")
+    return raw
+
+
 def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str, Any]:
     action = str(args.get("action") or "compile").strip().lower()
     run_dir = Path(os.path.expanduser(str(args.get("run_dir") or ""))).resolve()
@@ -3658,6 +3674,7 @@ def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
             "ok": True,
             "file": rel_file,
             "content": content,
+            "revision": hashlib.sha256(raw).hexdigest(),
             "mtimeMs": mtime_ms,
             "hasBackup": (backup_root / rel_file).is_file(),
             "previewPdfPath": str(found_pdf) if found_pdf else "",
@@ -3685,15 +3702,18 @@ def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         backup_file = (backup_root / rel_file).resolve()
         if run_dir not in backup_file.parents:
             raise RuntimeError("Unsafe backup path outside run_dir.")
-        old_bytes = target.read_bytes()
+        old_bytes = _checked_source(target, args)
         if old_bytes == new_bytes:
             return {
                 "ok": True,
                 "file": rel_file,
                 "mtimeMs": current_mtime,
+                "revision": hashlib.sha256(old_bytes).hexdigest(),
                 "hasBackup": backup_file.is_file(),
                 "unchanged": True,
             }
+        if backup_file.exists() and not backup_file.is_file():
+            raise RuntimeError("Cannot save: the original backup is not a regular file.")
         if not backup_file.exists():
             _atomic_write_bytes(backup_file, old_bytes)
         _atomic_write_bytes(target, new_bytes)
@@ -3701,6 +3721,7 @@ def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
             "ok": True,
             "file": rel_file,
             "mtimeMs": _file_mtime_ms(target),
+            "revision": hashlib.sha256(new_bytes).hexdigest(),
             "hasBackup": True,
             "unchanged": False,
         }
@@ -3712,13 +3733,20 @@ def tool_latex_workbench(ctx: RuntimeContext, args: Dict[str, Any]) -> Dict[str,
         backup_file = (backup_root / rel_file).resolve()
         if run_dir not in backup_file.parents or backup_file.is_symlink() or not backup_file.is_file():
             raise RuntimeError(f"No original backup found in .edit_backup/ for '{rel_file}'.")
+        if backup_file.stat().st_size > _MAX_EDIT_BYTES:
+            raise RuntimeError("Backup exceeds 16 MiB edit limit.")
         raw = backup_file.read_bytes()
         content = raw.decode("utf-8")
+        if args.get("expected_mtime_ms") is not None and int(args["expected_mtime_ms"]) != _file_mtime_ms(target):
+            raise RuntimeError(f"Conflict: '{rel_file}' changed on disk. Re-read before restoring.")
+        if args.get("expected_revision") is not None:
+            _checked_source(target, args)
         _atomic_write_bytes(target, raw)
         return {
             "ok": True,
             "file": rel_file,
             "content": content,
+            "revision": hashlib.sha256(raw).hexdigest(),
             "mtimeMs": _file_mtime_ms(target),
             "hasBackup": True,
         }
@@ -6986,6 +7014,7 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
             "data_file": {"type": "string"},
             "ref_image": {"type": "string"},
             "instruction": {"type": "string"},
+            "expected_active": {"type": "string", "description": "Pass activeVersion from a bundle with supportsVersionCheck for revise/restore."},
             "bbox": {"description": "Normalized box in [0,1]: object {x,y,w,h}, array [x,y,w,h], or 'x,y,w,h' string"},
             "version": {"type": "string"},
             "model": {"type": "string"},
@@ -7050,6 +7079,7 @@ TOOLS: List[Tuple[str, str, Dict[str, Any], Any, Optional[Dict[str, Any]]]] = [
             "tex_file": {"type": "string"},
             "content": {"type": "string", "description": "Updated UTF-8 .tex/.bib text for action='save'"},
             "expected_mtime_ms": {"type": "integer", "description": "Conflict guard mtimeMs returned by action='read'"},
+            "expected_revision": {"type": "string", "description": "Pass revision from read/save to detect same-timestamp changes when saving or restoring."},
             "line": {"type": "integer"},
             "end_line": {"type": "integer", "description": "Optional selection end line for multi-line sync_view highlight"},
             "column": {"type": "integer"},

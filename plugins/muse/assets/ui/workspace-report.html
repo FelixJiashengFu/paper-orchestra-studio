@@ -713,12 +713,17 @@ pre.po-pre {
 /* Interactive Figure BBox Stage */
 .bbox-stage-wrap {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 10px;
 }
 
 .bbox-stage {
   position: relative;
   display: inline-block;
+  justify-self: center;
+  width: fit-content;
   max-width: 100%;
   border-radius: 9px;
   border: 1px solid var(--line);
@@ -738,6 +743,7 @@ pre.po-pre {
 
 .bbox-rect {
   position: absolute;
+  box-sizing: border-box;
   border: 2px dashed #c7382b;
   background: rgba(199, 56, 43, 0.14);
   pointer-events: none;

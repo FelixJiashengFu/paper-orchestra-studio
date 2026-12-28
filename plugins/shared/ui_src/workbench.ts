@@ -147,6 +147,7 @@ interface State {
   latexFile: string;
   latexContent: string;
   latexMtimeMs: number;
+  latexRevision: string;
   latexHasBackup: boolean;
   latexCompileResult: Record<string, any> | null;
   latexResultText: string;
@@ -220,6 +221,7 @@ const state: State = {
   latexFile: "",
   latexContent: "",
   latexMtimeMs: 0,
+  latexRevision: "",
   latexHasBackup: false,
   latexCompileResult: null,
   latexResultText: "",
@@ -339,7 +341,7 @@ function applySnapshot(data: Record<string, any>): void {
   state.selectedRunDir = dir;
   state.runSummary = dir && snap.runSummary ? snap.runSummary : null;
   state.runLogs = run && Array.isArray(snap.runLogs) ? snap.runLogs : [];
-  if (!state.figDir && dir) state.figDir = `${dir}/raw_materials/figures`;
+  if (!state.figDir && dir) state.figDir = dir;
 }
 
 let snapshotRequest = 0;
@@ -805,6 +807,18 @@ function renderLibrary(): string {
   `;
 }
 
+/** Keep both edges inside the displayed image, even at x=1 or after rounding. */
+function boundedBox(box: typeof state.bbox) {
+  const units = (value: number, min: number, max: number) =>
+    Math.max(min, Math.min(max, Math.round(value * 10000)));
+  const x = units(box.x, 0, 9900), y = units(box.y, 0, 9900);
+  return {
+    x: x / 10000, y: y / 10000,
+    w: units(box.w, 100, 10000 - x) / 10000,
+    h: units(box.h, 100, 10000 - y) / 10000,
+  };
+}
+
 function renderFigures(): string {
   const b = state.bbox;
   const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -819,17 +833,17 @@ function renderFigures(): string {
 
     <div class="card card-pad">
       <div class="grid grid-2">
-        <div class="field"><label>图稿目录 (dir_path)</label><input id="fig-dir-input" type="text" value="${esc(state.figDir)}"></div>
-        <div class="field" style="align-self:end"><div class="btn-row"><button class="btn primary" id="fig-scan" type="button">扫描版本束 (list)</button><button class="btn" id="fig-create-btn" type="button">新建图稿 (create)</button></div></div>
+        <div class="field"><label>运行目录或图稿工作区</label><input id="fig-dir-input" type="text" value="${esc(state.figDir)}"></div>
+        <div class="field" style="align-self:end"><div class="btn-row"><button class="btn primary" id="fig-scan" type="button">扫描图表版本</button><button class="btn" id="fig-create-btn" type="button">新建图稿 (create)</button></div></div>
       </div>
       ${
         state.figBundles.length
           ? `<div class="preset-grid" style="margin-top:8px">
               ${state.figBundles
-                .map((bun: any) => `<button class="chip ${bun.bundle === state.selectedBundle ? "active" : ""}" data-select-bundle="${esc(bun.bundle)}" data-img="${esc(bun.currentImage || bun.image || "")}" type="button">${esc(bun.title || bun.bundleName || bun.bundle)}</button>`)
+                .map((bun: any) => `<button class="chip ${bun.bundle === state.selectedBundle ? "active" : ""}" data-select-bundle="${esc(bun.bundle)}" data-img="${esc(bun.currentImage || bun.image || "")}" type="button">${esc(bun.title || bun.bundleName || bun.bundle)}${bun.activeVersion ? " · " + esc(bun.activeVersion) : ""}</button>`)
                 .join("")}
             </div>`
-          : `<div style="font-size:12px;color:var(--muted)">输入包含图稿的目录并点击「扫描版本束」。</div>`
+          : `<div style="font-size:12px;color:var(--muted)">选择含有 figures 文件夹的运行目录，然后点「扫描图表版本」。</div>`
       }
     </div>
 
@@ -912,14 +926,14 @@ function renderLatex(): string {
             <span class="pill" id="ltx-cursor-badge">${esc(cursorLabel)}</span>
             <button class="btn small primary" id="ltx-sync-to-pdf" type="button" ${state.latexSyncBusy ? "disabled" : ""}>定位到 PDF (SyncTeX)</button>
             <label class="ltx-toggle"><input id="ltx-auto-sync" type="checkbox" ${state.latexAutoSync ? "checked" : ""}> 选中自动跟随 PDF</label>
-            <button class="btn small" id="ltx-reload" type="button">重新读取</button>
+            <button class="btn small" id="ltx-reload" type="button" ${latexWrite ? "disabled" : ""}>重新读取</button>
             <button class="btn small" id="ltx-open-side" type="button">在侧栏打开源码</button>
-            <button class="btn small primary" id="ltx-save" type="button">防冲突保存 (save)</button>
-            <button class="btn small danger" id="ltx-restore" type="button" ${state.latexHasBackup ? "" : "disabled"}>恢复原稿 (restore)</button>
+            <button class="btn small primary" id="ltx-save" type="button" ${latexWrite ? "disabled" : ""}>${latexWrite === "save" ? "正在保存…" : "防冲突保存 (save)"}</button>
+            <button class="btn small danger" id="ltx-restore" type="button" ${state.latexHasBackup && !latexWrite ? "" : "disabled"}>恢复原稿 (restore)</button>
           </div>
         </div>
         <div class="card-body">
-          <textarea id="ltx-editor" aria-label="LaTeX 源码" class="code-editor">${esc(state.latexContent)}</textarea>
+          <textarea id="ltx-editor" aria-label="LaTeX 源码" class="code-editor" ${latexWrite === "restore" ? "readonly" : ""}>${esc(state.latexContent)}</textarea>
         </div>
       </div>`
     : "";
@@ -1549,7 +1563,12 @@ function jumpTo(next:TabId):void {
 }
 
 let sourceBase = "";
+let latexWrite: "save" | "restore" | "" = "";
 function canLeaveSource(): boolean {
+  if (latexWrite) {
+    showToast("正在写入源码，请稍后再切换。", true);
+    return false;
+  }
   if (!state.latexFile || state.latexContent === sourceBase) return true;
   showToast("当前 LaTeX 仍有修改。请先保存或撤销，再切换文件或项目。", true);
   return false;
@@ -1564,6 +1583,7 @@ function chooseDirectory(key:string): boolean {
   ++snapshotRequest;
   clearRun();
   state.selectedRunDir = path;
+  state.figDir = path;
   state.selectedRunId = run?.id || "";
   state.selectedProjectId = run?.project_id || "";
   state.selectedProject = null;
@@ -1573,14 +1593,17 @@ function chooseDirectory(key:string): boolean {
 }
 
 function clearRun(): void {
+  ++figureRequest;
+  ++fileRequest;
+  figureNotes.clear();
   if (syncDebounceTimer !== null) window.clearTimeout(syncDebounceTimer);
   pendingEditorJumpLine = null;
   pendingScrollToHighlight = false;
   sourceBase = "";
   Object.assign(state, {
     selectedRunId:"", selectedRunDir:"", runLogs:[], runSummary:null, artifactPreview:null,
-    figDir:"", figBundles:[], selectedBundle:"", selectedImagePath:"", figDataUrl:"", figResult:"",
-    latexOpen:null, latexFile:"", latexContent:"", latexMtimeMs:0, latexHasBackup:false,
+    figDir:"", figBundles:[], selectedBundle:"", selectedImagePath:"", figDataUrl:"", figResult:"", figInstruction:"",
+    latexOpen:null, latexFile:"", latexContent:"", latexMtimeMs:0, latexRevision:"", latexHasBackup:false,
     latexCompileResult:null, latexResultText:"", latexPdfPath:"", latexPdfDataUrl:"",
     latexPdfPage:1, latexPdfPageCount:0, latexPdfError:"", latexPdfLoading:false,
     latexHasSyncTeX:false, latexSyncHighlight:null, latexSyncBusy:false, latexPolishResult:null,
@@ -1598,6 +1621,7 @@ function selectProject(id:string, run?:Record<string,any>): boolean {
     state.selectedProject = null;
     state.selectedRunId = latest?.id || "";
     state.selectedRunDir = latest?.run_dir || "";
+    state.figDir = state.selectedRunDir;
   }
   focusProject(id);
   return true;
@@ -2024,18 +2048,18 @@ function bindEvents(): void {
     state.figDir = (ev.target as HTMLInputElement).value;
   });
   document.getElementById("fig-scan")?.addEventListener("click", async () => {
-    if (!state.figDir) return showToast("请填写图稿目录", true);
+    const dir = state.figDir;
+    if (!dir) return showToast("请填写运行目录或图稿工作区", true);
+    const request = ++figureRequest;
     try {
-      const res = await bridge.callTool("po_figure_studio", { action: "list", dir_path: state.figDir });
-      state.figBundles = (res.bundles as any[]) || [];
-      if (state.figBundles.length > 0) {
-        const first = state.figBundles[0];
-        await selectBundle(first.bundle, first.currentImage || first.image || "");
-      } else {
-        render();
-      }
+      const res = await bridge.callTool("po_figure_studio", { action: "list", dir_path: dir });
+      if (request !== figureRequest || dir !== state.figDir) return;
+      state.figBundles = (Array.isArray(res.bundles) ? res.bundles : []).map(figureBundle).filter(b => b.bundle);
+      const chosen = state.figBundles.find(b => b.bundle === state.selectedBundle) ?? state.figBundles[0];
+      await selectBundle(chosen?.bundle || "", chosen?.currentImage || "");
+      if (!chosen) showToast("没有找到版本记录。请确认所选目录下有 figures/bundles。");
     } catch (e) {
-      showToast(String(e), true);
+      if (request === figureRequest && dir === state.figDir) showToast(String(e), true);
     }
   });
   document.getElementById("fig-create-btn")?.addEventListener("click", () => {
@@ -2050,8 +2074,7 @@ function bindEvents(): void {
         const promptText = (vals.prompt || "").trim();
         if (!promptText) return showToast("请输入绘图描述", true);
         const mode = (vals.mode || "data_code").trim() || "data_code";
-        await runToolJson("po_figure_studio", { action: "create", dir_path: state.figDir || undefined, mode, prompt: promptText }, "figResult");
-        showToast("已创建新图稿");
+        await changeFigure({ action: "create", dir_path: state.figDir || undefined, mode, prompt: promptText }, "已创建新图稿");
       },
     });
   });
@@ -2069,9 +2092,7 @@ function bindEvents(): void {
     document.getElementById(`bx-${axis}`)?.addEventListener("change", (ev) => {
       const v = Number((ev.target as HTMLInputElement).value);
       if (Number.isFinite(v)) {
-        state.bbox[axis] = Math.max(axis === "w" || axis === "h" ? 0.01 : 0, Math.min(1, v));
-        if (state.bbox.x + state.bbox.w > 1) state.bbox.w = Math.max(0.01, 1 - state.bbox.x);
-        if (state.bbox.y + state.bbox.h > 1) state.bbox.h = Math.max(0.01, 1 - state.bbox.y);
+        state.bbox = boundedBox({ ...state.bbox, [axis]: v });
         render();
       }
     });
@@ -2081,7 +2102,9 @@ function bindEvents(): void {
   if (stage) {
     let startPt: { x: number; y: number } | null = null;
     stage.addEventListener("pointerdown", (ev) => {
-      const rect = stage.getBoundingClientRect();
+      const image = stage.querySelector("img");
+      if (!image?.naturalWidth || ev.button !== 0) return;
+      const rect = image.getBoundingClientRect();
       startPt = {
         x: Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)),
         y: Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height)),
@@ -2090,15 +2113,14 @@ function bindEvents(): void {
     });
     stage.addEventListener("pointermove", (ev) => {
       if (!startPt) return;
-      const rect = stage.getBoundingClientRect();
+      const rect = stage.querySelector("img")?.getBoundingClientRect();
+      if (!rect?.width || !rect.height) return;
       const cx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
       const cy = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
-      state.bbox = {
-        x: Number(Math.min(startPt.x, cx).toFixed(4)),
-        y: Number(Math.min(startPt.y, cy).toFixed(4)),
-        w: Number(Math.max(0.02, Math.abs(cx - startPt.x)).toFixed(4)),
-        h: Number(Math.max(0.02, Math.abs(cy - startPt.y)).toFixed(4)),
-      };
+      state.bbox = boundedBox({
+        x: Math.min(startPt.x, cx), y: Math.min(startPt.y, cy),
+        w: Math.abs(cx - startPt.x), h: Math.abs(cy - startPt.y),
+      });
       const boxEl = document.getElementById("bbox-rect");
       if (boxEl) {
         boxEl.style.left = `${(state.bbox.x * 100).toFixed(2)}%`;
@@ -2109,6 +2131,7 @@ function bindEvents(): void {
         if (lbl) lbl.textContent = `${(state.bbox.x * 100).toFixed(1)}%, ${(state.bbox.y * 100).toFixed(1)}% · ${(state.bbox.w * 100).toFixed(1)}%×${(state.bbox.h * 100).toFixed(1)}%`;
       }
     });
+    stage.addEventListener("pointercancel", () => { startPt = null; render(); });
     stage.addEventListener("pointerup", () => {
       if (startPt) {
         startPt = null;
@@ -2120,16 +2143,10 @@ function bindEvents(): void {
   document.getElementById("fig-revise-run")?.addEventListener("click", async () => {
     if (!state.selectedBundle) return;
     if (!state.figInstruction.trim()) return showToast("请输入局部修改指令", true);
-    try {
-      await runToolJson(
-        "po_figure_studio",
-        { action: "revise", bundle: state.selectedBundle, instruction: state.figInstruction, bbox: state.bbox },
-        "figResult",
-      );
-      showToast("图稿局部重绘完成");
-    } catch (e) {
-      showToast(String(e), true);
-    }
+    await changeFigure({
+      action: "revise", bundle: state.selectedBundle, instruction: state.figInstruction, bbox: state.bbox,
+      ...figureVersionGuard(),
+    }, "图稿局部重绘完成");
   });
   document.getElementById("fig-send-chat")?.addEventListener("click", async () => {
     const b = state.bbox;
@@ -2139,15 +2156,16 @@ function bindEvents(): void {
   });
   document.getElementById("fig-restore-v1")?.addEventListener("click", () => {
     if (!state.selectedBundle) return;
+    const bundle = state.selectedBundle, guard = figureVersionGuard();
     askConfirm({
       title: "回滚图稿版本 (restore)",
-      body: `目标版本束：${state.selectedBundle}`,
+      body: `目标图表：${bundle}`,
       inputs: [{ key: "version", label: "目标版本号", value: "v1", placeholder: "例如 v1 或 v2" }],
       onConfirm: async (vals) => {
         const ver = (vals.version || "").trim();
         if (!ver) return showToast("请输入版本号", true);
-        await runToolJson("po_figure_studio", { action: "restore", bundle: state.selectedBundle, version: ver }, "figResult");
-        showToast(`已回滚至 ${ver}`);
+        if (bundle !== state.selectedBundle) return showToast("图表已切换，请重新选择。", true);
+        await changeFigure({ action: "restore", bundle, version: ver, ...guard }, `已回滚至 ${ver}`);
       },
     });
   });
@@ -2227,42 +2245,23 @@ function bindEvents(): void {
       await bridge.openFileInSidePane(`${state.latexOpen.sourceDir}/${state.latexFile}`);
     }
   });
-  document.getElementById("ltx-save")?.addEventListener("click", async () => {
-    const dir = state.selectedRunDir, file = state.latexFile, text = state.latexContent;
-    try {
-      const res = await bridge.callTool("po_latex_workbench", {
-        action: "save",
-        run_dir: state.selectedRunDir,
-        tex_file: state.latexFile,
-        content: state.latexContent,
-        expected_mtime_ms: state.latexMtimeMs,
-      });
-      if (state.selectedRunDir !== dir || state.latexFile !== file) return;
-      sourceBase = text;
-      state.latexMtimeMs = Number(res.mtimeMs || state.latexMtimeMs);
-      state.latexHasBackup = Boolean(res.hasBackup);
-      showToast("已通过冲突检查并保存到源码（原稿保留于 .edit_backup/）");
-      render();
-    } catch (e) {
-      showToast(String(e), true);
-    }
-  });
+  document.getElementById("ltx-save")?.addEventListener("click", () => void writeLatex("save"));
   document.getElementById("ltx-restore")?.addEventListener("click", () => {
+    if (latexWrite || !state.latexFile) return;
+    const { selectedRunDir, latexFile, latexContent, latexRevision, latexMtimeMs } = state;
     askConfirm({
       title: "恢复原稿备份",
-      body: `将把 ${state.latexFile} 恢复为首次在线修改前的版本（丢弃当前修改）。`,
+      body: `将把 ${latexFile} 恢复为首次在线修改前的版本（丢弃当前修改）。`,
       requireText: "restore",
       danger: true,
       onConfirm: async () => {
-        const res = await bridge.callTool("po_latex_workbench", {
-          action: "restore",
-          run_dir: state.selectedRunDir,
-          tex_file: state.latexFile,
-        });
-        state.latexContent = sourceBase = String(res.content || "");
-        state.latexMtimeMs = Number(res.mtimeMs || 0);
-        showToast("已从 .edit_backup/ 恢复原稿");
-        render();
+        if (selectedRunDir !== state.selectedRunDir || latexFile !== state.latexFile ||
+            latexContent !== state.latexContent || latexRevision !== state.latexRevision ||
+            latexMtimeMs !== state.latexMtimeMs) {
+          showToast("文件或内容已更新，请重新核对后再恢复。", true);
+          return;
+        }
+        await writeLatex("restore");
       },
     });
   });
@@ -2602,7 +2601,53 @@ async function loadEnvSetup(): Promise<void> {
   }
 }
 
+let figureRequest = 0;
+let changingFigure = false;
+const figureNotes = new Map<string, string>();
+
+function figureBundle(raw: Record<string, any>) {
+  return { ...raw, bundle: String(raw?.bundleDir || raw?.bundle || ""),
+    currentImage: String(raw?.activeImagePath || raw?.currentImage || raw?.image || "") };
+}
+
+function figureVersionGuard() {
+  const b = state.figBundles.find(item => item.bundle === state.selectedBundle);
+  return b?.supportsVersionCheck && b.activeVersion ? { expected_active: b.activeVersion } : {};
+}
+
+async function changeFigure(args: Record<string, unknown>, message: string) {
+  if (changingFigure) return showToast("图表正在写入，请等当前操作完成。", true);
+  changingFigure = true;
+  const dir = state.figDir, run = state.selectedRunDir, selected = state.selectedBundle;
+  try {
+    const res = await bridge.callTool("po_figure_studio", args);
+    if (dir !== state.figDir || run !== state.selectedRunDir) return;
+    const updated = figureBundle(res.bundle as Record<string, any>);
+    if (updated.bundle) {
+      ++figureRequest;
+      const index = state.figBundles.findIndex(b => b.bundle === updated.bundle);
+      if (index < 0) state.figBundles.push(updated);
+      else state.figBundles[index] = updated;
+    }
+    if (selected === state.selectedBundle) {
+      state.figResult = JSON.stringify(res, null, 2);
+      if (updated.bundle) await selectBundle(updated.bundle, updated.currentImage);
+      else render();
+    } else render();
+    showToast(message);
+  } catch (e) {
+    showToast(String(e), true);
+  } finally {
+    changingFigure = false;
+  }
+}
+
 async function selectBundle(bundlePath: string, imagePath: string): Promise<void> {
+  if (state.selectedBundle !== bundlePath || state.selectedImagePath !== imagePath) {
+    if (state.selectedBundle) figureNotes.set(state.selectedBundle, state.figInstruction);
+    state.figInstruction = figureNotes.get(bundlePath) || "";
+    state.bbox = { x: 0.06, y: 0.09, w: 0.28, h: 0.24 };
+  }
   state.selectedBundle = bundlePath;
   state.selectedImagePath = imagePath;
   state.figDataUrl = "";
@@ -2640,8 +2685,37 @@ async function openLatexDir(): Promise<void> {
 }
 
 let fileRequest = 0;
+async function writeLatex(action: "save" | "restore"): Promise<void> {
+  if (latexWrite || !state.selectedRunDir || !state.latexFile) return;
+  const { selectedRunDir: dir, latexFile: file, latexContent: text, latexRevision, latexMtimeMs } = state;
+  latexWrite = action;
+  ++fileRequest; // A pending read must not overwrite this new revision.
+  render();
+  try {
+    const res = await bridge.callTool("po_latex_workbench", {
+      action, run_dir: dir, tex_file: file,
+      ...(action === "save" ? { content: text } : {}),
+      expected_mtime_ms: latexMtimeMs,
+      ...(latexRevision ? { expected_revision: latexRevision } : {}),
+    });
+    if (dir !== state.selectedRunDir || file !== state.latexFile) return;
+    sourceBase = action === "save" ? text : String(res.content || "");
+    if (action === "restore" && state.latexContent === text) state.latexContent = sourceBase;
+    state.latexMtimeMs = Number(res.mtimeMs ?? state.latexMtimeMs);
+    state.latexRevision = String(res.revision || "");
+    state.latexHasBackup = Boolean(res.hasBackup);
+    showToast(state.latexContent !== sourceBase ? "刚才的版本已写入，后续编辑仍需保存。" :
+      action === "save" ? "源码已保存，原稿保留在 .edit_backup/。" : "已从 .edit_backup/ 恢复原稿。");
+  } catch (e) {
+    showToast(String(e), true);
+  } finally {
+    latexWrite = "";
+    render();
+  }
+}
+
 async function readLatexFile(rel: string, discard=false): Promise<void> {
-  if (!state.selectedRunDir || !rel || (!discard && !canLeaveSource())) return;
+  if (latexWrite || !state.selectedRunDir || !rel || (!discard && !canLeaveSource())) return;
   const request = ++fileRequest, dir = state.selectedRunDir, before = state.latexContent;
   try {
     const res = await bridge.callTool("po_latex_workbench", {
@@ -2653,6 +2727,7 @@ async function readLatexFile(rel: string, discard=false): Promise<void> {
     state.latexFile = String(res.file || rel);
     state.latexContent = sourceBase = String(res.content || "");
     state.latexMtimeMs = Number(res.mtimeMs || 0);
+    state.latexRevision = String(res.revision || "");
     state.latexHasBackup = Boolean(res.hasBackup);
     state.latexHasSyncTeX = Boolean(res.hasSyncTeX || state.latexHasSyncTeX);
     if (pendingEditorJumpLine === null) {
