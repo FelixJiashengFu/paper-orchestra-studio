@@ -2,6 +2,8 @@
 
 **简体中文** · [English](README.en.md) · [下载 v1.9.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.9.0) · [安装指南](docs/INSTALL.md)
 
+<a href="https://github.com/FelixJiashengFu/paper-orchestra-studio#start-of-content" title="打开仓库后，点击右上角的 Star"><img src=".github/star-zh.svg" width="182" height="36" alt="在 GitHub 点星 · paper-orchestra-studio"></a>
+
 把研究想法、实验记录和图表整理成可以继续编辑的 LaTeX 论文。你可以用桌面应用写作和跟踪进度，也可以在 Claude Code、Codex 等智能体或命令行里运行同一套流水线。项目基于 Google Research 开源的 [PaperOrchestra](https://github.com/google-research/paper-orchestra)。
 
 [![Release](https://img.shields.io/github/v/release/FelixJiashengFu/paper-orchestra-studio?label=Release)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest)

@@ -1,4 +1,6 @@
-import { ChevronRight, Pin, Plus, Trash2, X } from "lucide-react";
+import { isTauri } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { ChevronRight, Pin, Plus, Star, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { templateLabel, type EnvironmentStatus, type NavTab, type ProjectSummary } from "../types";
 import { prefer, remember } from "../writing/materials";
@@ -220,6 +222,20 @@ export function Sidebar({
         </div>
 
         <div className="sidebar-footer">
+          <a
+            className="sidebar-footer-link sidebar-star"
+            href="https://github.com/FelixJiashengFu/paper-orchestra-studio"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => {
+              if (!isTauri()) return;
+              event.preventDefault();
+              const url = event.currentTarget.href;
+              void openUrl(url).catch(() => window.prompt("请复制链接，在浏览器中打开 GitHub", url));
+            }}
+          >
+            <Star size={14} aria-hidden="true" /> 在 GitHub 上点星
+          </a>
           <div className="sidebar-footer-head">
             <span className="sidebar-section-label">运行环境</span>
             <button

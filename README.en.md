@@ -2,6 +2,8 @@
 
 **English** · [简体中文](README.md) · [Download v1.9.0](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/tag/v1.9.0) · [Installation guide](docs/INSTALL.md#english-quick-guide)
 
+<a href="https://github.com/FelixJiashengFu/paper-orchestra-studio#start-of-content" title="Open the repository and select Star at the top right"><img src=".github/star.svg" width="192" height="36" alt="Star on GitHub · paper-orchestra-studio"></a>
+
 Turn research ideas, experimental notes and figures into a LaTeX paper you can keep editing. Write and follow progress in the desktop app, or run the same pipeline from Claude Code, Codex and other agents, or from the command line. The project builds on Google Research’s open-source [PaperOrchestra](https://github.com/google-research/paper-orchestra).
 
 [![Release](https://img.shields.io/github/v/release/FelixJiashengFu/paper-orchestra-studio?label=Release)](https://github.com/FelixJiashengFu/paper-orchestra-studio/releases/latest)
